@@ -1,0 +1,63 @@
+{# Shared helpers for workspace screens. #}
+<script>
+    const WS_CSRF = '{{ csrf_token }}';
+
+    async function wsPost(url, data) {
+        let res, body;
+        try {
+            res = await fetch(url, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                body: JSON.stringify(data || {}),
+            });
+            body = await res.json();
+        } catch (e) {
+            return {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'};
+        }
+        if (!body.status) body.status = res.ok ? 'ok' : 'error';
+        if (body.status !== 'ok' && !body.message) body.message = body.error || 'حدث خطأ غير متوقع.';
+        return body;
+    }
+
+    function wsError(message) {
+        return Swal.fire({icon: 'error', title: 'تعذر تنفيذ الإجراء', text: message, confirmButtonText: 'حسناً', confirmButtonColor: '#0d9488'});
+    }
+
+    /* Run an action; on success go to `then` (or reload). Shows the server's message on failure. */
+    async function wsDo(url, data, then) {
+        const r = await wsPost(url, data);
+        if (r.status !== 'ok') { await wsError(r.message); return null; }
+        if (then === false) return r;
+        window.location.href = (typeof then === 'string' ? then : null) || window.location.href;
+        return r;
+    }
+
+    /* Ask for a short text (reason / note) before running an action. */
+    async function wsAskText(title, placeholder, confirmText, required) {
+        const res = await Swal.fire({
+            title, input: 'text', inputPlaceholder: placeholder || '', showCancelButton: true,
+            confirmButtonText: confirmText || 'تأكيد', cancelButtonText: 'رجوع', confirmButtonColor: '#0d9488',
+            inputValidator: (v) => (required !== false && !String(v || '').trim()) ? 'هذا الحقل مطلوب' : undefined,
+        });
+        return res.isConfirmed ? String(res.value || '').trim() : null;
+    }
+
+    async function wsConfirm(title, text, confirmText, danger) {
+        const res = await Swal.fire({
+            title, text: text || '', icon: danger ? 'warning' : 'question', showCancelButton: true,
+            confirmButtonText: confirmText || 'تأكيد', cancelButtonText: 'رجوع',
+            confirmButtonColor: danger ? '#dc2626' : '#0d9488',
+        });
+        return res.isConfirmed;
+    }
+
+    function wsClock(seconds) {
+        seconds = Math.max(0, Math.floor(seconds));
+        const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+        return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function wsMoney(v) {
+        return (Math.round(Number(v || 0) * 100) / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+</script>

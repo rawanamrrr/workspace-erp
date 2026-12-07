@@ -1,0 +1,117 @@
+{% extends 'base.html' %}
+{% block title %}تقارير مساحة العمل{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-7xl mx-auto space-y-4">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800">تقارير مساحة العمل</h1>
+                <p class="text-xs font-bold text-gray-400">الإشغال، إيراد الوقت، الباقات المباعة، والحجوزات. (مبيعات الكافيه في تقارير الكافيه والتقارير المالية.)</p>
+            </div>
+        </div>
+        <form method="get" class="flex items-center gap-2">
+            <input type="date" name="from" value="{{ date_from|date:'Y-m-d' }}" class="border border-gray-200 rounded-xl p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-teal-400">
+            <span class="text-xs font-bold text-gray-400">إلى</span>
+            <input type="date" name="to" value="{{ date_to|date:'Y-m-d' }}" class="border border-gray-200 rounded-xl p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-teal-400">
+            <button class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black">عرض</button>
+        </form>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5"><p class="text-[10px] font-black text-gray-400">إيراد الوقت</p><p class="text-xl font-black text-teal-700 tabular-nums">{{ totals.amount|floatformat:2 }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5"><p class="text-[10px] font-black text-gray-400">إيراد الباقات والاشتراكات</p><p class="text-xl font-black text-amber-600 tabular-nums">{{ sold_totals.amount|floatformat:2 }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5"><p class="text-[10px] font-black text-gray-400">عدد الزيارات</p><p class="text-xl font-black text-gray-800">{{ totals.n }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5"><p class="text-[10px] font-black text-gray-400">عدد الأفراد</p><p class="text-xl font-black text-gray-800">{{ totals.people }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5"><p class="text-[10px] font-black text-gray-400">إجمالي الساعات</p><p class="text-xl font-black text-gray-800" dir="ltr">{{ totals.hours }}</p><p class="text-[10px] font-bold text-gray-400">منها باشتراك <span dir="ltr">{{ totals.covered }}</span></p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5"><p class="text-[10px] font-black text-gray-400">متوسط مدة الزيارة</p><p class="text-xl font-black text-gray-800" dir="ltr">{{ totals.avg }}</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- By type -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100"><h2 class="font-black text-gray-800 text-sm">حسب نوع المساحة</h2></div>
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 text-[11px] font-black text-gray-500"><tr><th class="text-right px-4 py-2.5">النوع</th><th class="text-right px-4 py-2.5">زيارات</th><th class="text-right px-4 py-2.5">أفراد</th><th class="text-right px-4 py-2.5">ساعات</th><th class="text-right px-4 py-2.5">الإيراد</th></tr></thead>
+                <tbody class="divide-y divide-gray-50">
+                    {% for r in by_type %}
+                    <tr><td class="px-4 py-2 font-black text-gray-800">{{ r.label }}</td><td class="px-4 py-2 font-bold text-gray-600">{{ r.n }}</td><td class="px-4 py-2 font-bold text-gray-600">{{ r.people }}</td><td class="px-4 py-2 font-bold text-gray-600" dir="ltr">{{ r.hours }}</td><td class="px-4 py-2 font-black text-gray-800 tabular-nums">{{ r.amount|floatformat:2 }}</td></tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="px-4 py-8 text-center text-sm font-bold text-gray-400">لا توجد زيارات في هذه الفترة.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- By space -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100"><h2 class="font-black text-gray-800 text-sm">حسب المساحة</h2></div>
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 text-[11px] font-black text-gray-500"><tr><th class="text-right px-4 py-2.5">المساحة</th><th class="text-right px-4 py-2.5">زيارات</th><th class="text-right px-4 py-2.5">ساعات</th><th class="text-right px-4 py-2.5">الإيراد</th></tr></thead>
+                <tbody class="divide-y divide-gray-50">
+                    {% for r in by_space %}
+                    <tr><td class="px-4 py-2 font-black text-gray-800">{{ r.label }}</td><td class="px-4 py-2 font-bold text-gray-600">{{ r.n }}</td><td class="px-4 py-2 font-bold text-gray-600" dir="ltr">{{ r.hours }}</td><td class="px-4 py-2 font-black text-gray-800 tabular-nums">{{ r.amount|floatformat:2 }}</td></tr>
+                    {% empty %}
+                    <tr><td colspan="4" class="px-4 py-8 text-center text-sm font-bold text-gray-400">لا توجد بيانات.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- By day -->
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <h2 class="font-black text-gray-800 text-sm mb-3">إيراد الوقت يوماً بيوم</h2>
+        <div class="space-y-1.5">
+            {% for d in by_day %}
+            <div class="flex items-center gap-3 text-xs font-bold text-gray-600">
+                <span class="w-24 shrink-0" dir="ltr">{{ d.day|date:"Y-m-d" }}</span>
+                <div class="flex-1 h-5 rounded-lg bg-gray-50 overflow-hidden"><div class="h-full bg-teal-500/80 rounded-lg" style="width: {{ d.pct }}%"></div></div>
+                <span class="w-20 text-left font-black text-gray-800 tabular-nums">{{ d.amount|floatformat:2 }}</span>
+                <span class="w-28 text-left text-gray-400">{{ d.n }} زيارة · {{ d.people }} فرد</span>
+            </div>
+            {% empty %}
+            <p class="text-sm font-bold text-gray-400 text-center py-6">لا توجد بيانات.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Plans sold -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between"><h2 class="font-black text-gray-800 text-sm">الخطط المباعة</h2><span class="text-[11px] font-bold text-gray-400">{{ sold_totals.n }} عملية</span></div>
+            <div class="divide-y divide-gray-50">
+                {% for r in plans_sold %}
+                <div class="px-5 py-2.5 flex items-center justify-between text-sm"><span class="font-bold text-gray-700">{{ r.plan__name }} <span class="text-gray-400">× {{ r.n }}</span></span><span class="font-black text-gray-800 tabular-nums">{{ r.amount|floatformat:2 }}</span></div>
+                {% empty %}
+                <p class="px-5 py-8 text-center text-sm font-bold text-gray-400">لم تُبع خطط في هذه الفترة.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Expiring -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between"><h2 class="font-black text-gray-800 text-sm">اشتراكات تنتهي خلال أسبوع</h2><span class="text-[11px] font-bold text-gray-400">{{ active_subs }} سارٍ إجمالاً</span></div>
+            <div class="divide-y divide-gray-50">
+                {% for s in expiring %}
+                <a href="{% url 'workspace:subscription_detail' s.pk %}" class="px-5 py-2.5 flex items-center justify-between text-sm hover:bg-gray-50"><span class="font-bold text-gray-700">{{ s.customer }} <span class="text-gray-400">— {{ s.plan.name }}</span></span><span class="font-black text-amber-600 whitespace-nowrap">{{ s.days_left }} يوم</span></a>
+                {% empty %}
+                <p class="px-5 py-8 text-center text-sm font-bold text-gray-400">لا يوجد.</p>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Bookings -->
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <h2 class="font-black text-gray-800 text-sm mb-3">الحجوزات في الفترة</h2>
+            <ul class="space-y-2 text-sm font-bold text-gray-600">
+                <li class="flex justify-between"><span>إجمالي الحجوزات</span><span class="font-black text-gray-800">{{ bookings.total }}</span></li>
+                <li class="flex justify-between"><span>حضرت</span><span class="font-black text-emerald-600">{{ bookings.completed }}</span></li>
+                <li class="flex justify-between"><span>قادمة</span><span class="font-black text-violet-600">{{ bookings.upcoming }}</span></li>
+                <li class="flex justify-between"><span>أُلغيت</span><span class="font-black text-gray-500">{{ bookings.cancelled }}</span></li>
+                <li class="flex justify-between"><span>لم يحضر</span><span class="font-black text-red-500">{{ bookings.no_show }}</span></li>
+            </ul>
+        </div>
+    </div>
+</div>
+{% endblock %}

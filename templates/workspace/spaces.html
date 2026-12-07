@@ -1,0 +1,167 @@
+{% extends 'base.html' %}
+{% block title %}إعداد المساحات{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-6xl mx-auto space-y-4" x-data="wsSpaces()">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800">إعداد المساحات والأسعار</h1>
+                <p class="text-xs font-bold text-gray-400">{{ branch.name }} — كل نوع له طريقة تسعير وحجز خاصة به.</p>
+            </div>
+        </div>
+        <button @click="openNew()" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black flex items-center gap-1.5 self-start"><i class="fa-solid fa-plus text-xs"></i> مساحة جديدة</button>
+    </div>
+
+    <div class="rounded-2xl border border-gray-100 bg-white shadow-sm px-4 py-3 text-xs font-bold text-gray-600 flex flex-wrap items-center gap-x-5 gap-y-1">
+        <span class="font-black text-gray-800"><i class="fa-solid fa-scale-balanced text-teal-500 ml-1"></i> قواعد حساب الوقت:</span>
+        <span>التقريب كل {{ rules.rounding_minutes }} دقيقة</span>
+        <span>سماح {{ rules.grace_minutes }} دقائق</span>
+        <span>حد أدنى {{ rules.min_minutes }} دقيقة</span>
+        <a href="{% url 'settings_view' %}" class="text-teal-700 hover:underline mr-auto">تعديلها من ثوابت النظام ← مساحة العمل</a>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-[11px] font-black text-gray-500">
+                <tr>
+                    <th class="text-right px-4 py-3">المساحة</th>
+                    <th class="text-right px-4 py-3">النوع</th>
+                    <th class="text-right px-4 py-3">السعة</th>
+                    <th class="text-right px-4 py-3">التسعير</th>
+                    <th class="text-right px-4 py-3">سعر الساعة</th>
+                    <th class="text-right px-4 py-3">الحد اليومي</th>
+                    <th class="text-right px-4 py-3">الحجز</th>
+                    <th class="text-right px-4 py-3">الحالة</th>
+                    <th class="px-4 py-3"></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+                {% for sp in spaces %}
+                <tr class="hover:bg-gray-50/60 {% if not sp.is_active %}opacity-50{% endif %}">
+                    <td class="px-4 py-2.5 font-black text-gray-800"><i class="fa-solid {{ sp.icon }} text-teal-500 ml-1"></i> {{ sp.name }}{% if sp.notes %}<span class="block text-[11px] font-bold text-gray-400">{{ sp.notes }}</span>{% endif %}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600">{{ sp.get_space_type_display }}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600">{{ sp.capacity }}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600">{{ sp.get_pricing_mode_display }}</td>
+                    <td class="px-4 py-2.5 font-black text-gray-800 tabular-nums">{{ sp.hourly_rate|floatformat:"-2" }}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600 tabular-nums">{% if sp.day_rate %}{{ sp.day_rate|floatformat:"-2" }}{% else %}—{% endif %}</td>
+                    <td class="px-4 py-2.5 font-bold {% if sp.is_bookable %}text-violet-700{% else %}text-gray-300{% endif %}">{% if sp.is_bookable %}قابلة للحجز{% else %}—{% endif %}</td>
+                    <td class="px-4 py-2.5"><span class="text-[10px] font-black px-2 py-1 rounded-lg {% if sp.is_active %}bg-emerald-50 text-emerald-700{% else %}bg-gray-100 text-gray-500{% endif %}">{% if sp.is_active %}مفعّلة{% else %}موقوفة{% endif %}</span></td>
+                    <td class="px-4 py-2.5">
+                        <div class="flex gap-1.5 justify-end">
+                            <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50"
+                                    data-s='{"id": {{ sp.pk }}, "space_type": "{{ sp.space_type }}", "capacity": {{ sp.capacity }}, "pricing_mode": "{{ sp.pricing_mode }}", "is_bookable": {{ sp.is_bookable|yesno:"true,false" }}, "is_active": {{ sp.is_active|yesno:"true,false" }}, "sort_order": {{ sp.sort_order }}}'
+                                    data-name="{{ sp.name }}" data-notes="{{ sp.notes }}" data-rate="{{ sp.hourly_rate|stringformat:'s' }}" data-day="{% if sp.day_rate is not None %}{{ sp.day_rate|stringformat:'s' }}{% endif %}"
+                                    @click="openEdit($el)">تعديل</button>
+                            <form method="post" onsubmit="return confirm('حذف / إيقاف هذه المساحة؟')">{% csrf_token %}
+                                <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ sp.pk }}">
+                                <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 text-[11px] font-black hover:bg-red-50 hover:text-red-600"><i class="fa-solid fa-trash"></i></button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9" class="px-4 py-10 text-center text-sm font-bold text-gray-400">لم تُضف أي مساحة بعد — ابدأ بـ «مساحة جديدة».</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Space form -->
+    <div x-show="open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="open = false" @keydown.escape.window="open = false">
+        <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save">
+            <input type="hidden" name="id" :value="s.id || ''">
+            <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="font-black text-gray-800 text-lg" x-text="s.id ? 'تعديل مساحة' : 'مساحة جديدة'"></h3>
+                <button type="button" @click="open = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-3.5">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">الاسم</label>
+                        <input type="text" name="name" x-model="s.name" required placeholder="مثال: غرفة اجتماعات 1" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">النوع</label>
+                        <select name="space_type" x-model="s.space_type" @change="typeChanged()" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                            {% for key, label in type_choices %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">طريقة التسعير</label>
+                        <select name="pricing_mode" x-model="s.pricing_mode" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                            {% for key, label in pricing_choices %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1" x-text="s.pricing_mode === 'per_person' ? 'عدد المقاعد' : 'السعة (أفراد)'"></label>
+                        <input type="number" min="1" name="capacity" x-model="s.capacity" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1" x-text="s.pricing_mode === 'per_person' ? 'سعر الساعة للفرد' : 'سعر الساعة للمساحة كلها'"></label>
+                        <input type="number" step="0.01" min="0" name="hourly_rate" x-model="s.hourly_rate" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">الحد الأقصى اليومي (اختياري)</label>
+                        <input type="number" step="0.01" min="0" name="day_rate" x-model="s.day_rate" placeholder="بدون حد" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                </div>
+                <p class="text-[11px] font-bold text-gray-400 -mt-1">الحد اليومي: لو تجاوزت قيمة الساعات هذا المبلغ يُحاسَب العميل عليه فقط (سعر اليوم الكامل).</p>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">ترتيب العرض</label>
+                        <input type="number" name="sort_order" x-model="s.sort_order" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">ملاحظات</label>
+                        <input type="text" name="notes" x-model="s.notes" maxlength="200" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                </div>
+                <div class="flex flex-wrap gap-4">
+                    <label class="flex items-center gap-2 text-xs font-black text-gray-600 cursor-pointer">
+                        <input type="hidden" name="is_bookable" :value="s.is_bookable ? 'on' : 'off'">
+                        <input type="checkbox" x-model="s.is_bookable"> قابلة للحجز المسبق
+                    </label>
+                    <label class="flex items-center gap-2 text-xs font-black text-gray-600 cursor-pointer">
+                        <input type="hidden" name="is_active" :value="s.is_active ? 'on' : 'off'">
+                        <input type="checkbox" x-model="s.is_active"> مفعّلة
+                    </label>
+                </div>
+                <button class="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-sm">حفظ</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function wsSpaces() {
+        const PER_PERSON = {{ per_person_types|safe }}, BOOKABLE = {{ bookable_types|safe }};
+        const blank = () => ({id: null, name: '', space_type: 'open_space', capacity: 20, pricing_mode: 'per_person',
+                              hourly_rate: '', day_rate: '', is_bookable: true, is_active: true, sort_order: 0, notes: ''});
+        return {
+            open: false, s: blank(),
+            openNew() { this.s = blank(); this.open = true; },
+            openEdit(el) {
+                this.s = Object.assign(blank(), JSON.parse(el.dataset.s), {
+                    name: el.dataset.name, notes: el.dataset.notes, hourly_rate: el.dataset.rate, day_rate: el.dataset.day});
+                this.open = true;
+            },
+            typeChanged() {
+                if (this.s.id) return;      // keep what the user already chose for an existing space
+                const perPerson = PER_PERSON.includes(this.s.space_type);
+                this.s.pricing_mode = perPerson ? 'per_person' : 'flat';
+                this.s.is_bookable = BOOKABLE.includes(this.s.space_type);
+                this.s.capacity = this.s.space_type === 'open_space' ? 20 : (this.s.space_type === 'dedicated_desk' ? 1 : 8);
+            },
+        };
+    }
+</script>
+{% endblock %}

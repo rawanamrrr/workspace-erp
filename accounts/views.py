@@ -674,6 +674,23 @@ def user_sidebar_permissions(request, pk):
                  'icon': 'fas fa-truck-ramp-box'},
             ]
         },
+        # The workspace floor: every action workspace/views.py checks has its own box,
+        # so reception can check people in without being able to edit prices or reports.
+        {
+            'id': 'workspace', 'name': 'مساحة العمل (الجلسات والحجوزات)', 'icon': 'fas fa-building-user',
+            'sub_links': [
+                {'id': 'workspace:checkin', 'name': 'تسجيل دخول / إيقاف / نقل', 'icon': 'fas fa-right-to-bracket'},
+                {'id': 'workspace:checkout', 'name': 'إنهاء الجلسة والحساب', 'icon': 'fas fa-flag-checkered'},
+                {'id': 'workspace:manage_sessions', 'name': 'تعديل وقت الخروج / إعادة فتح / إلغاء جلسة',
+                 'icon': 'fas fa-user-shield'},
+                {'id': 'workspace:bookings', 'name': 'حجوزات الغرف', 'icon': 'fas fa-calendar-days'},
+                {'id': 'workspace:sell', 'name': 'بيع وتجديد الاشتراكات والباقات', 'icon': 'fas fa-id-card'},
+                {'id': 'workspace:manage_subscriptions', 'name': 'تجميد / تعديل / إيقاف اشتراك',
+                 'icon': 'fas fa-snowflake'},
+                {'id': 'workspace:setup', 'name': 'إعداد المساحات والخطط والأسعار', 'icon': 'fas fa-sliders'},
+                {'id': 'workspace:reports', 'name': 'تقارير مساحة العمل', 'icon': 'fas fa-chart-column'},
+            ]
+        },
         {
             'id': 'pos', 'name': 'نظام البيع (الكاشير)', 'icon': 'fas fa-calculator',
             'sub_links': [

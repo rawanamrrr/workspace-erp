@@ -115,7 +115,7 @@
     <div class="invoice-ref">{{ order.display_number }}</div>
     {% endif %}
     <div class="meta">
-        {% if order.table %}ترابيزة {{ order.table.number }}{% else %}{{ order.get_order_type_display }}{% endif %}<br>
+        {% if order.table %}ترابيزة {{ order.table.number }}{% elif order.workspace_session %}{{ order.workspace_session.display_name }} — {{ order.workspace_session.space.name }}{% else %}{{ order.get_order_type_display }}{% endif %}<br>
         {{ order.created_at|date:"Y-m-d H:i" }}
     </div>
     {% for item in items %}

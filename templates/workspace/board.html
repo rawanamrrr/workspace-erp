@@ -1,0 +1,391 @@
+{% extends 'base.html' %}
+{% block title %}لوحة المساحات{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-7xl mx-auto space-y-5" x-data="wsBoard()" x-init="init()">
+
+    <!-- Header -->
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center shadow-lg shadow-teal-200/60">
+                <i class="fa-solid fa-building-user text-lg"></i>
+            </div>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800 tracking-tight">لوحة المساحات</h1>
+                <p class="text-xs text-gray-400 font-bold">{{ branch.name }} — اضغط على مساحة لتسجيل دخول، أو على جلسة لفتحها</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <a href="{% url 'workspace:bookings' %}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1.5">
+                <i class="fa-solid fa-calendar-days text-xs text-indigo-500"></i> الحجوزات
+            </a>
+            <a href="{% url 'workspace:subscriptions' %}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1.5">
+                <i class="fa-solid fa-id-card text-xs text-amber-500"></i> الاشتراكات
+            </a>
+            <a href="{% url 'workspace:history' %}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1.5">
+                <i class="fa-solid fa-clock-rotate-left text-xs text-gray-400"></i> سجل الزيارات
+            </a>
+            {% if can_setup %}
+            <a href="{% url 'workspace:spaces' %}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 flex items-center gap-1.5">
+                <i class="fa-solid fa-sliders text-xs text-gray-400"></i> إعداد المساحات
+            </a>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if not shift_open %}
+    <div class="rounded-2xl border border-amber-200 bg-amber-50 text-amber-800 text-sm font-bold px-4 py-3 flex items-center gap-2">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        لا توجد وردية مفتوحة — لن تتمكن من تسجيل دخول زوار قبل
+        <a href="{% url 'financial:start_shift' %}" class="underline">فتح وردية</a>.
+    </div>
+    {% endif %}
+
+    {% if not has_spaces %}
+    <div class="bg-white rounded-3xl border border-dashed border-gray-300 p-10 text-center">
+        <div class="w-16 h-16 mx-auto rounded-2xl bg-teal-50 text-teal-500 flex items-center justify-center mb-4"><i class="fa-solid fa-building-user text-2xl"></i></div>
+        <h2 class="font-black text-gray-800 text-lg mb-1">لم تُضف أي مساحة بعد</h2>
+        <p class="text-sm text-gray-500 mb-5">ابدأ بإضافة المساحة المشتركة والمكاتب وغرف الاجتماعات وأسعارها.</p>
+        {% if can_setup %}
+        <a href="{% url 'workspace:spaces' %}" class="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-sm"><i class="fa-solid fa-plus"></i> إضافة المساحات</a>
+        {% endif %}
+    </div>
+    {% else %}
+
+    <!-- Stats -->
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center"><i class="fa-solid fa-users text-sm"></i></div>
+            <div><p class="text-lg font-black text-gray-800 leading-none" x-text="stats.people"></p><p class="text-[10px] text-gray-400 font-bold mt-1">فرد داخل المكان</p></div>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center"><i class="fa-solid fa-stopwatch text-sm"></i></div>
+            <div><p class="text-lg font-black text-gray-800 leading-none" x-text="stats.sessions"></p><p class="text-[10px] text-gray-400 font-bold mt-1">جلسة جارية</p></div>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5 flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i class="fa-solid fa-receipt text-sm"></i></div>
+            <div><p class="text-lg font-black text-gray-800 leading-none" x-text="stats.awaiting_payment"></p><p class="text-[10px] text-gray-400 font-bold mt-1">بانتظار الدفع</p></div>
+        </div>
+        <div class="bg-white rounded-2xl border shadow-sm px-4 py-3.5 flex items-center gap-3" :class="stats.forgotten ? 'border-red-200 bg-red-50/40' : 'border-gray-100'">
+            <div class="w-9 h-9 rounded-xl bg-red-50 text-red-500 flex items-center justify-center"><i class="fa-solid fa-bell text-sm"></i></div>
+            <div><p class="text-lg font-black text-gray-800 leading-none" x-text="stats.forgotten"></p><p class="text-[10px] text-gray-400 font-bold mt-1">جلسة منسية</p></div>
+        </div>
+    </div>
+
+    <!-- Type filter (only when there is more than one type) -->
+    <div class="flex flex-wrap gap-1.5" x-show="groups().length > 1">
+        <button @click="filter = ''" class="px-3 py-1.5 rounded-xl text-xs font-black border" :class="filter === '' ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-200'">الكل</button>
+        <template x-for="g in groups()" :key="g.type">
+            <button @click="filter = g.type" class="px-3 py-1.5 rounded-xl text-xs font-black border flex items-center gap-1.5" :class="filter === g.type ? 'bg-gray-800 text-white border-gray-800' : 'bg-white text-gray-600 border-gray-200'">
+                <i class="fa-solid text-[10px]" :class="g.icon"></i><span x-text="g.label + ' (' + g.spaces.length + ')'"></span>
+            </button>
+        </template>
+    </div>
+
+    <!-- Spaces, in type order -->
+    <div>
+        <section>
+            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                <template x-for="sp in visibleSpaces()" :key="sp.id">
+                    <div class="bg-white rounded-2xl border-2 shadow-sm overflow-hidden" :class="borderClass(sp)">
+                        <!-- Space header -->
+                        <div class="px-4 pt-3.5 pb-3 flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <h3 class="font-black text-gray-800 truncate"><i class="fa-solid text-teal-500 text-sm ml-1" :class="sp.icon"></i><span x-text="sp.name"></span></h3>
+                                <p class="text-[10px] font-black text-teal-700" x-text="sp.type_label"></p>
+                                <p class="text-[11px] font-bold text-gray-400 mt-0.5">
+                                    <span x-text="wsMoney(sp.rate)"></span> ج.م/ساعة
+                                    <span x-text="sp.per_person ? 'للفرد' : 'للمساحة'"></span>
+                                    <template x-if="sp.day_rate"><span> · حد يومي <span x-text="wsMoney(sp.day_rate)"></span></span></template>
+                                </p>
+                            </div>
+                            <span class="text-[11px] font-black px-2 py-1 rounded-lg whitespace-nowrap" :class="badgeClass(sp)" x-text="badgeText(sp)"></span>
+                        </div>
+
+                        <!-- Booking notice -->
+                        <template x-if="sp.booking">
+                            <div class="mx-4 mb-2.5 rounded-xl text-[11px] font-bold px-3 py-2 flex items-center justify-between gap-2"
+                                 :class="sp.booking.now ? 'bg-violet-50 text-violet-700 border border-violet-100' : (sp.booking.soon ? 'bg-amber-50 text-amber-700 border border-amber-100' : 'bg-gray-50 text-gray-500 border border-gray-100')">
+                                <span><i class="fa-solid fa-calendar-check ml-1"></i>
+                                    <span x-text="(sp.booking.now ? 'محجوزة الآن' : 'حجز قادم') + ': ' + sp.booking.name + ' ' + sp.booking.start + '–' + sp.booking.end"></span>
+                                </span>
+                                {% if can_checkin %}
+                                <template x-if="sp.state !== 'busy'">
+                                    <button @click="checkInBooking(sp)" class="px-2 py-1 rounded-lg bg-white border border-current font-black hover:opacity-80">تسجيل حضور</button>
+                                </template>
+                                {% endif %}
+                            </div>
+                        </template>
+
+                        <!-- Sessions in this space -->
+                        <div class="px-4 space-y-1.5" x-show="sp.sessions.length">
+                            <template x-for="s in sp.sessions" :key="s.id">
+                                <a :href="s.url" class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 hover:shadow-sm transition"
+                                   :class="s.forgotten ? 'border-red-200 bg-red-50' : (s.status === 'checkout' ? 'border-amber-200 bg-amber-50' : (s.status === 'paused' ? 'border-gray-200 bg-gray-50' : 'border-teal-100 bg-teal-50/50'))">
+                                    <div class="min-w-0">
+                                        <p class="text-sm font-black text-gray-800 truncate">
+                                            <span x-text="s.name"></span>
+                                            <template x-if="s.member"><i class="fa-solid fa-id-card text-amber-500 text-[10px] mr-1" title="مشترك"></i></template>
+                                        </p>
+                                        <p class="text-[10px] font-bold text-gray-500">
+                                            <i class="fa-solid fa-user text-[9px]"></i> <span x-text="s.people"></span>
+                                            · دخول <span x-text="s.started"></span>
+                                            <template x-if="s.status !== 'active'"><span class="text-amber-600"> · <span x-text="s.status_label"></span></span></template>
+                                            <template x-if="s.forgotten"><span class="text-red-600"> · منسية؟</span></template>
+                                        </p>
+                                    </div>
+                                    <span class="font-black text-sm tabular-nums" :class="s.running ? 'text-teal-700' : 'text-gray-400'" x-text="wsClock(s.seconds)" dir="ltr"></span>
+                                </a>
+                            </template>
+                        </div>
+
+                        <!-- Action -->
+                        <div class="p-4 pt-3">
+                            {% if can_checkin %}
+                            <button @click="openCheckIn(sp)" :disabled="!canEnter(sp)"
+                                    class="w-full py-2.5 rounded-xl text-sm font-black transition flex items-center justify-center gap-2"
+                                    :class="canEnter(sp) ? 'bg-teal-600 hover:bg-teal-700 text-white shadow-sm' : 'bg-gray-100 text-gray-400 cursor-not-allowed'">
+                                <i class="fa-solid fa-right-to-bracket text-xs"></i>
+                                <span x-text="canEnter(sp) ? 'تسجيل دخول' : (sp.per_person ? 'ممتلئة' : 'مشغولة')"></span>
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </section>
+    </div>
+    {% endif %}
+
+    <!-- Check-in dialog -->
+    <div x-show="ci.open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="ci.open = false" @keydown.escape.window="ci.open = false">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
+            <div class="px-6 pt-5 pb-3 flex items-center justify-between border-b border-gray-100">
+                <div>
+                    <h3 class="font-black text-gray-800 text-lg">تسجيل دخول</h3>
+                    <p class="text-xs font-bold text-gray-400" x-text="ci.space ? ci.space.name + ' — ' + ci.space.type_label : ''"></p>
+                </div>
+                <button @click="ci.open = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <!-- Customer -->
+                <div>
+                    <label class="block text-xs font-black text-gray-600 mb-1.5">العميل (بحث بالهاتف أو الاسم)</label>
+                    <template x-if="!ci.customer">
+                        <div>
+                            <input type="text" x-model="ci.query" @input.debounce.250ms="search()" x-ref="ciQuery" placeholder="01xxxxxxxxx أو اسم العميل"
+                                   class="w-full border border-gray-200 rounded-xl p-3 text-sm bg-gray-50 focus:bg-white outline-none focus:ring-2 focus:ring-teal-400">
+                            <div class="mt-1.5 border border-gray-100 rounded-xl divide-y divide-gray-50 overflow-hidden" x-show="ci.results.length">
+                                <template x-for="c in ci.results" :key="c.id">
+                                    <button type="button" @click="pickCustomer(c)" class="w-full text-right px-3 py-2.5 hover:bg-teal-50 flex items-center justify-between gap-2">
+                                        <span>
+                                            <span class="block text-sm font-black text-gray-800" x-text="c.name"></span>
+                                            <span class="block text-[11px] font-bold text-gray-400" dir="ltr" x-text="c.phone"></span>
+                                        </span>
+                                        <span class="text-[10px] font-bold">
+                                            <template x-if="c.subscriptions.length"><span class="px-2 py-1 rounded-lg bg-amber-50 text-amber-700">مشترك</span></template>
+                                            <template x-if="c.open_session"><span class="px-2 py-1 rounded-lg bg-red-50 text-red-600">لديه جلسة مفتوحة</span></template>
+                                            <span class="text-gray-400 mr-1" x-text="c.visits + ' زيارة'"></span>
+                                        </span>
+                                    </button>
+                                </template>
+                            </div>
+                            <template x-if="ci.searched && !ci.results.length && ci.query.trim().length >= 2">
+                                <div class="mt-2 rounded-xl bg-gray-50 border border-gray-100 p-3 space-y-2">
+                                    <p class="text-xs font-bold text-gray-500">لا يوجد عميل بهذه البيانات. سجّله الآن أو أدخله كزائر:</p>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <input type="text" x-model="ci.newName" placeholder="الاسم" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                                        <input type="tel" x-model="ci.newPhone" placeholder="رقم الهاتف" dir="ltr" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                                    </div>
+                                    <div class="flex gap-2">
+                                        <button type="button" @click="createCustomer()" class="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black">تسجيل عميل جديد</button>
+                                        <button type="button" @click="ci.guest = true; ci.guestName = ci.newName || ci.query" class="flex-1 py-2 rounded-xl border border-gray-200 bg-white text-gray-600 text-xs font-black">دخول كزائر بدون تسجيل</button>
+                                    </div>
+                                </div>
+                            </template>
+                            <button type="button" x-show="!ci.guest && !ci.searched" @click="ci.guest = true" class="mt-2 text-xs font-bold text-teal-700 hover:underline">دخول كزائر بدون تسجيل</button>
+                            <div x-show="ci.guest" class="mt-2">
+                                <input type="text" x-model="ci.guestName" placeholder="اسم الزائر" class="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                                <p class="text-[11px] text-gray-400 font-bold mt-1">الزائر غير المسجل لا يمكنه الشراء بالآجل أو استخدام اشتراك.</p>
+                            </div>
+                        </div>
+                    </template>
+                    <template x-if="ci.customer">
+                        <div class="rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2.5 flex items-center justify-between">
+                            <div>
+                                <p class="text-sm font-black text-gray-800" x-text="ci.customer.name"></p>
+                                <p class="text-[11px] font-bold text-gray-500" dir="ltr" x-text="ci.customer.phone"></p>
+                            </div>
+                            <button type="button" @click="ci.customer = null; ci.subscriptionId = ''" class="text-xs font-bold text-gray-500 hover:text-red-600">تغيير</button>
+                        </div>
+                    </template>
+                </div>
+
+                <!-- Subscription -->
+                <template x-if="ci.customer && subsForSpace().length">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1.5">الدفع من اشتراك / باقة</label>
+                        <div class="space-y-1.5">
+                            <label class="flex items-center gap-2 rounded-xl border px-3 py-2 cursor-pointer" :class="ci.subscriptionId === '' ? 'border-teal-300 bg-teal-50/60' : 'border-gray-200'">
+                                <input type="radio" name="ciSub" value="" x-model="ci.subscriptionId">
+                                <span class="text-sm font-bold text-gray-700">بدون — محاسبة بالساعة</span>
+                            </label>
+                            <template x-for="s in subsForSpace()" :key="s.id">
+                                <label class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 cursor-pointer" :class="ci.subscriptionId == s.id ? 'border-amber-300 bg-amber-50/70' : 'border-gray-200'">
+                                    <span class="flex items-center gap-2">
+                                        <input type="radio" name="ciSub" :value="String(s.id)" x-model="ci.subscriptionId">
+                                        <span class="text-sm font-black text-gray-800" x-text="s.plan"></span>
+                                    </span>
+                                    <span class="text-[11px] font-bold text-gray-500">متبقي <span x-text="s.remaining"></span> · حتى <span x-text="s.end_date"></span></span>
+                                </label>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- People -->
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600">عدد الأفراد</label>
+                        <p class="text-[11px] font-bold text-gray-400" x-text="ci.space ? (ci.space.per_person ? 'يُحاسَب كل فرد على وقته' : 'سعر الغرفة ثابت مهما كان العدد') : ''"></p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" @click="ci.people = Math.max(1, ci.people - 1)" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-50"><i class="fa-solid fa-minus text-xs"></i></button>
+                        <input type="number" min="1" x-model.number="ci.people" class="w-16 text-center border border-gray-200 rounded-xl p-2 font-black">
+                        <button type="button" @click="ci.people = ci.people + 1" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-500 hover:bg-gray-50"><i class="fa-solid fa-plus text-xs"></i></button>
+                    </div>
+                </div>
+
+                <input type="text" x-model="ci.notes" placeholder="ملاحظات (اختياري)" class="w-full border border-gray-200 rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+
+                <p x-show="ci.error" x-text="ci.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
+
+                <button type="button" @click="submitCheckIn()" :disabled="ci.busy"
+                        class="w-full py-3.5 rounded-2xl bg-gradient-to-l from-teal-600 to-emerald-500 text-white font-black shadow-lg shadow-teal-200/60 disabled:opacity-60">
+                    <i class="fa-solid fa-play ml-1"></i> بدء الجلسة
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include 'workspace/_js.html' %}
+{{ payload|json_script:"ws-board-data" }}
+<script>
+    function wsBoard() {
+        const initial = JSON.parse(document.getElementById('ws-board-data').textContent);
+        const TYPE_ORDER = [{% for key, label in type_choices %}{key: '{{ key }}', label: '{{ label|escapejs }}'},{% endfor %}];
+        return {
+            spaces: initial.spaces, stats: initial.stats, tick: null, poll: null, filter: '',
+            ci: {open: false, space: null, query: '', results: [], searched: false, customer: null, subscriptionId: '',
+                 guest: false, guestName: '', newName: '', newPhone: '', people: 1, notes: '', error: '', busy: false, bookingId: null},
+
+            init() {
+                // One local timer for all the clocks; the server is asked again only every 45s
+                // (and when the tab becomes visible) to keep the page light.
+                this.tick = setInterval(() => {
+                    this.spaces.forEach(sp => sp.sessions.forEach(s => { if (s.running) s.seconds += 1; }));
+                }, 1000);
+                this.poll = setInterval(() => { if (!document.hidden && !this.ci.open) this.refresh(); }, 45000);
+                document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refresh(); });
+            },
+            async refresh() {
+                try {
+                    const r = await fetch("{% url 'workspace:board_data' %}", {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (d.status === 'ok') { this.spaces = d.spaces; this.stats = d.stats; }
+                } catch (e) { /* keep showing the last known state */ }
+            },
+            groups() {
+                return TYPE_ORDER.map(t => ({
+                    type: t.key, label: t.label,
+                    spaces: this.spaces.filter(s => s.type === t.key),
+                    icon: (this.spaces.find(s => s.type === t.key) || {}).icon || 'fa-chair',
+                })).filter(g => g.spaces.length);
+            },
+            visibleSpaces() {
+                const order = TYPE_ORDER.map(t => t.key);
+                return this.spaces.filter(s => !this.filter || s.type === this.filter)
+                           .slice().sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type));
+            },
+            canEnter(sp) {
+                if (sp.per_person) return sp.used < sp.capacity;
+                return sp.state === 'free';
+            },
+            badgeText(sp) {
+                if (sp.per_person) return sp.used + ' / ' + sp.capacity;
+                return {free: 'متاحة', busy: 'مشغولة', reserved: 'محجوزة'}[sp.state] || '';
+            },
+            badgeClass(sp) {
+                return {free: 'bg-emerald-50 text-emerald-700', busy: 'bg-teal-600 text-white', full: 'bg-red-50 text-red-600',
+                        reserved: 'bg-violet-50 text-violet-700'}[sp.state] || 'bg-gray-50 text-gray-500';
+            },
+            borderClass(sp) {
+                return {free: 'border-gray-100', busy: 'border-teal-200', full: 'border-red-200', reserved: 'border-violet-200'}[sp.state] || 'border-gray-100';
+            },
+            openCheckIn(sp, booking) {
+                this.ci = {open: true, space: sp, query: '', results: [], searched: false, customer: null, subscriptionId: '',
+                           guest: false, guestName: '', newName: '', newPhone: '', people: 1, notes: '', error: '', busy: false,
+                           bookingId: null};
+                setTimeout(() => this.$refs.ciQuery && this.$refs.ciQuery.focus(), 80);   // after the dialog is shown
+            },
+            async checkInBooking(sp) {
+                const ok = await wsConfirm('تسجيل حضور الحجز', sp.booking.name + ' — ' + sp.booking.start + ' إلى ' + sp.booking.end, 'بدء الجلسة');
+                if (!ok) return;
+                const r = await wsPost("/workspace/api/bookings/" + sp.booking.id + "/check-in/", {});
+                if (r.status !== 'ok') return wsError(r.message);
+                window.location.href = r.url;
+            },
+            async search() {
+                const q = this.ci.query.trim();
+                this.ci.searched = false;
+                if (q.length < 2) { this.ci.results = []; return; }
+                try {
+                    const r = await fetch("{% url 'workspace:customer_search' %}?q=" + encodeURIComponent(q), {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (q !== this.ci.query.trim()) return;       // a newer keystroke already answered
+                    this.ci.results = d.results || [];
+                    this.ci.searched = true;
+                    if (!this.ci.results.length && /^[0-9+ ]+$/.test(q)) this.ci.newPhone = q;
+                } catch (e) { this.ci.results = []; }
+            },
+            pickCustomer(c) {
+                if (c.open_session) { window.location.href = "/workspace/session/" + c.open_session + "/"; return; }
+                this.ci.customer = c;
+                this.ci.guest = false;
+                const subs = this.subsForSpace();
+                this.ci.subscriptionId = subs.length ? String(subs[0].id) : '';
+            },
+            subsForSpace() {
+                if (!this.ci.customer || !this.ci.space) return [];
+                return this.ci.customer.subscriptions.filter(s => s.usable && (!s.types.length || s.types.includes(this.ci.space.type)));
+            },
+            async createCustomer() {
+                const r = await wsPost("{% url 'workspace:customer_create' %}", {name: this.ci.newName, phone: this.ci.newPhone});
+                if (r.status !== 'ok') { this.ci.error = r.message; return; }
+                this.ci.error = '';
+                this.ci.customer = r.customer;
+            },
+            async submitCheckIn() {
+                this.ci.error = '';
+                if (!this.ci.customer && !(this.ci.guest && this.ci.guestName.trim())) {
+                    this.ci.error = 'اختر عميلاً أو اكتب اسم الزائر.';
+                    return;
+                }
+                this.ci.busy = true;
+                const r = await wsPost("{% url 'workspace:check_in' %}", {
+                    space_id: this.ci.space.id,
+                    customer_id: this.ci.customer ? this.ci.customer.id : null,
+                    guest_name: this.ci.customer ? '' : this.ci.guestName,
+                    subscription_id: this.ci.subscriptionId || null,
+                    people: this.ci.people, notes: this.ci.notes,
+                });
+                this.ci.busy = false;
+                if (r.status !== 'ok') { this.ci.error = r.message; return; }
+                window.location.href = r.url;
+            },
+        };
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+{% block title %}الباقات والاشتراكات{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-6xl mx-auto space-y-4" x-data="wsPlans()">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <a href="{% url 'workspace:subscriptions' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800">الخطط المعروضة للبيع</h1>
+                <p class="text-xs font-bold text-gray-400">باقات ساعات، اشتراكات شهرية، وتذاكر يوم — الخطة تغطي الوقت فقط، ويمكن منح المشترك خصماً على الكافيه.</p>
+            </div>
+        </div>
+        <button @click="openNew()" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black flex items-center gap-1.5 self-start"><i class="fa-solid fa-plus text-xs"></i> خطة جديدة</button>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        {% for p in plans %}
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-col gap-3 {% if not p.is_active %}opacity-60{% endif %}">
+            <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <h3 class="font-black text-gray-800 truncate">{{ p.name }}</h3>
+                    <p class="text-[11px] font-bold text-gray-400">{{ p.get_plan_type_display }}{% if not p.is_active %} · موقوفة{% endif %}</p>
+                </div>
+                <p class="text-lg font-black text-teal-700 whitespace-nowrap tabular-nums">{{ p.price|floatformat:"-2" }} <span class="text-[10px] text-gray-400">ج.م</span></p>
+            </div>
+            <ul class="text-xs font-bold text-gray-600 space-y-1">
+                <li><i class="fa-solid fa-clock text-gray-300 w-4"></i> {% if p.included_hours is None %}ساعات غير محدودة{% else %}{{ p.included_hours|floatformat:"-2" }} ساعة{% endif %}</li>
+                <li><i class="fa-solid fa-calendar text-gray-300 w-4"></i> صالحة {{ p.validity_days }} يوم</li>
+                <li><i class="fa-solid fa-building text-gray-300 w-4"></i> {% if p.type_labels %}{{ p.type_labels|join:"، " }}{% else %}كل أنواع المساحات{% endif %}</li>
+                {% if p.cafe_discount_percent %}<li><i class="fa-solid fa-mug-hot text-gray-300 w-4"></i> خصم كافيه {{ p.cafe_discount_percent|floatformat:"-2" }}%</li>{% endif %}
+                {% if p.max_freeze_days %}<li><i class="fa-solid fa-snowflake text-gray-300 w-4"></i> تجميد حتى {{ p.max_freeze_days }} يوم</li>{% endif %}
+            </ul>
+            <div class="flex items-center justify-between pt-2 border-t border-gray-50 mt-auto">
+                <span class="text-[11px] font-bold text-gray-400">{{ p.active_count }} مشترك حالي</span>
+                <div class="flex gap-1.5">
+                    <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50"
+                            data-p='{"id": {{ p.pk }}, "plan_type": "{{ p.plan_type }}", "validity_days": {{ p.validity_days }}, "max_freeze_days": {{ p.max_freeze_days }}, "is_active": {{ p.is_active|yesno:"true,false" }}, "space_types": "{{ p.space_types }}"}'
+                            data-name="{{ p.name }}" data-price="{{ p.price|stringformat:'s' }}" data-hours="{% if p.included_hours is not None %}{{ p.included_hours|stringformat:'s' }}{% endif %}" data-discount="{{ p.cafe_discount_percent|stringformat:'s' }}"
+                            @click="openEdit($el)">تعديل</button>
+                    <form method="post" onsubmit="return confirm('حذف / إيقاف هذه الخطة؟')">{% csrf_token %}
+                        <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ p.pk }}">
+                        <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 text-[11px] font-black hover:bg-red-50 hover:text-red-600"><i class="fa-solid fa-trash"></i></button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% empty %}
+        <div class="md:col-span-2 xl:col-span-3 bg-white rounded-3xl border border-dashed border-gray-300 p-10 text-center">
+            <p class="font-black text-gray-700 mb-1">لا توجد خطط بعد</p>
+            <p class="text-sm text-gray-500">أضف مثلاً «باقة 20 ساعة» أو «اشتراك شهري مفتوح» أو «تذكرة يوم».</p>
+        </div>
+        {% endfor %}
+    </div>
+
+    <!-- Plan form -->
+    <div x-show="open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="open = false" @keydown.escape.window="open = false">
+        <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save">
+            <input type="hidden" name="id" :value="p.id || ''">
+            <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="font-black text-gray-800 text-lg" x-text="p.id ? 'تعديل خطة' : 'خطة جديدة'"></h3>
+                <button type="button" @click="open = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-3.5">
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="col-span-2">
+                        <label class="block text-xs font-black text-gray-600 mb-1">اسم الخطة</label>
+                        <input type="text" name="name" x-model="p.name" required class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">النوع</label>
+                        <select name="plan_type" x-model="p.plan_type" @change="typeChanged()" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                            {% for key, label in plan_types %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">السعر</label>
+                        <input type="number" step="0.01" min="0" name="price" x-model="p.price" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">عدد الساعات</label>
+                        <input type="number" step="0.5" min="0" name="included_hours" x-model="p.included_hours" placeholder="غير محدود" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">الصلاحية (أيام)</label>
+                        <input type="number" min="1" name="validity_days" x-model="p.validity_days" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                </div>
+                <p class="text-[11px] font-bold text-gray-400 -mt-1">اترك «عدد الساعات» فارغاً لساعات غير محدودة طوال مدة الصلاحية.</p>
+
+                <div>
+                    <label class="block text-xs font-black text-gray-600 mb-1.5">المساحات المشمولة <span class="font-bold text-gray-400">(بدون اختيار = الكل)</span></label>
+                    <div class="flex flex-wrap gap-1.5">
+                        {% for key, label in type_choices %}
+                        <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-bold text-gray-700 cursor-pointer">
+                            <input type="checkbox" name="space_types" value="{{ key }}" x-model="p.space_types"> {{ label }}
+                        </label>
+                        {% endfor %}
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">خصم الكافيه للمشترك %</label>
+                        <input type="number" step="0.5" min="0" max="100" name="cafe_discount_percent" x-model="p.cafe_discount_percent" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">أقصى أيام تجميد</label>
+                        <input type="number" min="0" name="max_freeze_days" x-model="p.max_freeze_days" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                </div>
+                <label class="flex items-center gap-2 text-xs font-black text-gray-600 cursor-pointer">
+                    <input type="hidden" name="is_active" :value="p.is_active ? 'on' : 'off'">
+                    <input type="checkbox" x-model="p.is_active"> متاحة للبيع
+                </label>
+                <button class="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-sm">حفظ</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    function wsPlans() {
+        const blank = () => ({id: null, name: '', plan_type: 'package', price: '', included_hours: '', validity_days: 30,
+                              space_types: [], cafe_discount_percent: 0, max_freeze_days: 0, is_active: true});
+        return {
+            open: false, p: blank(),
+            openNew() { this.p = blank(); this.open = true; },
+            openEdit(el) {
+                const d = JSON.parse(el.dataset.p);
+                this.p = Object.assign(blank(), d, {
+                    name: el.dataset.name, price: el.dataset.price, included_hours: el.dataset.hours,
+                    cafe_discount_percent: el.dataset.discount, space_types: d.space_types ? d.space_types.split(',') : [],
+                });
+                this.open = true;
+            },
+            typeChanged() {
+                if (this.p.id) return;
+                if (this.p.plan_type === 'day_pass') { this.p.validity_days = 1; this.p.included_hours = ''; }
+                else if (this.p.plan_type === 'membership') { this.p.validity_days = 30; this.p.included_hours = ''; }
+                else { this.p.validity_days = 30; }
+            },
+        };
+    }
+</script>
+{% endblock %}

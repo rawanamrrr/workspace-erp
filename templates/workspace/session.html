@@ -1,0 +1,395 @@
+{% extends 'base.html' %}
+{% block title %}جلسة {{ session.display_name }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-6xl mx-auto space-y-4" x-data="wsSession()" x-init="init()">
+
+    <!-- Header -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center" title="لوحة المساحات">
+                <i class="fa-solid fa-arrow-right"></i>
+            </a>
+            <div class="min-w-0">
+                <h1 class="text-xl md:text-2xl font-black text-gray-800 truncate">{{ session.display_name }}</h1>
+                <p class="text-xs font-bold text-gray-400">
+                    <i class="fa-solid {{ session.space.icon }} text-teal-500"></i>
+                    {{ session.space.name }} — {{ session.space.get_space_type_display }}
+                    · جلسة #{{ session.pk }}
+                </p>
+            </div>
+        </div>
+        <span class="self-start md:self-auto text-xs font-black px-3 py-1.5 rounded-xl
+            {% if session.status == 'active' %}bg-teal-600 text-white
+            {% elif session.status == 'paused' %}bg-gray-200 text-gray-700
+            {% elif session.status == 'checkout' %}bg-amber-100 text-amber-800
+            {% elif session.status == 'closed' %}bg-emerald-100 text-emerald-800
+            {% else %}bg-red-100 text-red-700{% endif %}">
+            {{ session.get_status_display }}
+        </span>
+    </div>
+
+    {% if forgotten %}
+    <div class="rounded-2xl border border-red-200 bg-red-50 text-red-800 text-sm font-bold px-4 py-3 flex items-start gap-2">
+        <i class="fa-solid fa-bell mt-0.5"></i>
+        <span>هذه الجلسة مفتوحة منذ وقت طويل — ربما نُسي تسجيل الخروج. {% if can_manage %}عند الإنهاء يمكنك تحديد وقت الخروج الفعلي مع ذكر السبب.{% else %}اطلب من المدير إنهاءها بوقت الخروج الفعلي.{% endif %}</span>
+    </div>
+    {% endif %}
+
+    {% if session.status == 'checkout' %}
+    <div class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p class="text-sm font-bold text-amber-900"><i class="fa-solid fa-receipt ml-1"></i> تم إنهاء الجلسة وإضافة الوقت للفاتورة — بانتظار الدفع.</p>
+        {% if order and can_order %}
+        <a href="{% url 'restaurant:waiter_order_no_table' order.pk %}" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black text-center">
+            <i class="fa-solid fa-cash-register ml-1"></i> الذهاب للدفع
+        </a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- Main column -->
+        <div class="lg:col-span-2 space-y-4">
+
+            <!-- Timer + totals -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
+                    <div class="sm:col-span-1 text-center sm:text-right">
+                        <p class="text-[11px] font-black text-gray-400 mb-1">الوقت المحسوب</p>
+                        <p class="text-4xl font-black tabular-nums {% if session.status == 'active' %}text-teal-700{% else %}text-gray-500{% endif %}" dir="ltr" x-text="wsClock(seconds)"></p>
+                        <p class="text-[11px] font-bold text-gray-400 mt-1">
+                            دخول {{ session.started_at|date:"H:i" }}{% if session.ended_at %} · خروج {{ session.ended_at|date:"H:i" }}{% endif %}
+                            <span class="block">{{ session.started_at|date:"Y-m-d" }}</span>
+                        </p>
+                    </div>
+                    <div class="sm:col-span-2 grid grid-cols-3 gap-2">
+                        <div class="rounded-2xl bg-teal-50 px-3 py-3 text-center">
+                            <p class="text-[10px] font-black text-teal-700">الوقت</p>
+                            <p class="text-lg font-black text-gray-800 tabular-nums" x-text="wsMoney(timeTotal)"></p>
+                        </div>
+                        <div class="rounded-2xl bg-amber-50 px-3 py-3 text-center">
+                            <p class="text-[10px] font-black text-amber-700">الكافيه</p>
+                            <p class="text-lg font-black text-gray-800 tabular-nums" x-text="wsMoney(cafeTotal)"></p>
+                        </div>
+                        <div class="rounded-2xl bg-gray-800 px-3 py-3 text-center">
+                            <p class="text-[10px] font-black text-gray-300">الإجمالي حتى الآن</p>
+                            <p class="text-lg font-black text-white tabular-nums" x-text="wsMoney(timeTotal + cafeTotal)"></p>
+                        </div>
+                        <p class="col-span-3 text-[11px] font-bold text-gray-400">
+                            {% if session.subscription %}
+                            <i class="fa-solid fa-id-card text-amber-500"></i> مغطى بالاشتراك: <span x-text="covered"></span> ·
+                            {% endif %}
+                            التقريب كل {{ rules.rounding_minutes }} د · سماح {{ rules.grace_minutes }} د · حد أدنى {{ rules.min_minutes }} د
+                            {% if session.status != 'closed' %}· قبل الضريبة والخصومات{% endif %}
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Actions -->
+                {% if session.is_running %}
+                <div class="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-2">
+                    {% if can_order and order %}
+                    <a href="{% url 'restaurant:waiter_order_no_table' order.pk %}" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black flex items-center gap-1.5">
+                        <i class="fa-solid fa-mug-hot text-xs"></i> طلب من الكافيه
+                    </a>
+                    {% endif %}
+                    {% if can_checkin %}
+                        {% if session.status == 'active' %}
+                        <button @click="pause()" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-black flex items-center gap-1.5">
+                            <i class="fa-solid fa-pause text-xs"></i> إيقاف مؤقت
+                        </button>
+                        {% else %}
+                        <button @click="act('{% url 'workspace:session_resume' session.pk %}')" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black flex items-center gap-1.5">
+                            <i class="fa-solid fa-play text-xs"></i> استئناف
+                        </button>
+                        {% endif %}
+                        {% if other_spaces %}
+                        <button @click="move()" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-black flex items-center gap-1.5">
+                            <i class="fa-solid fa-right-left text-xs"></i> نقل لمساحة أخرى
+                        </button>
+                        {% endif %}
+                        {% if session.status == 'active' %}
+                        <button @click="addSeat()" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-black flex items-center gap-1.5">
+                            <i class="fa-solid fa-user-plus text-xs"></i> إضافة فرد
+                        </button>
+                        {% endif %}
+                    {% endif %}
+                    {% if can_checkout %}
+                    <button @click="co.open = true" class="px-5 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-900 text-white text-sm font-black flex items-center gap-1.5 mr-auto">
+                        <i class="fa-solid fa-flag-checkered text-xs"></i> إنهاء الجلسة والحساب
+                    </button>
+                    {% endif %}
+                </div>
+                {% elif session.status == 'checkout' and can_manage %}
+                <div class="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-2">
+                    <button @click="reopen()" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 text-sm font-black flex items-center gap-1.5">
+                        <i class="fa-solid fa-rotate-left text-xs"></i> إعادة فتح الجلسة
+                    </button>
+                </div>
+                {% endif %}
+
+                {% if open_pause %}
+                <p class="mt-3 text-xs font-bold text-gray-600 bg-gray-50 rounded-xl px-3 py-2">
+                    <i class="fa-solid fa-pause text-gray-400 ml-1"></i>
+                    متوقفة منذ {{ open_pause.started_at|date:"H:i" }} — السبب: {{ open_pause.reason }}
+                </p>
+                {% endif %}
+            </div>
+
+            <!-- People -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                    <h2 class="font-black text-gray-800 text-sm"><i class="fa-solid fa-users text-teal-500 ml-1"></i>
+                        {% if session.space.is_per_person %}الأفراد ({{ session.party_size }}){% else %}حساب الغرفة ({{ session.party_size }} فرد){% endif %}
+                    </h2>
+                    <span class="text-[11px] font-bold text-gray-400">
+                        {% if session.space.is_per_person %}كل فرد يُحاسَب على وقته{% else %}سعر ثابت للمساحة{% endif %}
+                    </span>
+                </div>
+                <div class="divide-y divide-gray-50">
+                    {% for seat in seats %}
+                    <div class="px-5 py-3 flex items-center justify-between gap-3 {% if seat.billed %}bg-gray-50/70{% endif %}">
+                        <div class="min-w-0">
+                            <p class="text-sm font-black text-gray-800 truncate">
+                                {% if session.space.is_per_person %}{{ seat.label|default:"فرد" }} {% if not seat.label %}{{ seat.n }}{% endif %}{% else %}{{ session.space.name }}{% endif %}
+                                {% if seat.member %}<span class="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 mr-1">اشتراك</span>{% endif %}
+                                {% if seat.billed %}<span class="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-gray-200 text-gray-600 mr-1">على الفاتورة</span>{% endif %}
+                            </p>
+                            <p class="text-[11px] font-bold text-gray-400">دخول {{ seat.joined }}{% if seat.left %} · خروج {{ seat.left }}{% endif %} · {{ seat.minutes }} ساعة</p>
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <span class="text-sm font-black text-gray-800 tabular-nums">{{ seat.amount|floatformat:2 }}</span>
+                            {% if can_checkin and session.is_running and session.space.is_per_person and not seat.left and seats|length > 1 %}
+                            <button @click="leaveSeat({{ seat.id }})" class="px-2.5 py-1.5 rounded-lg border border-gray-200 text-[11px] font-black text-gray-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200">خروج</button>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- Cafe -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between">
+                    <h2 class="font-black text-gray-800 text-sm"><i class="fa-solid fa-mug-hot text-amber-500 ml-1"></i> طلبات الكافيه على نفس الفاتورة</h2>
+                    {% if order %}<span class="text-[11px] font-bold text-gray-400">فاتورة #{{ order.pk }}</span>{% endif %}
+                </div>
+                {% if cafe_items %}
+                <div class="divide-y divide-gray-50">
+                    {% for it in cafe_items %}
+                    <div class="px-5 py-2.5 flex items-center justify-between gap-3">
+                        <p class="text-sm font-bold text-gray-700 truncate">{{ it.product.name }} <span class="text-gray-400">× {{ it.quantity|floatformat:"-2" }}</span></p>
+                        <span class="text-sm font-black text-gray-800 tabular-nums">{{ it.subtotal|floatformat:2 }}</span>
+                    </div>
+                    {% endfor %}
+                    <div class="px-5 py-2.5 flex items-center justify-between bg-amber-50/50">
+                        <p class="text-xs font-black text-amber-800">إجمالي الكافيه</p>
+                        <span class="text-sm font-black text-gray-800 tabular-nums">{{ cafe_total|floatformat:2 }}</span>
+                    </div>
+                </div>
+                {% else %}
+                <p class="px-5 py-6 text-center text-sm font-bold text-gray-400">لا توجد طلبات كافيه بعد.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Side column -->
+        <div class="space-y-4">
+            <!-- Customer -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 space-y-3">
+                <h2 class="font-black text-gray-800 text-sm"><i class="fa-solid fa-user text-gray-400 ml-1"></i> العميل</h2>
+                {% if session.customer %}
+                <div>
+                    <p class="text-sm font-black text-gray-800">{{ session.customer }}</p>
+                    <p class="text-xs font-bold text-gray-400" dir="ltr">{{ session.customer.phone }}</p>
+                </div>
+                <a href="{% url 'workspace:history' %}?customer={{ session.customer.pk }}" class="inline-flex items-center gap-1.5 text-xs font-black text-teal-700 hover:underline">
+                    <i class="fa-solid fa-clock-rotate-left"></i> سجل زيارات العميل
+                </a>
+                {% else %}
+                <p class="text-sm font-black text-gray-800">{{ session.display_name }} <span class="text-[11px] font-bold text-gray-400">(زائر غير مسجل)</span></p>
+                {% endif %}
+
+                {% if session.subscription %}
+                <div class="rounded-2xl border border-amber-200 bg-amber-50/60 px-3 py-2.5">
+                    <p class="text-xs font-black text-amber-800"><i class="fa-solid fa-id-card ml-1"></i> {{ session.subscription.plan.name }}</p>
+                    <p class="text-[11px] font-bold text-gray-500 mt-0.5">
+                        ينتهي {{ session.subscription.end_date|date:"Y-m-d" }}
+                        {% if session.subscription.cafe_discount_percent %}· خصم كافيه {{ session.subscription.cafe_discount_percent|floatformat:"-2" }}%{% endif %}
+                    </p>
+                </div>
+                {% elif usable_subs and can_checkin %}
+                <div class="rounded-2xl border border-dashed border-amber-300 px-3 py-2.5 space-y-1.5">
+                    <p class="text-[11px] font-black text-amber-800">لدى العميل اشتراك صالح لهذه المساحة:</p>
+                    {% for s in usable_subs %}
+                    <button @click="useSub({{ s.pk }}, '{{ s.plan.name|escapejs }}')" class="w-full text-right px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-xs font-black text-gray-800">
+                        استخدام «{{ s.plan.name }}»
+                    </button>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                {% if session.booking %}
+                <p class="text-[11px] font-bold text-violet-700 bg-violet-50 rounded-xl px-3 py-2">
+                    <i class="fa-solid fa-calendar-check ml-1"></i>
+                    حجز {{ session.booking.start_at|date:"H:i" }}–{{ session.booking.end_at|date:"H:i" }}{% if session.booking.title %} · {{ session.booking.title }}{% endif %}
+                </p>
+                {% endif %}
+                {% if session.notes %}<p class="text-xs font-bold text-gray-500 bg-gray-50 rounded-xl px-3 py-2">{{ session.notes }}</p>{% endif %}
+                {% if session.end_overridden %}
+                <p class="text-[11px] font-bold text-red-700 bg-red-50 rounded-xl px-3 py-2">
+                    <i class="fa-solid fa-pen ml-1"></i> وقت الخروج عُدّل يدوياً — {{ session.end_override_reason }}
+                </p>
+                {% endif %}
+                <p class="text-[11px] font-bold text-gray-400">
+                    فتحها: {{ session.opened_by.username|default:"—" }}{% if session.closed_by %} · أنهاها: {{ session.closed_by.username }}{% endif %}
+                </p>
+            </div>
+
+            <!-- Timeline -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5">
+                <h2 class="font-black text-gray-800 text-sm mb-3"><i class="fa-solid fa-list-check text-gray-400 ml-1"></i> سجل الجلسة</h2>
+                <ol class="space-y-2.5">
+                    {% for ev in events %}
+                    <li class="flex gap-2.5">
+                        <span class="mt-1 w-2 h-2 rounded-full shrink-0
+                            {% if ev.kind == 'pause' %}bg-gray-400{% elif ev.kind == 'checkout' or ev.kind == 'close' %}bg-amber-500{% elif ev.kind == 'cancel' %}bg-red-500{% else %}bg-teal-500{% endif %}"></span>
+                        <div class="min-w-0">
+                            <p class="text-xs font-black text-gray-700">{{ ev.get_kind_display }} <span class="font-bold text-gray-400" dir="ltr">{{ ev.created_at|date:"H:i" }}</span></p>
+                            {% if ev.detail %}<p class="text-[11px] font-bold text-gray-500 break-words">{{ ev.detail }}</p>{% endif %}
+                            {% if ev.user %}<p class="text-[10px] font-bold text-gray-300">{{ ev.user.username }}</p>{% endif %}
+                        </div>
+                    </li>
+                    {% empty %}
+                    <li class="text-xs font-bold text-gray-400">لا توجد أحداث.</li>
+                    {% endfor %}
+                </ol>
+            </div>
+
+            {% if can_manage and session.is_running %}
+            <button @click="cancelSession()" class="w-full py-2.5 rounded-2xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-black">
+                <i class="fa-solid fa-ban ml-1"></i> إلغاء الجلسة (تسجيل بالخطأ)
+            </button>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Checkout dialog -->
+    {% if can_checkout and session.is_running %}
+    <div x-show="co.open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="co.open = false" @keydown.escape.window="co.open = false">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md">
+            <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="font-black text-gray-800 text-lg">إنهاء الجلسة</h3>
+                <button @click="co.open = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div class="rounded-2xl bg-gray-50 p-4 space-y-1.5 text-sm font-bold text-gray-600">
+                    <div class="flex justify-between"><span>الوقت</span><span class="tabular-nums font-black text-gray-800" x-text="wsMoney(timeTotal)"></span></div>
+                    <div class="flex justify-between"><span>الكافيه</span><span class="tabular-nums font-black text-gray-800" x-text="wsMoney(cafeTotal)"></span></div>
+                    <div class="flex justify-between pt-1.5 border-t border-gray-200 text-gray-800"><span class="font-black">الإجمالي التقريبي</span><span class="tabular-nums font-black" x-text="wsMoney(timeTotal + cafeTotal)"></span></div>
+                </div>
+                <p class="text-[11px] font-bold text-gray-400">سيُضاف الوقت كبند على نفس الفاتورة، ثم تنتقل لشاشة الدفع (نقدي / فيزا / تقسيم / آجل).</p>
+
+                {% if can_manage %}
+                <label class="flex items-center gap-2 text-xs font-black text-gray-600 cursor-pointer">
+                    <input type="checkbox" x-model="co.manual"> العميل غادر في وقت سابق (خروج منسي)
+                </label>
+                <div x-show="co.manual" class="space-y-2">
+                    <input type="datetime-local" x-model="co.endedAt" min="{{ started_local }}" max="{{ now_local }}"
+                           class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400" dir="ltr">
+                    <input type="text" x-model="co.reason" placeholder="سبب تعديل وقت الخروج (مطلوب)"
+                           class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                </div>
+                {% endif %}
+
+                <p x-show="co.error" x-text="co.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
+                <button @click="checkout()" :disabled="co.busy" class="w-full py-3.5 rounded-2xl bg-gray-800 hover:bg-gray-900 text-white font-black disabled:opacity-60">
+                    <i class="fa-solid fa-flag-checkered ml-1"></i> إنهاء والانتقال للدفع
+                </button>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include 'workspace/_js.html' %}
+{{ preview.time_total|json_script:"ws-time-total" }}
+{{ cafe_total|json_script:"ws-cafe-total" }}
+<script>
+    function wsSession() {
+        const SPACES = { {% for sp in other_spaces %}'{{ sp.pk }}': '{{ sp.name|escapejs }} — {{ sp.get_space_type_display|escapejs }}',{% endfor %} };
+        return {
+            seconds: {{ billable_seconds }},
+            running: '{{ session.status }}' === 'active',
+            timeTotal: Number(JSON.parse(document.getElementById('ws-time-total').textContent)),
+            cafeTotal: Number(JSON.parse(document.getElementById('ws-cafe-total').textContent)),
+            covered: '{{ covered_label }}',
+            co: {open: false, manual: false, endedAt: '{{ now_local }}', reason: '', error: '', busy: false},
+
+            init() {
+                {% if session.is_running %}
+                if (this.running) setInterval(() => { this.seconds += 1; }, 1000);
+                this.refresh();
+                setInterval(() => { if (!document.hidden) this.refresh(); }, 30000);
+                {% endif %}
+            },
+            async refresh() {
+                try {
+                    const r = await fetch("{% url 'workspace:session_preview' session.pk %}", {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (d.status !== 'ok') return;
+                    this.timeTotal = d.time_total; this.cafeTotal = d.cafe_total; this.seconds = d.seconds; this.covered = d.covered;
+                } catch (e) { /* keep last values */ }
+            },
+            act(url, data) { return wsDo(url, data); },
+            async pause() {
+                const reason = await wsAskText('إيقاف مؤقت', 'سبب الإيقاف (مثال: خرج للصلاة / مكالمة)', 'إيقاف');
+                if (reason) this.act("{% url 'workspace:session_pause' session.pk %}", {reason});
+            },
+            async move() {
+                const res = await Swal.fire({
+                    title: 'نقل الجلسة', input: 'select', inputOptions: SPACES, inputPlaceholder: 'اختر المساحة الجديدة',
+                    text: 'يُحسب الوقت السابق بسعر المساحة الحالية، وما بعده بسعر المساحة الجديدة.',
+                    showCancelButton: true, confirmButtonText: 'نقل', cancelButtonText: 'رجوع', confirmButtonColor: '#0d9488',
+                    inputValidator: (v) => v ? undefined : 'اختر مساحة',
+                });
+                if (res.isConfirmed) this.act("{% url 'workspace:session_move' session.pk %}", {space_id: res.value});
+            },
+            async addSeat() {
+                const label = await wsAskText('إضافة فرد للجلسة', 'اسم الفرد (اختياري)', 'إضافة', false);
+                if (label !== null) this.act("{% url 'workspace:session_add_seat' session.pk %}", {label});
+            },
+            async leaveSeat(id) {
+                if (await wsConfirm('خروج فرد', 'سيُحسب وقته ويُضاف للفاتورة الآن، وتستمر الجلسة لباقي الأفراد.', 'تأكيد الخروج'))
+                    this.act("{% url 'workspace:session_leave_seat' session.pk %}", {seat_id: id});
+            },
+            async useSub(id, name) {
+                if (await wsConfirm('استخدام الاشتراك', 'سيُخصم وقت هذه الجلسة من «' + name + '».', 'استخدام'))
+                    this.act("{% url 'workspace:session_use_subscription' session.pk %}", {subscription_id: id});
+            },
+            async checkout() {
+                this.co.error = '';
+                const data = {};
+                if (this.co.manual) {
+                    if (!this.co.endedAt || !this.co.reason.trim()) { this.co.error = 'حدد وقت الخروج واكتب السبب.'; return; }
+                    data.ended_at = this.co.endedAt; data.reason = this.co.reason;
+                }
+                this.co.busy = true;
+                const r = await wsPost("{% url 'workspace:session_checkout' session.pk %}", data);
+                this.co.busy = false;
+                if (r.status !== 'ok') { this.co.error = r.message; return; }
+                window.location.href = {% if can_order %}r.pay_url{% else %}r.url{% endif %};
+            },
+            async reopen() {
+                if (await wsConfirm('إعادة فتح الجلسة', 'ستُحذف بنود الوقت من الفاتورة ويعود العداد للعمل من وقت الدخول الأصلي.', 'إعادة فتح', true))
+                    this.act("{% url 'workspace:session_reopen' session.pk %}");
+            },
+            async cancelSession() {
+                const reason = await wsAskText('إلغاء الجلسة', 'سبب الإلغاء', 'إلغاء الجلسة');
+                if (reason) wsDo("{% url 'workspace:session_cancel' session.pk %}", {reason}, "{% url 'workspace:board' %}");
+            },
+        };
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,109 @@
+{% extends 'base.html' %}
+{% block title %}سجل الزيارات{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-7xl mx-auto space-y-4">
+    <div class="flex items-center gap-3">
+        <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+        <div>
+            <h1 class="text-xl md:text-2xl font-black text-gray-800">سجل الزيارات{% if customer %} — {{ customer }}{% endif %}</h1>
+            <p class="text-xs font-bold text-gray-400">كل مرة دخل فيها عميل، كم بقي، وكم دفع عن الوقت.</p>
+        </div>
+    </div>
+
+    {% if summary %}
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">عدد الزيارات</p>
+            <p class="text-xl font-black text-gray-800">{{ summary.visits }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">إجمالي الساعات</p>
+            <p class="text-xl font-black text-gray-800" dir="ltr">{{ summary.hours }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">مدفوع عن الوقت</p>
+            <p class="text-xl font-black text-gray-800">{{ summary.amount|floatformat:2 }}</p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">آخر زيارة</p>
+            <p class="text-xl font-black text-gray-800">{% if summary.last %}{{ summary.last|date:"Y-m-d" }}{% else %}—{% endif %}</p>
+        </div>
+    </div>
+    {% if summary.subscriptions %}
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-black text-gray-600"><i class="fa-solid fa-id-card text-amber-500 ml-1"></i> اشتراكات العميل:</span>
+        {% for s in summary.subscriptions %}
+        <a href="{% url 'workspace:subscription_detail' s.pk %}" class="text-[11px] font-black px-2.5 py-1 rounded-lg {% if s.is_usable %}bg-amber-50 text-amber-800{% else %}bg-gray-100 text-gray-500{% endif %} hover:underline">
+            {{ s.plan.name }} — {{ s.state_label }}
+        </a>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% endif %}
+
+    <form method="get" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3 grid grid-cols-2 md:grid-cols-6 gap-2">
+        {% if customer %}<input type="hidden" name="customer" value="{{ customer.pk }}">{% endif %}
+        <input type="text" name="q" value="{{ q }}" placeholder="اسم أو هاتف" class="col-span-2 border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        <input type="date" name="from" value="{{ date_from }}" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        <input type="date" name="to" value="{{ date_to }}" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        <select name="space" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+            <option value="">كل المساحات</option>
+            {% for sp in spaces %}<option value="{{ sp.pk }}" {% if space_id == sp.pk|stringformat:"s" %}selected{% endif %}>{{ sp.name }}</option>{% endfor %}
+        </select>
+        <div class="flex gap-2">
+            <button class="flex-1 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black">بحث</button>
+            <a href="{% url 'workspace:history' %}" class="px-3 rounded-xl border border-gray-200 text-gray-500 text-sm font-black flex items-center" title="مسح الفلاتر"><i class="fa-solid fa-xmark"></i></a>
+        </div>
+    </form>
+
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-[11px] font-black text-gray-500">
+                <tr>
+                    <th class="text-right px-4 py-3">التاريخ</th>
+                    <th class="text-right px-4 py-3">العميل</th>
+                    <th class="text-right px-4 py-3">المساحة</th>
+                    <th class="text-right px-4 py-3">دخول – خروج</th>
+                    <th class="text-right px-4 py-3">الأفراد</th>
+                    <th class="text-right px-4 py-3">المدة</th>
+                    <th class="text-right px-4 py-3">قيمة الوقت</th>
+                    <th class="text-right px-4 py-3">الفاتورة</th>
+                    <th class="text-right px-4 py-3">الحالة</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+                {% for s in page %}
+                <tr class="hover:bg-gray-50/60">
+                    <td class="px-4 py-2.5 font-bold text-gray-600 whitespace-nowrap">{{ s.started_at|date:"Y-m-d" }}</td>
+                    <td class="px-4 py-2.5">
+                        <a href="{% url 'workspace:session' s.pk %}" class="font-black text-gray-800 hover:text-teal-700">{{ s.display_name }}</a>
+                        {% if s.subscription_id %}<i class="fa-solid fa-id-card text-amber-500 text-[10px]" title="باشتراك"></i>{% endif %}
+                        {% if s.end_overridden %}<i class="fa-solid fa-pen text-red-400 text-[10px]" title="وقت خروج معدّل: {{ s.end_override_reason }}"></i>{% endif %}
+                    </td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600">{{ s.space.name }}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600 whitespace-nowrap" dir="ltr">{{ s.started_at|date:"H:i" }} – {% if s.ended_at %}{{ s.ended_at|date:"H:i" }}{% else %}…{% endif %}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600">{{ s.party_size }}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600" dir="ltr">{% if s.is_running %}—{% else %}{{ s.total_minutes }}{% endif %}</td>
+                    <td class="px-4 py-2.5 font-black text-gray-800 tabular-nums">{% if s.is_running %}—{% else %}{{ s.time_amount|floatformat:2 }}{% endif %}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600">{% if s.order_id %}#{{ s.order_id }} · {{ s.order.total_amount|floatformat:2 }}{% else %}—{% endif %}</td>
+                    <td class="px-4 py-2.5">
+                        <span class="text-[10px] font-black px-2 py-1 rounded-lg
+                            {% if s.status == 'closed' %}bg-emerald-50 text-emerald-700{% elif s.status == 'checkout' %}bg-amber-50 text-amber-700{% else %}bg-teal-50 text-teal-700{% endif %}">{{ s.get_status_display }}</span>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="9" class="px-4 py-10 text-center text-sm font-bold text-gray-400">لا توجد زيارات مطابقة.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page.has_other_pages %}
+    <div class="flex items-center justify-center gap-2 text-sm font-black">
+        {% if page.has_previous %}<a href="?{{ querystring }}&page={{ page.previous_page_number }}" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-600">السابق</a>{% endif %}
+        <span class="text-gray-400">صفحة {{ page.number }} من {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a href="?{{ querystring }}&page={{ page.next_page_number }}" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-600">التالي</a>{% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,210 @@
+{% extends 'base.html' %}
+{% block title %}اشتراكات العملاء{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-7xl mx-auto space-y-4" x-data="wsSubs()">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800">اشتراكات وباقات العملاء</h1>
+                <p class="text-xs font-bold text-gray-400">بيع، تجديد، تجميد، وإيقاف — مع سجل كامل لكل تغيير.</p>
+            </div>
+        </div>
+        <div class="flex gap-2 self-start">
+            <a href="{% url 'workspace:plans' %}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-black text-gray-600 hover:bg-gray-50 flex items-center gap-1.5"><i class="fa-solid fa-tags text-xs text-gray-400"></i> الخطط والأسعار</a>
+            <button @click="openSell()" {% if not has_plans %}disabled title="أضف خطة أولاً"{% endif %} class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black flex items-center gap-1.5 disabled:opacity-50"><i class="fa-solid fa-plus text-xs"></i> بيع اشتراك / باقة</button>
+        </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+        {% with q_param=q|urlencode %}
+        <a href="?state=active&q={{ q_param }}" class="px-3 py-2 rounded-xl text-xs font-black border {% if state == 'active' %}bg-teal-600 text-white border-teal-600{% else %}bg-white text-gray-600 border-gray-200{% endif %}">سارية ({{ counts.active }})</a>
+        <a href="?state=expiring&q={{ q_param }}" class="px-3 py-2 rounded-xl text-xs font-black border {% if state == 'expiring' %}bg-amber-500 text-white border-amber-500{% else %}bg-white text-gray-600 border-gray-200{% endif %}">تنتهي خلال أسبوع ({{ counts.expiring }})</a>
+        <a href="?state=frozen&q={{ q_param }}" class="px-3 py-2 rounded-xl text-xs font-black border {% if state == 'frozen' %}bg-sky-600 text-white border-sky-600{% else %}bg-white text-gray-600 border-gray-200{% endif %}">مجمّدة ({{ counts.frozen }})</a>
+        <a href="?state=expired&q={{ q_param }}" class="px-3 py-2 rounded-xl text-xs font-black border {% if state == 'expired' %}bg-gray-700 text-white border-gray-700{% else %}bg-white text-gray-600 border-gray-200{% endif %}">منتهية ({{ counts.expired }})</a>
+        <a href="?state=cancelled&q={{ q_param }}" class="px-3 py-2 rounded-xl text-xs font-black border {% if state == 'cancelled' %}bg-red-600 text-white border-red-600{% else %}bg-white text-gray-600 border-gray-200{% endif %}">موقوفة ({{ counts.cancelled }})</a>
+        <a href="?state=all&q={{ q_param }}" class="px-3 py-2 rounded-xl text-xs font-black border {% if state == 'all' %}bg-gray-800 text-white border-gray-800{% else %}bg-white text-gray-600 border-gray-200{% endif %}">الكل</a>
+        {% endwith %}
+        <form method="get" class="flex gap-2 mr-auto">
+            <input type="hidden" name="state" value="{{ state }}">
+            <input type="text" name="q" value="{{ q }}" placeholder="اسم / هاتف / خطة" class="border border-gray-200 rounded-xl px-3 py-2 text-sm bg-white outline-none focus:ring-2 focus:ring-teal-400">
+            <button class="px-3 rounded-xl bg-gray-800 text-white text-sm font-black"><i class="fa-solid fa-magnifying-glass"></i></button>
+        </form>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-[11px] font-black text-gray-500">
+                <tr>
+                    <th class="text-right px-4 py-3">العميل</th>
+                    <th class="text-right px-4 py-3">الخطة</th>
+                    <th class="text-right px-4 py-3">من – إلى</th>
+                    <th class="text-right px-4 py-3">المتبقي</th>
+                    <th class="text-right px-4 py-3">السعر</th>
+                    <th class="text-right px-4 py-3">الحالة</th>
+                    <th class="px-4 py-3"></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+                {% for s in page %}
+                <tr class="hover:bg-gray-50/60">
+                    <td class="px-4 py-2.5">
+                        <p class="font-black text-gray-800">{{ s.customer }}</p>
+                        <p class="text-[11px] font-bold text-gray-400" dir="ltr">{{ s.customer.phone }}</p>
+                    </td>
+                    <td class="px-4 py-2.5 font-bold text-gray-700">{{ s.plan.name }}{% if s.space %}<span class="block text-[11px] text-gray-400">{{ s.space.name }}</span>{% endif %}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600 whitespace-nowrap">{{ s.start_date|date:"Y-m-d" }} – {{ s.end_date|date:"Y-m-d" }}
+                        {% if s.is_usable %}<span class="block text-[11px] {% if s.days_left <= 7 %}text-amber-600{% else %}text-gray-400{% endif %}">باقي {{ s.days_left }} يوم</span>{% endif %}
+                    </td>
+                    <td class="px-4 py-2.5 font-black text-gray-800" dir="ltr">{{ s.remaining_label }}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600 tabular-nums">{{ s.price_paid|floatformat:2 }}</td>
+                    <td class="px-4 py-2.5">
+                        <span class="text-[10px] font-black px-2 py-1 rounded-lg
+                            {% if s.state_label == 'سارٍ' %}bg-emerald-50 text-emerald-700{% elif s.state_label == 'مجمّد' %}bg-sky-50 text-sky-700{% elif s.state_label == 'موقوف' %}bg-red-50 text-red-600{% else %}bg-gray-100 text-gray-600{% endif %}">{{ s.state_label }}</span>
+                    </td>
+                    <td class="px-4 py-2.5 text-left"><a href="{% url 'workspace:subscription_detail' s.pk %}" class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50">إدارة</a></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="px-4 py-10 text-center text-sm font-bold text-gray-400">لا توجد اشتراكات في هذه القائمة.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page.has_other_pages %}
+    <div class="flex items-center justify-center gap-2 text-sm font-black">
+        {% if page.has_previous %}<a href="?state={{ state }}&q={{ q|urlencode }}&page={{ page.previous_page_number }}" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-600">السابق</a>{% endif %}
+        <span class="text-gray-400">صفحة {{ page.number }} من {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a href="?state={{ state }}&q={{ q|urlencode }}&page={{ page.next_page_number }}" class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-gray-600">التالي</a>{% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Sell dialog -->
+    <div x-show="s.open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="s.open = false" @keydown.escape.window="s.open = false">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
+            <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="font-black text-gray-800 text-lg">بيع اشتراك / باقة</h3>
+                <button @click="s.open = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-black text-gray-600 mb-1">العميل</label>
+                    <template x-if="!s.customer">
+                        <div>
+                            <input type="text" x-model="s.query" @input.debounce.250ms="search()" x-ref="sellQuery" placeholder="ابحث بالهاتف أو الاسم" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                            <div class="mt-1 border border-gray-100 rounded-xl divide-y divide-gray-50 overflow-hidden" x-show="s.results.length">
+                                <template x-for="c in s.results" :key="c.id">
+                                    <button type="button" @click="s.customer = c; s.results = []" class="w-full text-right px-3 py-2 hover:bg-teal-50 text-sm font-black text-gray-800">
+                                        <span x-text="c.name"></span> <span class="text-[11px] font-bold text-gray-400" dir="ltr" x-text="c.phone"></span>
+                                    </button>
+                                </template>
+                            </div>
+                            <template x-if="s.searched && !s.results.length">
+                                <div class="mt-2 rounded-xl bg-gray-50 border border-gray-100 p-3 space-y-2">
+                                    <p class="text-xs font-bold text-gray-500">عميل جديد؟ سجّله الآن:</p>
+                                    <div class="grid grid-cols-2 gap-2">
+                                        <input type="text" x-model="s.newName" placeholder="الاسم" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                                        <input type="tel" x-model="s.newPhone" placeholder="رقم الهاتف" dir="ltr" class="border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                                    </div>
+                                    <button type="button" @click="createCustomer()" class="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black">تسجيل العميل</button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <template x-if="s.customer">
+                        <div class="rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 flex items-center justify-between">
+                            <span class="text-sm font-black text-gray-800"><span x-text="s.customer.name"></span> <span class="text-[11px] font-bold text-gray-500" dir="ltr" x-text="s.customer.phone"></span></span>
+                            <button type="button" @click="s.customer = null" class="text-xs font-bold text-gray-500 hover:text-red-600">تغيير</button>
+                        </div>
+                    </template>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-black text-gray-600 mb-1.5">الخطة</label>
+                    <div class="space-y-1.5 max-h-56 overflow-y-auto">
+                        <template x-for="p in plans" :key="p.id">
+                            <label class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 cursor-pointer" :class="s.plan_id == p.id ? 'border-teal-300 bg-teal-50/60' : 'border-gray-200'">
+                                <span class="flex items-center gap-2 min-w-0">
+                                    <input type="radio" name="sellPlan" :value="String(p.id)" x-model="s.plan_id">
+                                    <span class="min-w-0">
+                                        <span class="block text-sm font-black text-gray-800 truncate" x-text="p.name"></span>
+                                        <span class="block text-[11px] font-bold text-gray-400" x-text="p.type + ' · ' + (p.hours === null ? 'ساعات غير محدودة' : p.hours + ' ساعة') + ' · ' + p.days + ' يوم'"></span>
+                                    </span>
+                                </span>
+                                <span class="text-sm font-black text-teal-700 tabular-nums whitespace-nowrap" x-text="wsMoney(p.price)"></span>
+                            </label>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">تاريخ البداية</label>
+                        <input type="date" x-model="s.start_date" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div x-show="desks.length">
+                        <label class="block text-xs font-black text-gray-600 mb-1">مكتب مخصص (اختياري)</label>
+                        <select x-model="s.space_id" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                            <option value="">بدون</option>
+                            <template x-for="d in desks" :key="d.id"><option :value="String(d.id)" x-text="d.name"></option></template>
+                        </select>
+                    </div>
+                </div>
+
+                <p class="text-[11px] font-bold text-gray-400">تُضاف قيمة الخطة لفاتورة العميل المفتوحة (إن كان داخل المكان) أو لفاتورة جديدة، ثم تنتقل لشاشة الدفع.</p>
+                <p x-show="s.error" x-text="s.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
+                <button @click="sell()" :disabled="s.busy" class="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black disabled:opacity-60">
+                    <i class="fa-solid fa-cash-register ml-1"></i> بيع والانتقال للدفع
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include 'workspace/_js.html' %}
+<script>
+    function wsSubs() {
+        const blank = () => ({open: false, customer: null, query: '', results: [], searched: false, newName: '', newPhone: '',
+                              plan_id: '', space_id: '', start_date: '', error: '', busy: false});
+        return {
+            plans: {{ plans_json|safe }}, desks: {{ desks_json|safe }}, s: blank(),
+            openSell() {
+                this.s = Object.assign(blank(), {open: true, plan_id: this.plans.length ? String(this.plans[0].id) : ''});
+                setTimeout(() => this.$refs.sellQuery && this.$refs.sellQuery.focus(), 80);
+            },
+            async search() {
+                const q = this.s.query.trim();
+                this.s.searched = false;
+                if (q.length < 2) { this.s.results = []; return; }
+                try {
+                    const r = await fetch("{% url 'workspace:customer_search' %}?q=" + encodeURIComponent(q), {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (q !== this.s.query.trim()) return;
+                    this.s.results = d.results || []; this.s.searched = true;
+                    if (!this.s.results.length && /^[0-9+ ]+$/.test(q)) this.s.newPhone = q;
+                } catch (e) { this.s.results = []; }
+            },
+            async createCustomer() {
+                const r = await wsPost("{% url 'workspace:customer_create' %}", {name: this.s.newName, phone: this.s.newPhone});
+                if (r.status !== 'ok') { this.s.error = r.message; return; }
+                this.s.error = ''; this.s.customer = r.customer;
+            },
+            async sell() {
+                this.s.error = '';
+                if (!this.s.customer) { this.s.error = 'اختر العميل.'; return; }
+                if (!this.s.plan_id) { this.s.error = 'اختر الخطة.'; return; }
+                this.s.busy = true;
+                const r = await wsPost("{% url 'workspace:subscription_sell' %}", {
+                    customer_id: this.s.customer.id, plan_id: this.s.plan_id,
+                    space_id: this.s.space_id || null, start_date: this.s.start_date || null,
+                });
+                this.s.busy = false;
+                if (r.status !== 'ok') { this.s.error = r.message; return; }
+                window.location.href = r.pay_url;
+            },
+        };
+    }
+</script>
+{% endblock %}

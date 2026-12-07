@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-{% load rbac_tags %}
-{% block title %}{% if table %}ترابيزة {{ table.number }}{% else %}طلب #{{ order.id }} (بدون ترابيزة){% endif %}{% endblock %}
+{% load rbac_tags l10n %}
+{% block title %}{% if table %}ترابيزة {{ table.number }}{% elif bill_name %}{{ bill_name }} — {{ bill_place }}{% else %}طلب #{{ order.id }}{% endif %}{% endblock %}
 {% block page_nav %}{% if not waiter_only_user %}{% include 'includes/sidebar.html' %}{% endif %}{% endblock %}
 {% block extra_head %}
 <style>
@@ -22,10 +22,10 @@
     <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div class="flex items-center gap-3">
             <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center shrink-0 shadow-lg shadow-emerald-200">
-                <i class="fa-solid {% if table %}fa-chair{% elif order.order_type == 'takeaway' %}fa-bag-shopping{% else %}fa-utensils{% endif %} text-lg"></i>
+                <i class="fa-solid {% if table %}fa-chair{% elif bill_name %}fa-user{% elif order.order_type == 'takeaway' %}fa-bag-shopping{% else %}fa-utensils{% endif %} text-lg"></i>
             </div>
             <div>
-                <h1 class="text-2xl font-black text-gray-900 leading-tight">{% if table %}ترابيزة {{ table.number }}{% else %}طلب {{ order.get_order_type_display }} #{{ order.id }}{% endif %}</h1>
+                <h1 class="text-2xl font-black text-gray-900 leading-tight">{% if table %}ترابيزة {{ table.number }}{% elif bill_name %}{{ bill_name }} <span class="text-base font-bold text-gray-400">— {{ bill_place }}</span>{% else %}طلب {{ order.get_order_type_display }} #{{ order.id }}{% endif %}</h1>
                 <p class="text-xs text-gray-400 font-bold flex items-center gap-1.5" x-show="orderId">
                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                     طلب #<span x-text="orderId"></span>
@@ -52,8 +52,8 @@
             {% endif %}
         </div>
         <div class="flex gap-2">
-            <a href="{% url 'restaurant:waiter_tables' %}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 hover:border-gray-300 flex items-center gap-1.5 transition-colors shadow-sm">
-                <i class="fa-solid fa-arrow-right text-xs"></i> <span class="hidden sm:inline">رجوع للترابيزات</span>
+            <a href="{{ back_url }}" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 hover:border-gray-300 flex items-center gap-1.5 transition-colors shadow-sm">
+                <i class="fa-solid fa-arrow-right text-xs"></i> <span class="hidden sm:inline">{{ back_label }}</span>
             </a>
             {% if request.user|can_access:"waiter:add_customer" %}
             <button @click="wcmOpen()" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white text-sm font-bold text-gray-600 hover:bg-gray-50 hover:border-gray-300 flex items-center gap-1.5 transition-colors shadow-sm">
@@ -219,7 +219,7 @@
                     <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
                         {% for p in cat.products.all %}
                         {% if p.is_active and not p.is_raw_material %}
-                        <button @click="addItem({{ p.id }}, '{{ p.name|escapejs }}', {{ p.price_retail }})"
+                        <button @click="addItem({{ p.id }}, '{{ p.name|escapejs }}', {{ p.price_retail|unlocalize }})"
                                 x-show="!search || '{{ p.name|escapejs|lower }}'.includes(search.toLowerCase())"
                                 class="relative border border-gray-100 bg-gray-50/60 rounded-2xl p-3.5 text-right hover:border-emerald-300 hover:bg-emerald-50/50 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.97] active:translate-y-0 transition-all duration-150 group">
                             <div class="flex items-center gap-1 flex-wrap mb-2 min-h-[18px]">
@@ -366,6 +366,14 @@
                     </button>
                 </template>
 
+                {% if workspace_session and workspace_session.is_running %}
+                <div class="rounded-xl border border-amber-200 bg-amber-50 text-amber-800 text-xs font-bold px-3 py-2.5 leading-6">
+                    <i class="fa-solid fa-clock ml-1"></i>
+                    جلسة جارية في {{ workspace_session.space.name }} — الدفع الكامل يتم بعد إنهاء الجلسة ليُضاف وقتها إلى الفاتورة.
+                    يمكن دفع أصناف محددة الآن من «تقسيم الفاتورة».
+                    <a href="{{ back_url }}" class="underline">فتح الجلسة</a>
+                </div>
+                {% else %}
                 <template x-if="order && !orderIsPaid && order.items.length">
                     <div class="space-y-2">
                         <!-- Partial-payment panel: a شيك closed آجل, or with less than the
@@ -398,6 +406,7 @@
                         </div>
                     </div>
                 </template>
+                {% endif %}
             </div>
         </div>
     </div>
@@ -1124,7 +1133,7 @@ function waiterOrder() {
                     // (ثوابت النظام ← "طباعة تذكرة المطبخ تلقائياً").
                     if (!this.printKitchenTicket || data.printed_directly) {
                         if (printWin) printWin.close();
-                        window.location.href = "{% url 'restaurant:waiter_tables' %}";
+                        window.location.href = "{{ back_url }}";
                         return;
                     }
                     // data.order_id, not this.orderId — for a table with no prior open
@@ -1142,7 +1151,7 @@ function waiterOrder() {
                     window.PrintNav.go(
                         printWin,
                         ticketUrl,
-                        "{% url 'restaurant:waiter_tables' %}");
+                        "{{ back_url }}");
                     return;
                 }
                 if (printWin) printWin.close();
@@ -1220,7 +1229,7 @@ function waiterOrder() {
             fetch(`/restaurant/order/${this.orderId}/void/`, {
                 method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')},
             }).then(r => r.json()).then(data => {
-                if (data.status === 'ok') window.location.href = "{% url 'restaurant:waiter_tables' %}";
+                if (data.status === 'ok') window.location.href = "{{ back_url }}";
                 else alert(data.message || 'حدث خطأ');
             });
         },
@@ -1279,7 +1288,7 @@ function waiterOrder() {
             fetch(`/restaurant/waiter/tables/${this.tableId}/free/`, {
                 method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')},
             }).then(r => r.json()).then(data => {
-                if (data.status === 'ok') window.location.href = "{% url 'restaurant:waiter_tables' %}";
+                if (data.status === 'ok') window.location.href = "{{ back_url }}";
                 else { this.freeingTable = false; alert(data.message || 'حدث خطأ'); }
             }).catch(() => { this.freeingTable = false; alert('تعذر الاتصال بالسيرفر'); });
         },
@@ -1347,13 +1356,13 @@ function waiterOrder() {
                     // leaves a spent page for the waiter to dismiss.
                     if (data.invoice_printed_directly) {
                         if (receiptWin) { try { receiptWin.close(); } catch (e) {} }
-                        window.location.href = "{% url 'restaurant:waiter_tables' %}";
+                        window.location.href = "{{ back_url }}";
                         return;
                     }
                     window.PrintNav.go(
                         receiptWin,
                         `/sales/invoice/${this.orderId}/?style=thermal&autoprint=1`,
-                        "{% url 'restaurant:waiter_tables' %}");
+                        "{{ back_url }}");
                 } else {
                     if (receiptWin) receiptWin.close();
                     alert(data.message || 'حدث خطأ');

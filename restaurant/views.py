@@ -52,6 +52,14 @@ def _recompute_order_totals(order):
     order.total_amount = discounted_subtotal + order.service_charge + order.vat_amount
 
 
+def _open_workspace_session(order):
+    """The workspace visit this invoice belongs to while that visit is still open, else None."""
+    if order.order_type != Order.ORDER_TYPE_WORKSPACE:
+        return None
+    from workspace.models import Session
+    return Session.objects.filter(order=order, status__in=Session.OPEN_STATUSES).select_related('space').first()
+
+
 def _active_branch(request):
     """Resolve the branch (Warehouse) the current user is working in.
 
@@ -553,6 +561,7 @@ def waiter_order_screen(request, table_id):
                   .annotate(_number_len=_Length('number')).order_by('_number_len', 'number')
     ]) if branch else '[]'
     context.update({'branch': branch, 'table': table, 'order': order,
+                    'back_url': reverse('restaurant:waiter_tables'), 'back_label': 'رجوع للترابيزات',
                     'waiter_only_user': _waiter_only_user(request.user),
                     'other_tables_json': other_tables_json})
     return render(request, 'restaurant/waiter_order.html', context)
@@ -733,7 +742,23 @@ def waiter_order_screen_no_table(request, order_id):
     order = get_object_or_404(Order, pk=order_id, table__isnull=True)
 
     context = _waiter_menu_context(order)
+    ws = _open_workspace_session(order)
+    if order.order_type == Order.ORDER_TYPE_WORKSPACE:
+        # A visit's invoice (or a plan sale) — go back to the workspace, not the table map.
+        from workspace.models import Session
+        any_session = ws or Session.objects.filter(order=order).first()
+        if any_session:
+            back_url, back_label = reverse('workspace:session', args=[any_session.pk]), 'رجوع للجلسة'
+        else:
+            back_url, back_label = reverse('workspace:board'), 'رجوع للمساحات'
+    else:
+        back_url, back_label = reverse('restaurant:waiter_tables'), 'رجوع للترابيزات'
+    ws_any = any_session if order.order_type == Order.ORDER_TYPE_WORKSPACE else None
     context.update({'branch': branch, 'table': None, 'order': order,
+                    'workspace_session': ws, 'back_url': back_url, 'back_label': back_label,
+                    # Whose bill this is — shown instead of a table number / "بدون ترابيزة".
+                    'bill_name': ws_any.display_name if ws_any else '',
+                    'bill_place': ws_any.space.name if ws_any else '',
                     'waiter_only_user': _waiter_only_user(request.user)})
     return render(request, 'restaurant/waiter_order.html', context)
 
@@ -934,6 +959,9 @@ def void_order_item(request, item_id):
     order = item.order
     if order.is_void:
         return JsonResponse({'status': 'error', 'message': 'الفاتورة ملغاة بالفعل'}, status=400)
+    # Workspace time / plan lines are written by the system, not ordered from the menu.
+    if hasattr(item, 'workspace_line'):
+        return JsonResponse({'status': 'error', 'message': 'هذا بند وقت الجلسة — لتعديله أعد فتح الجلسة من شاشتها.'}, status=400)
     # is_open=False means this is a FINALIZED POS sale (sales.views.submit_order_ajax
     # never opens a tab — a walk-in checkout is done the moment it's rung up, whether
     # paid in full or on آجل credit), not a waiter's still-being-built table tab. Either
@@ -1048,6 +1076,8 @@ def void_order_item(request, item_id):
 def void_order(request, order_id):
     """Void the whole check (existing Order.STATUS_VOID lifecycle) and free its table."""
     order = get_object_or_404(Order, pk=order_id)
+    if _open_workspace_session(order) is not None:
+        return JsonResponse({'status': 'error', 'message': 'هذه فاتورة جلسة — ألغِ الجلسة من شاشة الجلسة.'}, status=400)
     # Same reasoning as void_order_item: is_open=False means this is a FINALIZED POS sale
     # (paid in full or on آجل credit — either way already invoiced and recorded), not a
     # waiter's still-open tab. Checked first, and unconditionally (unlike the
@@ -1730,6 +1760,9 @@ def close_check(request, order_id):
     # close_type='' (only ever set there for an آجل sale), so it's checked too.
     if order.close_type or not order.is_open:
         return JsonResponse({'status': 'error', 'message': 'الشيك مُقفل بالفعل'}, status=400)
+    ws = _open_workspace_session(order)
+    if ws is not None and ws.is_running:
+        return JsonResponse({'status': 'error', 'message': 'الجلسة ما زالت جارية — أنهِ الجلسة أولاً ليُضاف وقتها إلى الفاتورة.'}, status=400)
 
     total = order.total_amount
     if close_type == Order.CLOSE_TYPE_CL:

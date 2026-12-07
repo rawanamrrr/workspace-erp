@@ -94,7 +94,10 @@ class Order(models.Model):
     # --- Cafe/restaurant fields ---
     ORDER_TYPE_DINE_IN = 'dine_in'
     ORDER_TYPE_TAKEAWAY = 'takeaway'
+    # The single invoice of a workspace visit (time + cafe) or of a plan sale.
+    ORDER_TYPE_WORKSPACE = 'workspace'
     ORDER_TYPE_CHOICES = [
+        (ORDER_TYPE_WORKSPACE, 'مساحة عمل'),
         (ORDER_TYPE_DINE_IN, 'صالة'),
         (ORDER_TYPE_TAKEAWAY, 'تيك أواي'),
     ]

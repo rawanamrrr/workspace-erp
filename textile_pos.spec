@@ -31,7 +31,7 @@ LOCAL_APPS = [
     # these means PyInstaller's static import scan never sees their view/model/signal
     # modules, so the compiled EXE would ImportError or silently 500 on nearly every
     # restaurant page the moment it's opened.
-    'restaurant', 'attendance_devices',
+    'restaurant', 'workspace', 'attendance_devices',
 ]
 
 hiddenimports = []

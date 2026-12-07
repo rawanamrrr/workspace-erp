@@ -210,6 +210,7 @@
     <div class="flex flex-wrap gap-2 justify-end">
         <a href="{% url 'customer_list' %}" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 text-sm font-bold flex items-center gap-1.5"><i class="fas fa-arrow-right text-xs"></i> القائمة</a>
         <button onclick="openPayModal()" class="px-4 py-2 bg-slate-800 text-white rounded-lg hover:bg-slate-900 text-sm font-bold flex items-center gap-1.5"><i class="fas fa-plus text-xs"></i> تسجيل عملية</button>
+        <a href="{% url 'workspace:history' %}?customer={{ customer.pk }}" class="px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700 text-sm font-bold flex items-center gap-1.5"><i class="fas fa-clock-rotate-left text-xs"></i> سجل الزيارات</a>
         <a href="{% url 'customer_statement' customer.pk %}" class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 text-sm font-bold flex items-center gap-1.5"><i class="fas fa-file-invoice text-xs"></i> كشف حساب</a>
         {% if customer.whatsapp_url %}<a href="{{ customer.whatsapp_url }}" target="_blank" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 text-sm font-bold flex items-center gap-1.5"><i class="fab fa-whatsapp"></i> تذكير</a>{% endif %}
         <a href="{% url 'customer_update' customer.pk %}" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-bold flex items-center gap-1.5"><i class="fas fa-pen text-xs"></i> تعديل</a>

@@ -211,6 +211,33 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
             </a>
             {% endif %}
 
+            {% if request.user|can_access:"workspace:view" or request.user.is_superuser %}
+            <!-- مساحة العمل: اللوحة + القائمة -->
+            {% with vn=request.resolver_match.view_name %}
+            <a href="{% url 'workspace:board' %}" class="tnav-link {% if vn == 'workspace:board' or vn == 'workspace:session' %}active{% endif %}">
+                <i class="fas fa-building-user text-xs"></i>
+                <span>المساحات</span>
+            </a>
+            <div class="tnav-dropdown" id="dd-workspace">
+                <button type="button" class="tnav-link {% if request.resolver_match.namespace == 'workspace' and vn != 'workspace:board' and vn != 'workspace:session' %}active{% endif %}" onclick="toggleDd('dd-workspace')">
+                    <i class="fas fa-calendar-days text-xs"></i>
+                    <span>الحجوزات والاشتراكات</span>
+                    <i class="fas fa-chevron-down text-[9px] opacity-50"></i>
+                </button>
+                <div class="tnav-dropdown-menu" style="min-width:210px">
+                    {% if request.user|can_access:"workspace:bookings" or request.user.is_superuser %}<a href="{% url 'workspace:bookings' %}" class="tnav-sub {% if vn == 'workspace:bookings' %}active{% endif %}"><i class="fas fa-right-to-bracket text-violet-400 w-4"></i> تسجيل الدخول والحجوزات</a>{% endif %}
+                    {% if request.user|can_access:"workspace:sell" or request.user.is_superuser %}<a href="{% url 'workspace:subscriptions' %}" class="tnav-sub {% if vn == 'workspace:subscriptions' or vn == 'workspace:subscription_detail' %}active{% endif %}"><i class="fas fa-id-card text-amber-400 w-4"></i> اشتراكات العملاء</a>{% endif %}
+                    <a href="{% url 'workspace:history' %}" class="tnav-sub {% if vn == 'workspace:history' %}active{% endif %}"><i class="fas fa-clock-rotate-left text-slate-400 w-4"></i> سجل الزيارات</a>
+                    {% if request.user|can_access:"workspace:reports" or request.user.is_superuser %}<a href="{% url 'workspace:reports' %}" class="tnav-sub {% if vn == 'workspace:reports' %}active{% endif %}"><i class="fas fa-chart-column text-teal-400 w-4"></i> تقارير مساحة العمل</a>{% endif %}
+                    {% if request.user|can_access:"workspace:setup" or request.user.is_superuser %}
+                    <a href="{% url 'workspace:plans' %}" class="tnav-sub {% if vn == 'workspace:plans' %}active{% endif %}"><i class="fas fa-tags text-slate-400 w-4"></i> الخطط والأسعار</a>
+                    <a href="{% url 'workspace:spaces' %}" class="tnav-sub {% if vn == 'workspace:spaces' %}active{% endif %}"><i class="fas fa-sliders text-slate-400 w-4"></i> إعداد المساحات</a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endwith %}
+            {% endif %}
+
             {% if request.user|can_access:"pos:view" or request.user.is_superuser %}
             <!-- الكاشير -->
             <a href="{% url 'pos_view' %}" class="tnav-link {% if '/sales/pos/' in request.path %}active{% endif %}">

@@ -65,6 +65,9 @@ def get_best_landing_url(user):
 
     if has_permission(user, 'dashboard', 'view'):
         return reverse('dashboard')
+    elif has_permission(user, 'workspace', 'view'):
+        # Reception lands on the floor board: it is where every visit starts.
+        return reverse('workspace:board')
     elif has_permission(user, 'pos', 'view'):
         return reverse('pos_view')
     elif has_permission(user, 'waiter', 'view'):

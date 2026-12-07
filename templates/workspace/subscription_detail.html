@@ -1,0 +1,178 @@
+{% extends 'base.html' %}
+{% block title %}{{ sub.plan.name }} — {{ sub.customer }}{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto space-y-4" x-data="wsSub()">
+    <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+            <a href="{% url 'workspace:subscriptions' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+            <div class="min-w-0">
+                <h1 class="text-xl md:text-2xl font-black text-gray-800 truncate">{{ sub.plan.name }}</h1>
+                <p class="text-xs font-bold text-gray-400">
+                    {{ sub.customer }} · <span dir="ltr">{{ sub.customer.phone }}</span> ·
+                    <a href="{% url 'workspace:history' %}?customer={{ sub.customer.pk }}" class="text-teal-700 hover:underline">سجل الزيارات</a>
+                </p>
+            </div>
+        </div>
+        <span class="text-xs font-black px-3 py-1.5 rounded-xl
+            {% if sub.state_label == 'سارٍ' %}bg-emerald-100 text-emerald-800{% elif sub.state_label == 'مجمّد' %}bg-sky-100 text-sky-800{% elif sub.state_label == 'موقوف' %}bg-red-100 text-red-700{% else %}bg-gray-200 text-gray-700{% endif %}">{{ sub.state_label }}</span>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 space-y-4">
+            <!-- Usage -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 space-y-4">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div><p class="text-[10px] font-black text-gray-400">الإجمالي</p><p class="text-lg font-black text-gray-800" dir="ltr">{{ total_label }}</p></div>
+                    <div><p class="text-[10px] font-black text-gray-400">المستخدم</p><p class="text-lg font-black text-gray-800" dir="ltr">{{ used_label }}</p></div>
+                    <div><p class="text-[10px] font-black text-gray-400">المتبقي</p><p class="text-lg font-black text-teal-700" dir="ltr">{{ remaining_label }}</p></div>
+                    <div><p class="text-[10px] font-black text-gray-400">الصلاحية</p><p class="text-lg font-black text-gray-800">{% if sub.status == 'frozen' %}مجمّد{% elif sub.days_left >= 0 %}{{ sub.days_left }} يوم{% else %}انتهت{% endif %}</p></div>
+                </div>
+                {% if sub.minutes_total %}
+                <div class="h-2.5 rounded-full bg-gray-100 overflow-hidden"><div class="h-full bg-teal-500 rounded-full" style="width: {{ used_pct }}%"></div></div>
+                {% endif %}
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-bold text-gray-600 pt-3 border-t border-gray-50">
+                    <p><span class="block text-[10px] font-black text-gray-400">من</span>{{ sub.start_date|date:"Y-m-d" }}</p>
+                    <p><span class="block text-[10px] font-black text-gray-400">إلى</span>{{ sub.end_date|date:"Y-m-d" }}</p>
+                    <p><span class="block text-[10px] font-black text-gray-400">السعر وقت البيع</span>{{ sub.price_paid|floatformat:2 }}</p>
+                    <p><span class="block text-[10px] font-black text-gray-400">خصم الكافيه</span>{{ sub.cafe_discount_percent|floatformat:"-2" }}%</p>
+                    {% if sub.space %}<p><span class="block text-[10px] font-black text-gray-400">مساحة مخصصة</span>{{ sub.space.name }}</p>{% endif %}
+                    {% if sub.order_id %}<p><span class="block text-[10px] font-black text-gray-400">فاتورة البيع</span>#{{ sub.order_id }}</p>{% endif %}
+                    {% if sub.freeze_days_used %}<p><span class="block text-[10px] font-black text-gray-400">أيام تجميد مستخدمة</span>{{ sub.freeze_days_used }} / {{ sub.plan.max_freeze_days }}</p>{% endif %}
+                    <p><span class="block text-[10px] font-black text-gray-400">باعها</span>{{ sub.created_by.username|default:"—" }}</p>
+                </div>
+            </div>
+
+            <!-- Audit log -->
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-gray-100"><h2 class="font-black text-gray-800 text-sm"><i class="fa-solid fa-shield-halved text-gray-400 ml-1"></i> سجل التغييرات</h2></div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="bg-gray-50 text-[11px] font-black text-gray-500">
+                            <tr><th class="text-right px-4 py-2.5">الوقت</th><th class="text-right px-4 py-2.5">الإجراء</th><th class="text-right px-4 py-2.5">الساعات</th><th class="text-right px-4 py-2.5">الأيام</th><th class="text-right px-4 py-2.5">ملاحظة</th><th class="text-right px-4 py-2.5">المستخدم</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-50">
+                            {% for l in logs %}
+                            <tr>
+                                <td class="px-4 py-2 font-bold text-gray-500 whitespace-nowrap" dir="ltr">{{ l.created_at|date:"Y-m-d H:i" }}</td>
+                                <td class="px-4 py-2 font-black text-gray-800">{{ l.get_action_display }}</td>
+                                <td class="px-4 py-2 font-bold tabular-nums {% if l.minutes_delta > 0 %}text-red-600{% elif l.minutes_delta < 0 %}text-emerald-600{% else %}text-gray-300{% endif %}" dir="ltr">{% if l.minutes_delta %}{% if l.minutes_delta > 0 %}−{% else %}+{% endif %}{{ l.minutes_abs }}{% else %}—{% endif %}</td>
+                                <td class="px-4 py-2 font-bold tabular-nums text-gray-600" dir="ltr">{% if l.days_delta %}{% if l.days_delta > 0 %}+{% endif %}{{ l.days_delta }}{% else %}—{% endif %}</td>
+                                <td class="px-4 py-2 font-bold text-gray-600">{{ l.note|default:"" }}{% if l.session_id %} <a href="{% url 'workspace:session' l.session_id %}" class="text-teal-700 hover:underline" title="فتح الجلسة #{{ l.session_id }}"><i class="fa-solid fa-arrow-up-right-from-square text-[10px]"></i></a>{% endif %}</td>
+                                <td class="px-4 py-2 font-bold text-gray-400">{{ l.user.username|default:"—" }}</td>
+                            </tr>
+                            {% empty %}
+                            <tr><td colspan="6" class="px-4 py-8 text-center text-sm font-bold text-gray-400">لا يوجد سجل.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="px-5 py-2.5 text-[11px] font-bold text-gray-400 border-t border-gray-50">الأحمر = ساعات خُصمت من الرصيد، الأخضر = ساعات أُعيدت أو أُضيفت.</p>
+            </div>
+        </div>
+
+        <!-- Actions -->
+        <div class="space-y-4">
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5 space-y-2">
+                <h2 class="font-black text-gray-800 text-sm mb-1">إجراءات</h2>
+                <button @click="renew()" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black"><i class="fa-solid fa-rotate ml-1"></i> تجديد (بيع نفس الخطة)</button>
+                {% if can_manage %}
+                    {% if sub.status == 'active' %}
+                    <button @click="freeze()" class="w-full py-2.5 rounded-xl border border-sky-200 text-sky-700 hover:bg-sky-50 text-sm font-black"><i class="fa-solid fa-snowflake ml-1"></i> تجميد</button>
+                    {% elif sub.status == 'frozen' %}
+                    <button @click="simple('{% url 'workspace:subscription_unfreeze' sub.pk %}', 'إلغاء التجميد', 'ستُمدّد الصلاحية بعدد أيام التجميد.')" class="w-full py-2.5 rounded-xl border border-sky-200 text-sky-700 hover:bg-sky-50 text-sm font-black"><i class="fa-solid fa-play ml-1"></i> إلغاء التجميد</button>
+                    {% endif %}
+                    {% if sub.status != 'cancelled' %}
+                    <button @click="adj.open = true" class="w-full py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-sm font-black"><i class="fa-solid fa-pen ml-1"></i> تعديل يدوي للساعات / الأيام</button>
+                    <button @click="stop()" class="w-full py-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-sm font-black"><i class="fa-solid fa-ban ml-1"></i> إيقاف الاشتراك</button>
+                    {% else %}
+                    <button @click="reactivate()" class="w-full py-2.5 rounded-xl border border-emerald-200 text-emerald-700 hover:bg-emerald-50 text-sm font-black"><i class="fa-solid fa-circle-check ml-1"></i> إعادة تفعيل</button>
+                    {% endif %}
+                {% else %}
+                <p class="text-[11px] font-bold text-gray-400">التجميد والتعديل والإيقاف تحتاج صلاحية «إدارة الاشتراكات».</p>
+                {% endif %}
+            </div>
+
+            <div class="bg-white rounded-3xl border border-gray-100 shadow-sm p-5">
+                <h2 class="font-black text-gray-800 text-sm mb-3">آخر الجلسات بهذا الاشتراك</h2>
+                <ul class="space-y-2">
+                    {% for s in sessions %}
+                    <li class="flex items-center justify-between text-xs font-bold text-gray-600">
+                        <a href="{% url 'workspace:session' s.pk %}" class="hover:text-teal-700">{{ s.started_at|date:"Y-m-d H:i" }} · {{ s.space.name }}</a>
+                        <span class="text-gray-400">{{ s.get_status_display }}</span>
+                    </li>
+                    {% empty %}
+                    <li class="text-xs font-bold text-gray-400">لم يُستخدم بعد.</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manual adjust -->
+    {% if can_manage %}
+    <div x-show="adj.open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="adj.open = false" @keydown.escape.window="adj.open = false">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-md">
+            <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="font-black text-gray-800 text-lg">تعديل يدوي</h3>
+                <button @click="adj.open = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-3.5">
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">ساعات مستخدمة ±</label>
+                        <input type="number" step="0.25" x-model="adj.hours" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                        <p class="text-[10px] font-bold text-gray-400 mt-1">موجب = خصم ساعات من الرصيد، سالب = إعادة ساعات.</p>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-black text-gray-600 mb-1">أيام الصلاحية ±</label>
+                        <input type="number" step="1" x-model="adj.days" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                        <p class="text-[10px] font-bold text-gray-400 mt-1">موجب = تمديد، سالب = تقصير.</p>
+                    </div>
+                </div>
+                <input type="text" x-model="adj.note" placeholder="سبب التعديل (مطلوب)" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                <p x-show="adj.error" x-text="adj.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
+                <button @click="adjust()" class="w-full py-3 rounded-2xl bg-gray-800 hover:bg-gray-900 text-white font-black text-sm">حفظ التعديل</button>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% include 'workspace/_js.html' %}
+<script>
+    function wsSub() {
+        return {
+            adj: {open: false, hours: 0, days: 0, note: '', error: ''},
+            async simple(url, title, text) { if (await wsConfirm(title, text)) wsDo(url, {}); },
+            async freeze() {
+                const note = await wsAskText('تجميد الاشتراك', 'سبب التجميد (اختياري)', 'تجميد', false);
+                if (note !== null) wsDo("{% url 'workspace:subscription_freeze' sub.pk %}", {note});
+            },
+            async stop() {
+                const note = await wsAskText('إيقاف الاشتراك', 'سبب الإيقاف', 'إيقاف');
+                if (note) wsDo("{% url 'workspace:subscription_cancel' sub.pk %}", {note});
+            },
+            async reactivate() {
+                const note = await wsAskText('إعادة تفعيل الاشتراك', 'ملاحظة (اختياري)', 'تفعيل', false);
+                if (note !== null) wsDo("{% url 'workspace:subscription_reactivate' sub.pk %}", {note});
+            },
+            async adjust() {
+                this.adj.error = '';
+                if (!Number(this.adj.hours) && !Number(this.adj.days)) { this.adj.error = 'أدخل تغييراً في الساعات أو الأيام.'; return; }
+                if (!this.adj.note.trim()) { this.adj.error = 'اكتب سبب التعديل.'; return; }
+                const r = await wsPost("{% url 'workspace:subscription_adjust' sub.pk %}", {hours: this.adj.hours, days: this.adj.days, note: this.adj.note});
+                if (r.status !== 'ok') { this.adj.error = r.message; return; }
+                window.location.reload();
+            },
+            async renew() {
+                if (!await wsConfirm('تجديد الاشتراك', 'سيُباع اشتراك جديد بنفس الخطة «{{ sub.plan.name|escapejs }}» بسعرها الحالي ({{ sub.plan.price|floatformat:"-2" }})، وتنتقل لشاشة الدفع.', 'تجديد')) return;
+                const r = await wsPost("{% url 'workspace:subscription_renew' sub.pk %}", {});
+                if (r.status !== 'ok') return wsError(r.message);
+                window.location.href = r.pay_url;
+            },
+        };
+    }
+</script>
+{% endblock %}

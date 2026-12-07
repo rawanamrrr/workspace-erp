@@ -36,6 +36,7 @@ urlpatterns = [
     path('financial/', include('financial.urls', namespace='financial')),
     path('notifications/', include('notifications.urls')),
     path('restaurant/', include('restaurant.urls', namespace='restaurant')),
+    path('workspace/', include('workspace.urls', namespace='workspace')),
     path('attendance-devices/', include('attendance_devices.urls', namespace='attendance_devices')),
 ]
 

@@ -75,6 +75,9 @@
         // to lump together — restaurant/views.py checks 'waiter'/'kitchen' for those
         // screens directly, so a role can be granted e.g. kitchen access without also
         // getting the waiter's void/close-check ability.
+        // Every action workspace/views.py checks. Reception also needs the 'waiter' module
+        // below, because a visit's invoice (cafe items + payment) is the open-bill screen.
+        { id: 'workspace', name: 'مساحة العمل (الجلسات والحجوزات)', actions: ['view', 'checkin', 'checkout', 'manage_sessions', 'bookings', 'sell', 'manage_subscriptions', 'setup', 'reports'] },
         { id: 'pos', name: 'الكاشير (نقطة البيع)', actions: ['view', 'create', 'edit', 'drafts'] },
         { id: 'waiter', name: 'الويتر', actions: ['view', 'create', 'edit', 'void', 'add_customer'] },
         { id: 'kitchen', name: 'المطبخ', actions: ['view', 'edit'] },
@@ -153,6 +156,14 @@
                                 act === 'expenses_edit' ? 'تعديل المصروفات' :
                                 act === 'expenses_view_list' ? 'عرض سجل كل المصروفات والإجمالي' :
                                 act === 'drafts' ? 'المسودات المحفوظة' :
+                                act === 'checkin' ? 'تسجيل دخول / إيقاف مؤقت / نقل' :
+                                act === 'checkout' ? 'إنهاء الجلسة والحساب' :
+                                act === 'manage_sessions' ? 'تعديل وقت الخروج / إعادة فتح / إلغاء جلسة' :
+                                act === 'bookings' ? 'حجوزات الغرف' :
+                                act === 'sell' ? 'بيع وتجديد الاشتراكات والباقات' :
+                                act === 'manage_subscriptions' ? 'تجميد / تعديل / إيقاف اشتراك' :
+                                act === 'setup' ? 'إعداد المساحات والخطط والأسعار' :
+                                act === 'reports' ? 'التقارير' :
                                 act === 'expenses_payroll' ? 'رؤية رواتب وسلف الموظفين في المصروفات' : act;
                                 
             html += `

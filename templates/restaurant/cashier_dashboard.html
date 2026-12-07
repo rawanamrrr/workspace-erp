@@ -26,7 +26,7 @@
                 <span class="text-xs text-gray-500">{{ order.created_at|time:"H:i" }}</span>
             </div>
             <div class="text-xs text-gray-600 mb-2">
-                {% if order.table %}ترابيزة {{ order.table.number }}{% else %}{{ order.get_order_type_display }}{% endif %}
+                {% if order.table %}ترابيزة {{ order.table.number }}{% elif order.workspace_session %}{{ order.workspace_session.display_name }} — {{ order.workspace_session.space.name }}{% else %}{{ order.get_order_type_display }}{% endif %}
                 {% if order.waiter %} — الويتر: {{ order.waiter.first_name|default:order.waiter.username }}{% endif %}
             </div>
             <ul class="text-sm mb-3 space-y-1">

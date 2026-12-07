@@ -80,7 +80,7 @@
                     {% if ticket.is_cancelled %}bg-red-100 border-red-500{% else %}bg-red-50 border-red-300{% endif %}" data-order-id="{{ ticket.order.display_number }}" data-cancelled="{% if ticket.is_cancelled %}1{% else %}0{% endif %}">
             <div class="flex items-center justify-between mb-2">
                 <span class="{{ cs.name_size }} font-black text-gray-700">
-                    {% if ticket.order.table %}ترابيزة {{ ticket.order.table.number }}{% else %}{{ ticket.order.get_order_type_display }}{% endif %}
+                    {% if ticket.order.table %}ترابيزة {{ ticket.order.table.number }}{% elif ticket.order.workspace_session %}{{ ticket.order.workspace_session.display_name }} — {{ ticket.order.workspace_session.space.name }}{% else %}{{ ticket.order.get_order_type_display }}{% endif %}
                 </span>
                 <span class="flex items-center gap-1">
                     {% if ticket.is_cancelled %}

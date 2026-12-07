@@ -35,6 +35,7 @@ POLICY_GROUPS = {
     'receipts':  'الإيصالات والفواتير',
     'shifts':    'الورديات والخزنة',
     'kitchen':   'شاشة المطبخ والطلبات الواردة',
+    'workspace': 'مساحة العمل (حساب الوقت)',
     'expenses':  'المصاريف اليومية',
     'backups':   'النسخ الاحتياطي التلقائي',
 }
@@ -186,6 +187,28 @@ POLICY_REGISTRY = {
     # done accumulates an ever-growing backlog that every one of those queries has to walk
     # — the incoming-orders queue in particular has no date bound at all, so it grows for
     # as long as the shop has been open.
+    # ── Workspace time billing ─────────────────────────────────────────────
+    'workspace.rounding_minutes': dict(
+        group='workspace', type='int', default=15,
+        label='وحدة تقريب الوقت (بالدقائق)',
+        help='يُقرَّب وقت الجلسة لأعلى إلى مضاعفات هذه القيمة. مثال: 15 = الحساب بربع الساعة. ضع 1 للحساب بالدقيقة.'),
+    'workspace.grace_minutes': dict(
+        group='workspace', type='int', default=5,
+        label='دقائق السماح',
+        help='الدقائق الزائدة عن وحدة التقريب التي لا تُحتسب. مثال: مع تقريب 15 وسماح 5، جلسة 65 دقيقة تُحسب 60 دقيقة.'),
+    'workspace.min_minutes': dict(
+        group='workspace', type='int', default=30,
+        label='الحد الأدنى للمحاسبة (بالدقائق)',
+        help='أقل وقت يُحاسَب عليه الزائر مهما كانت مدة الجلسة. ضع 0 لإلغائه.'),
+    'workspace.forgotten_after_hours': dict(
+        group='workspace', type='int', default=12,
+        label='تنبيه الجلسة المنسية بعد (ساعات)',
+        help='تُعلَّم الجلسة المفتوحة لأكثر من هذه المدة كجلسة منسية على لوحة المساحات. ضع 0 لإيقاف التنبيه.'),
+    'workspace.booking_warn_minutes': dict(
+        group='workspace', type='int', default=30,
+        label='تنبيه قرب موعد حجز (بالدقائق)',
+        help='عند تسجيل دخول إلى غرفة لها حجز يبدأ خلال هذه المدة يظهر تنبيه لموظف الاستقبال.'),
+
     'kitchen.enable_kds_screen': dict(
         group='kitchen', type='bool', default=True,
         label='تفعيل شاشة المطبخ',

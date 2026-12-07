@@ -16,8 +16,15 @@ AVAILABLE_SHORTCUTS = [
     ('dashboard',                    'الرئيسية',           'fa-gauge-high',            'الرئيسية',            ('dashboard', 'view'),   False),
     ('pos_view',                     'نقطة البيع',         'fa-cash-register',         'الرئيسية',            ('pos', 'view'),          False),
 
+    # ── مساحة العمل ──
+    ('workspace:board',              'لوحة المساحات',      'fa-building-user',         'مساحة العمل',         ('workspace', 'view'),    False),
+    ('workspace:bookings',           'تسجيل الدخول والحجوزات', 'fa-right-to-bracket',         'مساحة العمل',         ('workspace', 'bookings'), False),
+    ('workspace:subscriptions',      'اشتراكات العملاء',   'fa-id-card',               'مساحة العمل',         ('workspace', 'sell'),    False),
+    ('workspace:history',            'سجل الزيارات',       'fa-clock-rotate-left',     'مساحة العمل',         ('workspace', 'view'),    False),
+    ('workspace:reports',            'تقارير مساحة العمل', 'fa-chart-column',          'مساحة العمل',         ('workspace', 'reports'), False),
+
     # ── المبيعات ──
-    ('order_list',                   'سجل الفواتير',       'fa-file-invoice',          'المبيعات',            ('pos', 'view'),          False),
+    ('order_list',                  'سجل الفواتير',       'fa-file-invoice',          'المبيعات',            ('pos', 'view'),          False),
     ('sold_items_list',              'مبيعات الأصناف',     'fa-list-check',            'المبيعات',            ('sales', 'view'),        False),
     ('refund_view',                  'مرتجع جديد',         'fa-rotate-left',           'المبيعات',            ('sales', 'refund'),      False),
     ('returns_register',             'سجل المرتجعات',      'fa-clock-rotate-left',     'المبيعات',            ('sales', 'refund'),      False),
@@ -74,7 +81,7 @@ AVAILABLE_SHORTCUTS = [
 _BY_KEY = {s[0]: s for s in AVAILABLE_SHORTCUTS}
 
 SECTION_ORDER = [
-    'الرئيسية', 'المبيعات', 'المخزون والمستودعات',
+    'الرئيسية', 'مساحة العمل', 'المبيعات', 'المخزون والمستودعات',
     'العملاء', 'التقارير المالية', 'التحكم والنظام', 'أدوات المالك',
 ]
 
