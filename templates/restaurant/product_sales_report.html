@@ -17,6 +17,16 @@
                 <input type="date" name="date_to" value="{{ date_to|date:'Y-m-d' }}" class="text-xs outline-none bg-transparent">
                 <button type="submit" class="px-2 py-1 rounded-md bg-gray-800 text-white text-xs font-bold">تطبيق</button>
             </form>
+            <form method="get" class="flex items-center gap-1.5 border rounded-lg px-2 py-1">
+                <input type="hidden" name="period" value="{{ period }}">
+                <select name="shift" class="text-xs outline-none bg-transparent">
+                    <option value="">كل الشيفتات</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit" class="px-2 py-1 rounded-md bg-gray-800 text-white text-xs font-bold">تصفية</button>
+            </form>
         </div>
     </div>
     {% for cat in categories %}

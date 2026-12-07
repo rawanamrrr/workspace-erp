@@ -41,7 +41,7 @@
                     {% endif %}
                 </div>
                 <p class="text-gray-500 text-sm mt-1">
-                    بواسطة: {{ invoice.user.get_full_name|default:invoice.user.username }}
+                    بواسطة: {% if invoice.user %}{{ invoice.user.get_full_name|default:invoice.user.username }}{% else %}—{% endif %}
                     &nbsp;|&nbsp; {{ invoice.created_at|date:"Y-m-d H:i" }}
                     {% if invoice.invoice_number %}&nbsp;|&nbsp; رقم ورقي: <strong>{{ invoice.invoice_number }}</strong>{% endif %}
                 </p>
@@ -275,7 +275,7 @@
                         </span>
                     </td>
                     <td class="px-6 py-3 text-xs text-gray-600">{{ invoice.account.name|default:"—" }}</td>
-                    <td class="px-6 py-3 text-xs text-gray-500">{{ invoice.user.get_full_name|default:invoice.user.username }}</td>
+                    <td class="px-6 py-3 text-xs text-gray-500">{% if invoice.user %}{{ invoice.user.get_full_name|default:invoice.user.username }}{% else %}—{% endif %}</td>
                 </tr>
             </tbody>
         </table>

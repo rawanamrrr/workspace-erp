@@ -23,6 +23,7 @@ urlpatterns = [
     path('waiter/order/<int:order_id>/set-note/', views.waiter_set_order_note, name='waiter_set_order_note'),
     path('order-item/<int:item_id>/void/', views.void_order_item, name='void_order_item'),
     path('order/<int:order_id>/void/', views.void_order, name='void_order'),
+    path('order/<int:order_id>/move-table/', views.move_order_table, name='move_order_table'),
     path('order/<int:order_id>/close/', views.close_check, name='close_check'),
     path('order/<int:order_id>/mark-delivered/', views.mark_order_delivered, name='mark_order_delivered'),
     path('waiter/tables/<int:table_id>/free/', views.free_table, name='free_table'),

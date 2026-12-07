@@ -25,7 +25,7 @@ from shipping.models import Shipment
 
 # --- Financial Integration Imports ---
 from .utils import record_sale_transaction, get_active_shift, get_or_create_active_shift
-from financial.models import Account, Transaction, DailyShift
+from financial.models import Account, Transaction, DailyShift, get_business_date
 
 # --- RBAC (Phase 3.1) ---
 from django.core.exceptions import PermissionDenied
@@ -388,6 +388,12 @@ def pos_view(request):
         # enforces (products/views.py: pos_bulk_transfer_api / bulk_transaction_create).
         'can_pos_transfer': has_granular_action(request.user, 'pos', 'transfer', 'products', 'view'),
         'can_bulk_movement': has_permission(request.user, 'products', 'view'),
+        # صلاحيات → الكاشير → "المسودات المحفوظة" — an admin-toggleable box (per-user
+        # sidebar tool or per-Role), same mechanism as sales:expenses_view_list. Falls
+        # back to financial:manage rather than plain pos:view, so it stays OFF by default
+        # for an ordinary cashier role until an admin deliberately grants it, instead of
+        # silently inheriting from whatever pos access already exists.
+        'can_view_drafts': has_granular_action(request.user, 'pos', 'drafts', 'financial', 'manage'),
         'cashier_only_user': cashier_only_user,
         'dine_in_tables': dine_in_tables,
     }
@@ -723,6 +729,7 @@ def _serialize_cart_items(raw_items):
 
 @login_required
 @require_permission('pos', 'create')
+@require_granular_action('pos', 'drafts', 'financial', 'manage')
 @transaction.atomic
 def save_draft_ajax(request):
     if request.method != 'POST':
@@ -790,6 +797,7 @@ def save_draft_ajax(request):
 
 @login_required
 @require_permission('pos', 'view')
+@require_granular_action('pos', 'drafts', 'financial', 'manage')
 def list_drafts_ajax(request):
     drafts = Draft.objects.filter(user=request.user, status=Draft.STATUS_OPEN).select_related('customer')
     return JsonResponse({'status': 'success', 'drafts': [draft.to_summary() for draft in drafts]})
@@ -797,6 +805,7 @@ def list_drafts_ajax(request):
 
 @login_required
 @require_permission('pos', 'view')
+@require_granular_action('pos', 'drafts', 'financial', 'manage')
 def get_draft_ajax(request, pk):
     draft = get_object_or_404(Draft, id=pk, user=request.user)
     if draft.status != Draft.STATUS_OPEN:
@@ -806,6 +815,7 @@ def get_draft_ajax(request, pk):
 
 @login_required
 @require_permission('pos', 'create')
+@require_granular_action('pos', 'drafts', 'financial', 'manage')
 @transaction.atomic
 def delete_draft_ajax(request, pk):
     if request.method not in ['DELETE', 'POST']:
@@ -818,6 +828,7 @@ def delete_draft_ajax(request, pk):
 
 @login_required
 @require_permission('pos', 'view')
+@require_granular_action('pos', 'drafts', 'financial', 'manage')
 def draft_invoice_view(request, pk):
     draft = get_object_or_404(Draft.objects.select_related('user', 'customer', 'warehouse'), id=pk, user=request.user)
     if draft.status != Draft.STATUS_OPEN:
@@ -886,6 +897,12 @@ def submit_order_ajax(request):
             delivery_cost = Decimal(str(data.get('delivery_cost', 0)))
             notes = data.get('notes', '')
             applied_deal_id = data.get('applied_deal_id')
+            # POS "تسجيل سريع" button: a walk-in sale the cashier wants recorded (stock
+            # out, revenue counted) WITHOUT it ever touching the kitchen — several such
+            # orders may be rung up back-to-back and only handed to the customer/settled
+            # later, so a kitchen ticket or an entry on شاشة المطبخ/الطلبات الواردة for
+            # each one would be pure noise nobody is meant to act on.
+            skip_kitchen = bool(data.get('skip_kitchen'))
             
             cash_paid = Decimal(str(data.get('cash_paid', 0)))
             wallet_paid = Decimal(str(data.get('wallet_paid', 0)))
@@ -1249,10 +1266,19 @@ def submit_order_ajax(request):
                 order.save()
 
                 if driver:
+                    # on_commit, NOT inline: push_event goes through async_to_sync, which
+                    # BLOCKS this thread until the event loop picks it up. Running it here
+                    # (inside the open transaction) meant a checkout held its row locks —
+                    # including the one every other sale needs on the درج الكاشير Account —
+                    # for however long a network-ish call took, which is exactly how a busy
+                    # till went from "slow" to "completely frozen". Deferring it also means
+                    # a failed broadcast can no longer roll back a sale that already went
+                    # through. Same reasoning for every other push_event in this view.
                     from restaurant.consumers import push_event
-                    push_event('delivery', warehouse.id, {
-                        'event': 'order_assigned', 'order_id': order.id, 'driver_id': driver.id,
-                    })
+                    _order_id, _driver_id = order.id, driver.id
+                    transaction.on_commit(lambda: push_event('delivery', warehouse.id, {
+                        'event': 'order_assigned', 'order_id': _order_id, 'driver_id': _driver_id,
+                    }))
 
                 # The number is assigned by Order.save() the moment the row is created,
                 # in one running sequence shared with the waiter screen — assigning a
@@ -1330,7 +1356,14 @@ def submit_order_ajax(request):
                                     'detail': {'customer_id': customer.id, 'debt': float(order.remaining_amount),
                                                'available': float(customer.credit_available() or 0)},
                                 }])
-                    order.is_completed = False # Means there is debt/COD
+                    # بيع آجل: the sale itself is finalized here (goods handed over, invoice
+                    # printed) — only cash collection is deferred to later. Same case in the
+                    # waiter-tab close flow (restaurant.views.close_check) already sets
+                    # is_completed=True for its own آجل close, so mirror that here; otherwise
+                    # dashboard/views.py's _exclude_unpaid_orders_q() (which gates on
+                    # is_completed) permanently drops these from "القطع المباعة"/revenue,
+                    # unlike a genuinely unfinished dine-in tab or an unsettled COD delivery.
+                    order.is_completed = True
 
                 # POS آجل button: fold the unpaid remainder into credit_paid AFTER the
                 # blacklist/credit-limit gates above have already run against the real
@@ -1369,17 +1402,25 @@ def submit_order_ajax(request):
                     from restaurant.models import Table as _Table
                     from restaurant.consumers import push_event as _push_event
                     _Table.objects.filter(pk=order.table_id).update(status=_Table.STATUS_BUSY)
-                    _push_event('waiter', warehouse.id, {
-                        'event': 'table_status', 'table_id': order.table_id, 'status': _Table.STATUS_BUSY,
-                    })
+                    _table_id = order.table_id
+                    transaction.on_commit(lambda: _push_event('waiter', warehouse.id, {
+                        'event': 'table_status', 'table_id': _table_id, 'status': _Table.STATUS_BUSY,
+                    }))
 
                 # A cashier ringing up a cafe menu item directly (not through the waiter
                 # screen) must still send it to the kitchen — otherwise the drink/food
-                # never reaches the KDS or gets a prep ticket printed.
+                # never reaches the KDS or gets a prep ticket printed. Skipped entirely
+                # for "تسجيل سريع": mark it straight to delivered/served (same
+                # short-circuit Order.save()/OrderItem.save() already use when the
+                # kitchen/incoming-orders screens are switched off system-wide) so it
+                # never lands in either screen's query, and never queue a print.
+                if skip_kitchen:
+                    Order.objects.filter(pk=order.pk).update(kitchen_status=Order.PREP_DELIVERED)
+                    order.items.update(kitchen_status=OrderItem.KITCHEN_SERVED)
                 from restaurant.services import notify_kitchen_for_order
                 # Reported back to the browser so it can skip the ticket preview when the
                 # ticket already came out of the kitchen printer.
-                printed_directly = notify_kitchen_for_order(request, order)
+                printed_directly = False if skip_kitchen else notify_kitchen_for_order(request, order)
                 # None, not [] — the two mean opposite things to the print chain: None is
                 # "no list to narrow by, print the whole order" (a brand new sale), while
                 # [] is "compared, and nothing was added" (an edit that changed only a
@@ -1571,6 +1612,25 @@ def order_list(request):
     if date_to:
         orders = orders.filter(created_at__date__lte=date_to)
 
+    # شيفتات اليوم — same per-shift scoping already used on financial_statement/
+    # all_transactions/expense_list.
+    from datetime import datetime as _datetime
+    from financial.models import DailyShift, get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        orders = orders.filter(shift_id=shift_id)
+    _single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            _single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not date_from and not date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+
     # User Filter
     user_id = request.GET.get('user')
     if user_id:
@@ -1616,6 +1676,8 @@ def order_list(request):
         'date_to': date_to,
         'user_filter': user_id,
         'search_query': q,
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     }
     return render(request, 'sales/order_list.html', context)
 
@@ -1635,18 +1697,36 @@ def order_report(request):
 
     if date_from: orders = orders.filter(created_at__date__gte=date_from)
     if date_to: orders = orders.filter(created_at__date__lte=date_to)
-    
+
+    from datetime import datetime as _datetime
+    from financial.models import DailyShift, get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id: orders = orders.filter(shift_id=shift_id)
+    _single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            _single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not date_from and not date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+
     user_id = request.GET.get('user')
     if user_id: orders = orders.filter(user_id=user_id)
 
     total_sales = orders.aggregate(Sum('total_amount'))['total_amount__sum'] or 0
-    
+
     context = {
         'orders': orders,
         'total_sales': total_sales,
         'date_from': date_from,
         'date_to': date_to,
-        'sys_settings': SystemSetting.objects.first()
+        'sys_settings': SystemSetting.objects.first(),
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     }
     return render(request, 'sales/order_report.html', context)
 
@@ -2278,12 +2358,47 @@ def expense_list(request):
         expenses = expenses.filter(date__gte=filter_date_from)
     if filter_date_to:
         expenses = expenses.filter(date__lte=filter_date_to)
+
+    # شيفتات اليوم — Expense has no `shift` FK of its own, but every expense/سلفة/راتب
+    # posts a linked Transaction with `shift` set (see the EXPENSE Transaction created
+    # below, plus financial.advance_create/_pay_payslip), so it joins through that.
+    from datetime import datetime as _datetime
+    shift_id = request.GET.get('shift')
+    _single_day = None
+    if filter_date_from and filter_date_to and filter_date_from == filter_date_to:
+        try:
+            _single_day = _datetime.strptime(filter_date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not filter_date_from and not filter_date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+    if shift_id:
+        expense_ids = Transaction.objects.filter(
+            shift_id=shift_id, expense__isnull=False
+        ).values_list('expense_id', flat=True)
+        expenses = expenses.filter(id__in=expense_ids)
+
     # صلاحيات → المبيعات → "رؤية رواتب وسلف الموظفين في المصروفات" — رواتب/سلف rows are
     # auto-logged here purely for visibility (see EXPENSE_CATEGORIES); a role without
     # this granted never sees them at all, on this page or in its total.
     can_view_payroll = has_granular_action(request.user, 'sales', 'expenses_payroll', 'financial', 'manage')
     if not can_view_payroll:
         expenses = expenses.exclude(category__in=['salary', 'advance'])
+
+    # صلاحيات → المبيعات → "عرض سجل كل المصروفات والإجمالي" — a role/user with plain
+    # 'expenses' (can add) but NOT this one can only submit new expenses; they never see
+    # the log of everyone else's expenses, the per-category breakdown, or the running
+    # total (an employee who's allowed to spend the register's cash on small purchases
+    # isn't necessarily meant to see the shop's whole daily spend). Defaults to allowed
+    # (has_granular_action's fallback) so nothing changes for existing roles/users unless
+    # an admin explicitly customizes this for them via the sidebar-permissions tool.
+    can_view_expenses_list = has_granular_action(request.user, 'sales', 'expenses_view_list', 'financial', 'manage')
+    if not can_view_expenses_list:
+        expenses = expenses.none()
+
     # "سلفة موظفين" rows are a receivable, not a real cost (see EXPENSE_CATEGORIES) —
     # counted in the list below for visibility, but excluded from this total so
     # "إجمالي المصروفات" doesn't overstate actual spend.
@@ -2305,7 +2420,8 @@ def expense_list(request):
                 messages.error(request, "الفترة المحاسبية لهذا التاريخ مغلقة، لا يمكن تسجيل مصروف بتاريخها.")
                 return render(request, 'sales/expense_list.html', {
                     'expenses': expenses, 'form': form, 'total_expenses': total_expenses,
-                    'category_totals': category_totals,
+                    'category_totals': category_totals, 'can_view_expenses_list': can_view_expenses_list,
+                    'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
                 })
 
             # Amounts over the configurable threshold (ثوابت النظام → المصاريف
@@ -2328,7 +2444,8 @@ def expense_list(request):
                     return render(request, 'sales/expense_list.html', {
                         'expenses': expenses, 'form': form, 'total_expenses': total_expenses,
                         'approval_error': approval_error, 'approval_threshold': threshold,
-                        'category_totals': category_totals,
+                        'category_totals': category_totals, 'can_view_expenses_list': can_view_expenses_list,
+                        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
                     })
 
             exp.user = request.user
@@ -2359,12 +2476,13 @@ def expense_list(request):
             messages.success(request, "تم تسجيل المصروف بنجاح.")
             return redirect('expense_list')
     else:
-        form = ExpenseForm(initial={'date': timezone.localdate()})
+        form = ExpenseForm(initial={'date': get_business_date()})
 
     threshold = Decimal(str(get_policy('expenses.approval_threshold') or 0))
     return render(request, 'sales/expense_list.html', {
         'expenses': expenses, 'form': form, 'total_expenses': total_expenses,
-        'category_totals': category_totals,
+        'category_totals': category_totals, 'can_view_expenses_list': can_view_expenses_list,
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
         'approval_threshold': threshold,
         # Full category list (unlike form.fields.category.choices, which hides "سلفة
         # موظفين" for the create form) — the edit modal needs every value an EXISTING
@@ -2379,12 +2497,19 @@ def expense_list(request):
 @require_granular_action('sales', 'expenses', 'financial', 'view')
 def expense_invoice(request, pk):
     expense = get_object_or_404(Expense, pk=pk)
+    # صلاحية "عرض سجل كل المصروفات" — same rule as expense_list: a user who can only
+    # ADD expenses must not be able to read someone else's receipt just by guessing/
+    # incrementing this URL's id. Their own expenses are still reachable (they know
+    # their own ids from the confirmation message/receipt they just uploaded).
+    if not has_granular_action(request.user, 'sales', 'expenses_view_list', 'financial', 'manage') and expense.user_id != request.user.id:
+        raise PermissionDenied("لا تمتلك صلاحية عرض سجل المصروفات.")
     sys_settings = SystemSetting.objects.first()
     return render(request, 'sales/expense_invoice.html', {'expense': expense, 'sys_settings': sys_settings})
 
 
 @login_required
 @require_granular_action('sales', 'expenses', 'financial', 'view')
+@require_granular_action('sales', 'expenses_view_list', 'financial', 'manage')
 def expense_report(request):
     """Printable A4 summary of expenses for a date range — a one-page report to print/
     hand to an accountant/owner, separate from expense_invoice's single-receipt print
@@ -2397,6 +2522,13 @@ def expense_report(request):
         expenses = expenses.filter(date__gte=date_from)
     if date_to:
         expenses = expenses.filter(date__lte=date_to)
+    # شيفتات اليوم — same Transaction.shift join as expense_list.
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        expense_ids = Transaction.objects.filter(
+            shift_id=shift_id, expense__isnull=False
+        ).values_list('expense_id', flat=True)
+        expenses = expenses.filter(id__in=expense_ids)
     # Same صلاحية check as expense_list.
     if not has_granular_action(request.user, 'sales', 'expenses_payroll', 'financial', 'manage'):
         expenses = expenses.exclude(category__in=['salary', 'advance'])
@@ -2421,7 +2553,7 @@ def calculate_system_cash():
 def financial_statement(request):
     date_from = request.GET.get('date_from')
     date_to = request.GET.get('date_to')
-    
+
     orders = Order.objects.active()  # exclude voided invoices from the P&L
     expenses = Expense.objects.all()
     returns = ReturnInvoice.objects.all()
@@ -2433,13 +2565,51 @@ def financial_statement(request):
         expenses = expenses.filter(date__gte=date_from)
         returns = returns.filter(created_at__date__gte=date_from)
         other_incomes = other_incomes.filter(date__gte=date_from)
-    
+
     if date_to:
         orders = orders.filter(created_at__date__lte=date_to)
         expenses = expenses.filter(date__lte=date_to)
         returns = returns.filter(created_at__date__lte=date_to)
         other_incomes = other_incomes.filter(date__lte=date_to)
-        
+
+    # شيفتات اليوم — narrows the whole statement down to one of today's shifts.
+    # Order/Transaction carry a real `shift` FK; Expense/ReturnInvoice don't, but every
+    # expense/refund posts a linked Transaction with `shift` set (see sales.views.
+    # expense_list/submit_order_ajax's refund path), so those join through it precisely.
+    # OtherIncome has no such link at all (its own Transaction carries no FK back to it —
+    # see financial_statement's own add_income handler below), so it falls back to the
+    # shift's date as an approximation, same limitation daily_summary already has for it.
+    from datetime import datetime as _datetime
+    shift_id = request.GET.get('shift')
+    selected_shift = None
+    _single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            _single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not date_from and not date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+    if shift_id:
+        selected_shift = DailyShift.objects.filter(pk=shift_id).first()
+    if selected_shift:
+        orders = orders.filter(shift_id=selected_shift.id)
+        expense_ids = Transaction.objects.filter(
+            shift_id=selected_shift.id, transaction_type='EXPENSE', expense__isnull=False
+        ).values_list('expense_id', flat=True)
+        expenses = expenses.filter(id__in=expense_ids)
+        return_ids = Transaction.objects.filter(
+            shift_id=selected_shift.id, transaction_type='REFUND', return_invoice__isnull=False
+        ).values_list('return_invoice_id', flat=True)
+        returns = returns.filter(id__in=return_ids)
+        shift_end = selected_shift.end_time or timezone.now()
+        other_incomes = other_incomes.filter(
+            date__gte=selected_shift.start_time.date(), date__lte=shift_end.date()
+        )
+
     # Summaries
     total_income_sales = orders.aggregate(Sum('total_amount'))['total_amount__sum'] or 0
     total_other_income = other_incomes.aggregate(Sum('amount'))['amount__sum'] or 0
@@ -2524,7 +2694,9 @@ def financial_statement(request):
         'set_form': set_form,
         
         'date_from': date_from,
-        'date_to': date_to
+        'date_to': date_to,
+        'today_shifts': today_shifts,
+        'selected_shift': selected_shift,
     }
     return render(request, 'sales/financial_statement.html', context)
 
@@ -3024,10 +3196,13 @@ def edit_order_ajax(request):
             order.save()
 
             if order.driver_id:
+                # Deferred to commit for the same reason as submit_order_ajax's own
+                # push_event calls — see the comment there.
                 from restaurant.consumers import push_event
-                push_event('delivery', order.warehouse_id, {
-                    'event': 'order_assigned', 'order_id': order.id, 'driver_id': order.driver_id,
-                })
+                _oid, _wid, _did = order.id, order.warehouse_id, order.driver_id
+                transaction.on_commit(lambda: push_event('delivery', _wid, {
+                    'event': 'order_assigned', 'order_id': _oid, 'driver_id': _did,
+                }))
 
             # If it's an online/shipping order, ensure a Shipment record exists so it shows up
             # on لوحة متابعة الشحن والأونلاين (mirrors submit_order_ajax's create-path behavior).
@@ -3149,7 +3324,12 @@ def edit_order_ajax(request):
 def voided_orders_register(request):
     """Audit register of all voided invoices + edited-invoice count (Phase 9.5)."""
     from django.db.models import Sum as _Sum
-    qs = Order.objects.filter(status=Order.STATUS_VOID).select_related('customer', 'voided_by').order_by('-voided_at')
+    # A table-to-table merge (restaurant.views.move_order_table) voids the emptied-out
+    # source order for bookkeeping — that's not a real cancellation (its items/value
+    # just moved to the other table's order), so it doesn't belong in this audit log.
+    qs = (Order.objects.filter(status=Order.STATUS_VOID)
+          .exclude(void_reason__startswith=Order.MERGE_VOID_REASON_PREFIX)
+          .select_related('customer', 'voided_by').order_by('-voided_at'))
 
     q = request.GET.get('q', '').strip()
     if q:
@@ -3164,6 +3344,23 @@ def voided_orders_register(request):
     if dt:
         qs = qs.filter(voided_at__date__lte=dt)
 
+    from datetime import datetime as _datetime
+    from financial.models import DailyShift, get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        qs = qs.filter(shift_id=shift_id)
+    _single_day = None
+    if df and dt and df == dt:
+        try:
+            _single_day = _datetime.strptime(df, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not df and not dt:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+
     total_voided = qs.aggregate(s=_Sum('total_amount'))['s'] or 0
     edited_count = Order.objects.filter(revision_no__gt=0).count()
 
@@ -3174,6 +3371,8 @@ def voided_orders_register(request):
         'voided_count': qs.count(),
         'edited_count': edited_count,
         'q': q, 'date_from': df or '', 'date_to': dt or '',
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     })
 
 
@@ -3200,6 +3399,25 @@ def returns_register(request):
     if dt:
         qs = qs.filter(created_at__date__lte=dt)
 
+    # شيفتات اليوم — ReturnInvoice has no shift field of its own, reached via the
+    # original order's shift (see also dashboard.views.dashboard's same join).
+    from datetime import datetime as _datetime
+    from financial.models import DailyShift, get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        qs = qs.filter(original_order__shift_id=shift_id)
+    _single_day = None
+    if df and dt and df == dt:
+        try:
+            _single_day = _datetime.strptime(df, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not df and not dt:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+
     total = qs.aggregate(s=_Sum('total_refund_amount'))['s'] or 0
     return render(request, 'sales/returns_register.html', {
         'title': 'سجل المرتجعات',
@@ -3208,6 +3426,8 @@ def returns_register(request):
         'count': qs.count(),
         'reason_choices': ReturnInvoice.REASON_CHOICES,
         'q': q, 'cat': cat, 'date_from': df or '', 'date_to': dt or '',
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     })
 
 
@@ -3239,6 +3459,23 @@ def oversold_register(request):
     if dt:
         qs = qs.filter(order__created_at__date__lte=dt)
 
+    from datetime import datetime as _datetime
+    from financial.models import DailyShift, get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        qs = qs.filter(order__shift_id=shift_id)
+    _single_day = None
+    if df and dt and df == dt:
+        try:
+            _single_day = _datetime.strptime(df, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not df and not dt:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+
     total_shortfall = qs.aggregate(s=_Sum('shortfall_qty'))['s'] or 0
     return render(request, 'sales/oversold_register.html', {
         'title': 'سجل مبيعات تجاوزت المخزون المتاح',
@@ -3246,6 +3483,8 @@ def oversold_register(request):
         'total_shortfall': total_shortfall,
         'count': qs.count(),
         'q': q, 'date_from': df or '', 'date_to': dt or '',
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     })
 
 

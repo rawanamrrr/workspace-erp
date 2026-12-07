@@ -244,6 +244,56 @@ def _wait_until_up(timeout=45):
     return False
 
 
+def _instance_is_responsive(timeout=6):
+    """Is the instance already holding the single-instance mutex actually SERVING, or is
+    it a hung/zombie process?
+
+    Deliberately a real HTTP round-trip, not just a TCP connect: a wedged instance still
+    has its listening socket open (the network thread is alive), so a plain connect
+    succeeds and tells us nothing. Only an actual response proves it can still serve a
+    request. '/' redirects to the login page — cheap and needs no session.
+    """
+    import urllib.error
+    import urllib.request
+    try:
+        urllib.request.urlopen(f'http://127.0.0.1:{PORT}/', timeout=timeout)
+        return True
+    except urllib.error.HTTPError:
+        return True          # any HTTP status at all means it answered
+    except Exception:
+        return False
+
+
+def _kill_stale_instance():
+    """Kill the OTHER copy of this program that is holding the mutex but no longer serving.
+
+    Without this, a wedged instance left the customer with a program that would not open
+    again — the window was gone, so it looked closed, but the process was still alive
+    holding both the mutex and the port, and every relaunch exited immediately saying
+    "already running". The only way out was rebooting the machine, which is not a
+    reasonable thing to ask of a till mid-service.
+
+    Scoped by image name with an explicit "not me" filter so it can never kill the process
+    doing the killing. Only meaningful for the packaged .exe; running from source the
+    image name is python.exe, and killing every other python.exe on the machine would be
+    reckless, so that case is skipped.
+    """
+    if not getattr(sys, 'frozen', False):
+        _log('stale-instance cleanup skipped (not a frozen build)')
+        return False
+    exe_name = os.path.basename(sys.executable)
+    try:
+        result = subprocess.run(
+            ['taskkill', '/F', '/IM', exe_name, '/FI', f'PID ne {os.getpid()}'],
+            capture_output=True, timeout=15,
+        )
+        _log(f'taskkill {exe_name} (rc={result.returncode})')
+        return result.returncode == 0
+    except Exception as exc:
+        _log(f'stale-instance cleanup failed: {exc}')
+        return False
+
+
 class _PrintAPI:
     """JS-callable API exposed via window.pywebview.api in the desktop window."""
     def open_print_window(self, url):
@@ -526,7 +576,19 @@ def _attendance_sync_loop():
                            .exclude(adapter_type='csv_import'))
             for device in devices:
                 try:
-                    sync_device(device)
+                    # sync_device() never raises for a device-communication failure — it
+                    # catches those itself and returns a DeviceSyncLog with
+                    # status='failed' instead (see its docstring), so this try/except
+                    # was dead code: every failed connection was silently swallowed with
+                    # NO log line at all, and device.last_sync_at is only ever updated on
+                    # the success path inside sync_device(), so a device stuck failing
+                    # every single tick looked identical in pos.log to the loop simply
+                    # not running — impossible to tell apart from the log, which is
+                    # exactly why this went unnoticed while "مزامنة الآن" (a manual sync,
+                    # run at a moment someone actually checked the result) kept working.
+                    log = sync_device(device)
+                    if log.status == 'failed':
+                        _log(f'auto-sync: device "{device.name}" failed — {log.error_message}')
                 except Exception as exc:
                     _log(f'auto-sync: device "{device.name}" failed — {exc}')
 
@@ -586,11 +648,29 @@ def main():
 
     _mutex = _acquire_single_instance_lock()
     if _mutex is None:
-        _log('another instance is already running — exiting without touching the database')
-        _error_box('النظام شغّال بالفعل — دوّر على النافذة المفتوحة (قد تكون خلف نوافذ أخرى)، '
-                    'أو في شريط المهام.\n\nThe system is already running — check for its window '
-                    '(it may be behind other windows) or the taskbar.')
-        sys.exit(0)
+        # Someone else holds the mutex — but "holds the mutex" is not the same as "is
+        # working". Ask the running instance for an actual HTTP response before assuming
+        # it's healthy; if it can't answer, it's wedged, and the customer would otherwise
+        # be stuck rebooting the whole machine to get their till back.
+        if _instance_is_responsive():
+            _log('another instance is already running and responding — exiting')
+            _error_box('النظام شغّال بالفعل — دوّر على النافذة المفتوحة (قد تكون خلف نوافذ أخرى)، '
+                        'أو في شريط المهام.\n\nThe system is already running — check for its window '
+                        '(it may be behind other windows) or the taskbar.')
+            sys.exit(0)
+
+        _log('mutex held but instance is NOT responding — treating as hung, killing it')
+        _kill_stale_instance()
+        time.sleep(2)
+        _mutex = _acquire_single_instance_lock()
+        if _mutex is None:
+            _log('could not reclaim the single-instance lock after killing the stale process')
+            _error_box('النظام كان معلّقاً وتعذّر إغلاقه تلقائياً.\n\n'
+                        'افتح Task Manager وأنهِ العملية باسم DigiFlow ثم شغّل البرنامج مرة أخرى.\n\n'
+                        'The previous instance was hung and could not be closed automatically — '
+                        'end the DigiFlow task in Task Manager, then start the program again.')
+            sys.exit(1)
+        _log('stale instance cleared — continuing startup')
 
     if _DB_CONFIG:
         _log(f"database: PostgreSQL {os.environ['DJANGO_DB_NAME']} @ "
@@ -678,6 +758,15 @@ def main():
         _log('opening native window (pywebview)')
         webview.start()
         _log('window closed — shutting down')
+        # os._exit, not a plain return: daphne runs a twisted reactor and its thread pool
+        # in this same process, and a normal interpreter shutdown waits for any of those
+        # that aren't daemon threads. If one of them doesn't come down (which is exactly
+        # what happens when the reactor is wedged), the process lives on with the window
+        # gone — still holding the single-instance mutex and the port — and the customer's
+        # next launch silently refuses to start. There is nothing left to flush here: the
+        # database commits per request and the log is written line by line, so leaving
+        # immediately is safe and guarantees the mutex is released.
+        os._exit(0)
     except Exception as exc:
         _log(f'pywebview failed ({exc}); falling back to default browser')
         webbrowser.open(url)

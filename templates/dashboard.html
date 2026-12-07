@@ -162,10 +162,11 @@
             </div>
             <p class="text-gray-400 text-sm mr-14">
                 مرحباً، إليك نظرة شاملة على أداء متجرك
-                {% if date_from or date_to %}
+                {% if date_from or date_to or selected_shift %}
                 <span class="date-pill mr-2">
                     <i class="fas fa-calendar-alt text-[10px]"></i>
                     {{ date_from|default:"بداية" }} ← {{ date_to|default:"اليوم" }}
+                    {% if selected_shift %} — شيفت #{{ selected_shift }}{% endif %}
                 </span>
                 {% else %}
                 <span class="date-pill mr-2"><i class="fas fa-circle text-[8px] animate-pulse"></i> مباشر (اليوم)</span>
@@ -188,8 +189,19 @@
                 <input type="date" id="date_from" name="date_from" value="{{ date_from|default:'' }}" class="text-sm text-gray-700 bg-transparent focus:outline-none w-28 border-none p-0">
                 <span class="text-gray-300 text-xs font-bold">←</span>
                 <input type="date" id="date_to" name="date_to" value="{{ date_to|default:'' }}" class="text-sm text-gray-700 bg-transparent focus:outline-none w-28 border-none p-0">
+                <span class="text-gray-200">|</span>
+                <!-- شيفت اليوم — narrows every widget on this page to one of today's shifts,
+                     same per-shift scoping financial_statement/all_transactions use. -->
+                <select name="shift" class="text-sm text-gray-700 bg-transparent focus:outline-none border-none p-0 max-w-[9rem]">
+                    <option value="">كل الشيفتات</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>
+                        شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}
+                    </option>
+                    {% endfor %}
+                </select>
                 <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-black transition-colors">تصفية</button>
-                {% if date_from or date_to %}
+                {% if date_from or date_to or selected_shift %}
                 <a href="{% url 'dashboard' %}" class="text-gray-300 hover:text-red-400 transition-colors mr-1" title="إلغاء الفلاتر">
                     <i class="fas fa-times"></i>
                 </a>
@@ -786,7 +798,7 @@
 
     // --- Correct Local Time Date Range Picker ---
     function setRange(range) {
-        const today = new Date();
+        const today = new Date(BUSINESS_DATE);
         // Custom local date formatter (fixes UTC-split bug)
         const fmt = d => {
             const year = d.getFullYear();

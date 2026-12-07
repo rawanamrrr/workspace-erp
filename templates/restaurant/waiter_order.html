@@ -95,17 +95,83 @@
                     <i class="fa-solid fa-receipt text-xs"></i> <span class="hidden sm:inline">طباعة الفاتورة</span>
                 </a>
             </template>
+            <!-- Moves this whole open tab to a different table — same items, same
+                 kitchen_status, this table just frees up and the other one takes over.
+                 Only makes sense for a real, still-open, table-bound tab. -->
+            <template x-if="orderId && tableId && !orderIsPaid">
+                <button @click="openMoveTableModal()" class="px-3.5 py-2.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-bold hover:bg-indigo-100 flex items-center gap-1.5 transition-colors">
+                    <i class="fa-solid fa-right-left text-xs"></i> <span class="hidden sm:inline">نقل لترابيزة تانية</span>
+                </button>
+            </template>
             <!-- Once the kitchen has actually finished making it (جاهز/تم التسليم), the
                  food is real — voiding the whole check at that point would silently
                  write off cooked food with no trace, so the button (and the server-side
                  check in restaurant.views.void_order) both refuse past that point. -->
-            <template x-if="orderId && !['ready', 'delivered'].includes(order ? order.kitchen_status : '')">
+            <template x-if="orderId && !orderIsPaid && (!kitchenTrackingTrusted || !['ready', 'delivered'].includes(order ? order.kitchen_status : ''))">
                 <button @click="voidCheck()" class="px-3.5 py-2.5 rounded-xl bg-red-50 text-red-600 border border-red-100 text-sm font-bold hover:bg-red-100 flex items-center gap-1.5 transition-colors">
                     <i class="fa-solid fa-ban text-xs"></i> <span class="hidden sm:inline">إلغاء الشيك</span>
                 </button>
             </template>
         </div>
     </div>
+
+    <!-- نقل الطلب لترابيزة تانية -->
+    <div x-show="moveTableModalOpen" x-cloak class="fixed inset-0 bg-black/50 z-[80] flex items-center justify-center p-4" @click.self="closeMoveTableModal()">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5" @click.stop>
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-black text-gray-800 text-lg"><i class="fa-solid fa-right-left text-indigo-500 ms-1"></i> نقل الطلب لترابيزة تانية</h3>
+                <button @click="closeMoveTableModal()" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+
+            <template x-if="!moveTableConfirmOccupied">
+                <div>
+                    <p class="text-sm text-gray-500 mb-3">اختار الترابيزة اللي عايز تنقل الطلب ليها:</p>
+                    <div class="grid grid-cols-3 gap-2 max-h-64 overflow-y-auto">
+                        <template x-for="t in otherTables" :key="t.id">
+                            <button @click="selectMoveTargetTable(t)"
+                                    :class="t.status === 'free' ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-amber-50 border-amber-200 text-amber-700 hover:bg-amber-100'"
+                                    class="border rounded-xl py-3 text-sm font-black transition-colors">
+                                <div x-text="t.number"></div>
+                                <div class="text-[10px] font-bold mt-0.5" x-text="t.status === 'free' ? 'فاضية' : 'مشغولة'"></div>
+                            </button>
+                        </template>
+                    </div>
+                    <template x-if="!otherTables.length">
+                        <p class="text-sm text-gray-400 text-center py-4">مفيش ترابيزات تانية متاحة.</p>
+                    </template>
+                </div>
+            </template>
+
+            <template x-if="moveTableConfirmOccupied">
+                <div class="text-center">
+                    <i class="fa-solid fa-triangle-exclamation text-amber-500 text-3xl mb-3"></i>
+                    <p class="text-sm text-gray-700 font-bold mb-1" x-text="'ترابيزة ' + moveTableTarget.number + ' مشغولة بطلب تاني.'"></p>
+                    <p class="text-sm text-gray-500 mb-4">عايز تدمج الطلبين في طلب واحد على نفس الترابيزة؟</p>
+                    <div class="flex gap-2">
+                        <button @click="confirmMoveTable(true)" class="flex-1 py-2.5 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700">دمج الطلبين</button>
+                        <button @click="moveTableConfirmOccupied = false; moveTableTarget = null" class="flex-1 py-2.5 rounded-xl bg-gray-100 text-gray-600 font-bold hover:bg-gray-200">رجوع</button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <!-- Shown for a table a cashier already rang up and paid in full at POS — the table
+         is BUSY but there's no open tab (see restaurant.views.waiter_order_screen), so
+         this order is display-only: no editing, no re-sending, no re-charging. -->
+    <template x-if="orderIsPaid">
+        <div class="mb-5 rounded-2xl border-2 border-emerald-200 bg-emerald-50 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 text-emerald-800">
+                <i class="fa-solid fa-circle-check text-lg"></i>
+                <span class="font-black">هذا الطلب مدفوع بالكامل بالفعل — لا يمكن تعديله أو دفعه مرة أخرى.</span>
+            </div>
+            <button @click="freeTable()" :disabled="freeingTable"
+                    class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black transition-colors shadow-sm disabled:opacity-60">
+                <i class="fa-solid fa-door-open ms-1"></i>
+                <span x-text="freeingTable ? 'جارٍ التحرير...' : 'تحرير الترابيزة'"></span>
+            </button>
+        </div>
+    </template>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         <!-- ═══════════════════ Menu ═══════════════════ -->
@@ -204,7 +270,7 @@
                                         <button @click="showItemInfo(it.product_id)" class="w-7 h-7 rounded-lg bg-gray-50 text-gray-400 hover:bg-teal-50 hover:text-teal-600 flex items-center justify-center transition-colors">
                                             <i class="fa-solid fa-circle-info text-[11px]"></i>
                                         </button>
-                                        <button x-show="!it.is_void && !['ready', 'delivered'].includes(order ? order.kitchen_status : '')" @click="voidItem(it.id)" class="w-7 h-7 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 flex items-center justify-center transition-colors">
+                                        <button x-show="!it.is_void && !orderIsPaid && (!kitchenTrackingTrusted || !['ready', 'delivered'].includes(order ? order.kitchen_status : ''))" @click="voidItem(it.id)" class="w-7 h-7 rounded-lg bg-red-50 text-red-500 hover:bg-red-100 flex items-center justify-center transition-colors">
                                             <i class="fa-solid fa-xmark text-[11px]"></i>
                                         </button>
                                     </div>
@@ -280,7 +346,7 @@
                     <span x-text="(order ? order.total_amount : 0).toFixed(2) + ' ج.م'"></span>
                 </div>
 
-                <button x-show="pendingCart.length" @click="sendToKitchen()" :disabled="sendingToKitchen" :class="sendingToKitchen ? 'opacity-60 cursor-not-allowed' : 'hover:-translate-y-0.5 hover:shadow-lg'" class="w-full py-3.5 rounded-2xl bg-gradient-to-l from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-100">
+                <button x-show="!orderIsPaid && pendingCart.length" @click="sendToKitchen()" :disabled="sendingToKitchen" :class="sendingToKitchen ? 'opacity-60 cursor-not-allowed' : 'hover:-translate-y-0.5 hover:shadow-lg'" class="w-full py-3.5 rounded-2xl bg-gradient-to-l from-emerald-600 to-emerald-500 text-white font-black flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-100">
                     <i class="fa-solid" :class="sendingToKitchen ? 'fa-spinner fa-spin' : 'fa-kitchen-set'"></i>
                     <span x-text="sendingToKitchen ? 'جارٍ الإرسال...' : 'إرسال للمطبخ'"></span>
                 </button>
@@ -294,13 +360,13 @@
                      divide — either several lines, or a single line with quantity > 1
                      (the split modal can pick "1 of 3" from one line just as well as
                      picking whole lines apart from each other). -->
-                <template x-if="order && splitIsPossible()">
+                <template x-if="order && !orderIsPaid && splitIsPossible()">
                     <button @click="splitOpen()" class="w-full py-2.5 rounded-xl bg-white border-2 border-indigo-200 text-indigo-700 text-xs font-black hover:bg-indigo-50 transition-colors flex items-center justify-center gap-1.5">
                         <i class="fa-solid fa-scissors"></i> تقسيم الفاتورة (دفع صنف بمفرده)
                     </button>
                 </template>
 
-                <template x-if="order && order.items.length">
+                <template x-if="order && !orderIsPaid && order.items.length">
                     <div class="space-y-2">
                         <!-- Partial-payment panel: a شيك closed آجل, or with less than the
                              full total collected, needs a customer to carry the باقي on
@@ -531,9 +597,22 @@ function waiterOrder() {
         tableId: {{ table.id|default:"null" }},
         seats: {{ table.seats|default:4 }},
         seatsSaving: false,
+        // نقل الطلب لترابيزة تانية
+        otherTables: {{ other_tables_json|default:"[]"|safe }},
+        moveTableModalOpen: false,
+        moveTableConfirmOccupied: false,
+        moveTableTarget: null,
+        moveTableSaving: false,
         addItemsUrl: {% if table %}"{% url 'restaurant:waiter_add_items' table.id %}"{% else %}"{% url 'restaurant:waiter_add_items_no_table' order.id %}"{% endif %},
         // ثوابت النظام ← شاشة المطبخ ← "طباعة تذكرة المطبخ عند إرسال الطلب".
         printKitchenTicket: {% if policies.kitchen.print_ticket_on_order %}true{% else %}false{% endif %},
+        // Whether order.kitchen_status can be trusted as "the kitchen really finished
+        // this" for the void-blocking checks below. When the incoming-orders screen is
+        // OFF, sales.models.Order.save() marks every order PREP_DELIVERED at creation
+        // purely so it never enters that screen's backlog — that's bookkeeping, not
+        // proof anything was cooked, so the void buttons must not treat it as one.
+        kitchenTrackingTrusted: {% if policies.kitchen.enable_incoming_orders_screen %}true{% else %}false{% endif %},
+        freeingTable: false,
         order: {{ order_json|default:"null"|safe }},
         modifierMap: {{ modifier_map_json|default:"{}"|safe }},
         variantMap: {{ variant_map_json|default:"{}"|safe }},
@@ -1144,6 +1223,65 @@ function waiterOrder() {
                 if (data.status === 'ok') window.location.href = "{% url 'restaurant:waiter_tables' %}";
                 else alert(data.message || 'حدث خطأ');
             });
+        },
+        openMoveTableModal() {
+            this.moveTableConfirmOccupied = false;
+            this.moveTableTarget = null;
+            this.moveTableModalOpen = true;
+        },
+        closeMoveTableModal() {
+            if (this.moveTableSaving) return;
+            this.moveTableModalOpen = false;
+            this.moveTableConfirmOccupied = false;
+            this.moveTableTarget = null;
+        },
+        selectMoveTargetTable(t) {
+            this.moveTableTarget = t;
+            this.doMoveTable(false);
+        },
+        confirmMoveTable(merge) {
+            this.doMoveTable(merge);
+        },
+        doMoveTable(merge) {
+            if (!this.moveTableTarget || this.moveTableSaving) return;
+            this.moveTableSaving = true;
+            fetch(`/restaurant/order/${this.orderId}/move-table/`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken')},
+                body: JSON.stringify({target_table_id: this.moveTableTarget.id, merge: !!merge}),
+            }).then(r => r.json()).then(data => {
+                this.moveTableSaving = false;
+                if (data.status === 'success') {
+                    window.location.href = data.redirect_url;
+                } else if (data.status === 'occupied') {
+                    this.moveTableConfirmOccupied = true;
+                } else {
+                    alert(data.message || 'تعذر نقل الطلب');
+                    this.closeMoveTableModal();
+                }
+            }).catch(() => {
+                this.moveTableSaving = false;
+                alert('تعذر الاتصال بالسيرفر');
+            });
+        },
+        // True for a table a cashier already rang up and paid in full at POS — see the
+        // comment on the banner above and restaurant.views.waiter_order_screen. order.
+        // is_open is False for exactly two orders: this one, and a genuinely-closed tab
+        // (close_check already sets is_open=False too) — both mean "nothing left to do
+        // here", so treating them the same (read-only) is correct either way.
+        get orderIsPaid() {
+            return !!(this.order && this.order.is_open === false);
+        },
+        freeTable() {
+            if (!this.tableId) return;
+            if (!confirm('تأكيد تحرير الترابيزة؟')) return;
+            this.freeingTable = true;
+            fetch(`/restaurant/waiter/tables/${this.tableId}/free/`, {
+                method: 'POST', headers: {'X-CSRFToken': getCookie('csrftoken')},
+            }).then(r => r.json()).then(data => {
+                if (data.status === 'ok') window.location.href = "{% url 'restaurant:waiter_tables' %}";
+                else { this.freeingTable = false; alert(data.message || 'حدث خطأ'); }
+            }).catch(() => { this.freeingTable = false; alert('تعذر الاتصال بالسيرفر'); });
         },
         get partialRemaining() {
             const total = this.order ? this.order.total_amount : 0;

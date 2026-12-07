@@ -22,6 +22,35 @@
         </div>
     </div>
 
+    <!-- Filters (date range and/or one of today's shifts) -->
+    <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-200">
+        <form method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+            <div>
+                <label class="block text-xs font-bold text-gray-500 mb-1">من تاريخ</label>
+                <input type="date" name="date_from" value="{{ date_from }}" class="w-full p-2 border rounded-lg text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-500 mb-1">إلى تاريخ</label>
+                <input type="date" name="date_to" value="{{ date_to }}" class="w-full p-2 border rounded-lg text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-500 mb-1">شيفت اليوم</label>
+                <select name="shift" class="w-full p-2 border rounded-lg text-sm">
+                    <option value="">-- كل الشيفتات --</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift.id == s.id %}selected{% endif %}>
+                        شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %} ({{ s.start_time|date:"H:i" }}{% if s.end_time %}–{{ s.end_time|date:"H:i" }}{% else %} — جارٍ الآن{% endif %})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="flex gap-2">
+                <button type="submit" class="flex-1 py-2 bg-gray-800 text-white rounded-lg hover:bg-gray-900 font-bold text-sm">تصفية</button>
+                <a href="{% url 'financial_statement' %}" class="px-4 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 text-sm flex items-center justify-center" title="مسح الفلاتر"><i class="fas fa-times"></i></a>
+            </div>
+        </form>
+    </div>
+
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">

@@ -227,20 +227,28 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
             </a>
             {% endif %}
 
-            {% if request.user|can_do:"pos:cashier_inbound|pos:view" or request.user.is_superuser %}
-            <!-- شاشة الكاشير: قائمة الطلبات الواردة -->
-            <a href="{% url 'restaurant:cashier_dashboard' %}" class="tnav-link {% if request.resolver_match.view_name == 'restaurant:cashier_dashboard' %}active{% endif %}">
-                <i class="fas fa-cash-register text-xs"></i>
-                <span>الطلبات الواردة</span>
-            </a>
+            {% comment %}
+            Both screens also honour their ثوابت النظام switch — a shop that doesn't use
+            one shouldn't have a link to a page that deliberately shows nothing.
+            {% endcomment %}
+            {% if policies.kitchen.enable_incoming_orders_screen %}
+                {% if request.user|can_do:"pos:cashier_inbound|pos:view" or request.user.is_superuser %}
+                <!-- شاشة الكاشير: قائمة الطلبات الواردة -->
+                <a href="{% url 'restaurant:cashier_dashboard' %}" class="tnav-link {% if request.resolver_match.view_name == 'restaurant:cashier_dashboard' %}active{% endif %}">
+                    <i class="fas fa-cash-register text-xs"></i>
+                    <span>الطلبات الواردة</span>
+                </a>
+                {% endif %}
             {% endif %}
 
-            {% if request.user|can_access:"kitchen:view" or request.user.is_superuser %}
-            <!-- شاشة المطبخ -->
-            <a href="{% url 'restaurant:kds' %}" class="tnav-link {% if request.resolver_match.view_name == 'restaurant:kds' %}active{% endif %}">
-                <i class="fas fa-kitchen-set text-xs"></i>
-                <span>المطبخ</span>
-            </a>
+            {% if policies.kitchen.enable_kds_screen %}
+                {% if request.user|can_access:"kitchen:view" or request.user.is_superuser %}
+                <!-- شاشة المطبخ -->
+                <a href="{% url 'restaurant:kds' %}" class="tnav-link {% if request.resolver_match.view_name == 'restaurant:kds' %}active{% endif %}">
+                    <i class="fas fa-kitchen-set text-xs"></i>
+                    <span>المطبخ</span>
+                </a>
+                {% endif %}
             {% endif %}
 
             {% if request.user|can_access:"delivery:view" or request.user.is_superuser %}

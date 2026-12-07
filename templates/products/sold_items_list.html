@@ -34,7 +34,7 @@
             </div>
         </div>
 
-        <form id="filterForm" method="get" class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-3 items-end">
+        <form id="filterForm" method="get" class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-3 items-end">
             <!-- Date From -->
             <div class="col-span-1">
                 <label class="block text-[10px] font-bold text-gray-400 mb-1 mr-1 uppercase">من تاريخ</label>
@@ -55,6 +55,25 @@
                         <i class="fas fa-calendar-alt text-xs"></i>
                     </div>
                 </div>
+            </div>
+
+            <!-- Shift Filter — بيظهر بس لما "من تاريخ" و"إلى تاريخ" نفس اليوم بالظبط
+                 (أو الفلترة فاضية = يوم العمل الحالي)، عشان يعرض شيفتات اليوم المختار
+                 فعليًا مش شيفتات النهاردة دايمًا. -->
+            <div class="col-span-1">
+                <label class="block text-[10px] font-bold text-gray-400 mb-1 mr-1 uppercase">شيفتات اليوم المختار</label>
+                {% if today_shifts %}
+                <select name="shift" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 focus:bg-white smooth-transition bg-white appearance-none">
+                    <option value="">كل الشيفتات</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}</option>
+                    {% endfor %}
+                </select>
+                {% else %}
+                <select class="w-full p-2.5 bg-gray-100 border border-gray-200 rounded-xl text-sm text-gray-400" disabled>
+                    <option>اختر يوم واحد بالضبط لعرض شيفتاته</option>
+                </select>
+                {% endif %}
             </div>
 
             <!-- Search -->

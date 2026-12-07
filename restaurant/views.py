@@ -360,6 +360,7 @@ def _waiter_menu_context(order):
             'customer_id': order.customer_id,
             'notes': order.notes or '',
             'kitchen_status': order.kitchen_status,
+            'is_open': order.is_open,
             'subtotal_amount': float(order.subtotal_amount),
             'service_charge': float(svc['amount']) if svc else 0,
             'service_charge_included': svc['included'] if svc else False,
@@ -486,8 +487,16 @@ def _add_items_to_order(request, order, items, branch):
     _recompute_order_totals(order)
     update_fields = ['subtotal_amount', 'service_charge', 'vat_amount', 'total_amount']
     # New items just went in — the ticket needs (re-)preparing even if the cashier had
-    # already marked it ready/delivered for the items sent earlier.
-    if new_items and order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED):
+    # already marked it ready/delivered for the items sent earlier. Skipped when the
+    # incoming-orders screen is switched off in ثوابت النظام: Order.save() deliberately
+    # creates every new order already PREP_DELIVERED while that's the case (so it never
+    # enters that screen's unbounded backlog at all) — pushing it back to PREP_PENDING
+    # here the moment the very first items are added would silently undo that on every
+    # single order, and it would sit "pending" forever since nobody uses the screen that
+    # would ever advance it again.
+    from settings.policies import get_policy
+    if (new_items and order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED)
+            and get_policy('kitchen.enable_incoming_orders_screen')):
         order.kitchen_status = Order.PREP_PENDING
         update_fields.append('kitchen_status')
     # Whoever is actually adding items owns the "waiter" credit for this order — it was
@@ -548,9 +557,29 @@ def waiter_order_screen(request, table_id):
     table = get_object_or_404(Table, pk=table_id)
     order = table.open_order
 
+    # A cashier ringing up a table directly at POS pays it in full immediately — that
+    # order is never "open" (is_open=False from creation, see sales.views.
+    # submit_order_ajax), it just marks the table BUSY until someone frees it (see
+    # restaurant.views.free_table). table.open_order above never finds it, so this
+    # screen used to render as if the table had nothing on it at all — a busy table
+    # with an invisible order, and no way to see what was actually sold on it. Fall
+    # back to the table's most recent (non-void) order in that specific case, and the
+    # template renders it read-only (see order.is_open in order_json / orderIsPaid).
+    if order is None and table.status == Table.STATUS_BUSY:
+        order = table.orders.exclude(status=Order.STATUS_VOID).order_by('-created_at').first()
+
     context = _waiter_menu_context(order)
+    # "نقل لترابيزة تانية" picker — every other active table in this branch, with its
+    # current status, so the waiter can see at a glance which ones are free vs. already
+    # occupied (occupied ones still show — move_order_table asks to confirm a merge).
+    other_tables_json = json.dumps([
+        {'id': t.id, 'number': t.number, 'status': t.status}
+        for t in Table.objects.filter(branch=branch, is_active=True).exclude(pk=table.id)
+                  .annotate(_number_len=_Length('number')).order_by('_number_len', 'number')
+    ]) if branch else '[]'
     context.update({'branch': branch, 'table': table, 'order': order,
-                    'waiter_only_user': _waiter_only_user(request.user)})
+                    'waiter_only_user': _waiter_only_user(request.user),
+                    'other_tables_json': other_tables_json})
     return render(request, 'restaurant/waiter_order.html', context)
 
 
@@ -930,9 +959,31 @@ def void_order_item(request, item_id):
     order = item.order
     if order.is_void:
         return JsonResponse({'status': 'error', 'message': 'الفاتورة ملغاة بالفعل'}, status=400)
+    # is_open=False means this is a FINALIZED POS sale (sales.views.submit_order_ajax
+    # never opens a tab — a walk-in checkout is done the moment it's rung up, whether
+    # paid in full or on آجل credit), not a waiter's still-being-built table tab. Either
+    # way it already has a real invoice number and its own recorded Transaction/customer
+    # debt, and it usually never even reaches kitchen_status READY/DELIVERED (a walk-in
+    # sale isn't routed through the kitchen workflow the same way a waiter's tab is), so
+    # the check right below this one would never have caught it: voiding one of its
+    # lines silently wrote off real revenue (or misstated a customer's debt) with no
+    # trace. Checked first so it can't be bypassed by a shop that has the incoming-
+    # orders screen switched off.
+    if not order.is_open:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'هذا الطلب مُقفل بالفعل (فاتورة منتهية) — لا يمكن إلغاء صنف منه.',
+        }, status=400)
     # Same rule as void_order (whole check) — once the kitchen has actually finished
-    # cooking it, an individual line can't be cancelled away either.
-    if order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED):
+    # cooking it, an individual line can't be cancelled away either. Only trusted while
+    # the incoming-orders screen is ON: when it's OFF, Order.save() marks every order
+    # PREP_DELIVERED at creation purely so it never enters that screen's backlog — that
+    # is bookkeeping, not a real "this food was actually cooked" signal, and treating it
+    # as one here would permanently refuse to cancel ANY item for a shop that has simply
+    # switched the screen off.
+    from settings.policies import get_policy
+    if (order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED)
+            and get_policy('kitchen.enable_incoming_orders_screen')):
         return JsonResponse({
             'status': 'error',
             'message': 'لا يمكن إلغاء صنف بعد أن جهّز المطبخ الطلب بالكامل.',
@@ -1022,12 +1073,27 @@ def void_order_item(request, item_id):
 def void_order(request, order_id):
     """Void the whole check (existing Order.STATUS_VOID lifecycle) and free its table."""
     order = get_object_or_404(Order, pk=order_id)
+    # Same reasoning as void_order_item: is_open=False means this is a FINALIZED POS sale
+    # (paid in full or on آجل credit — either way already invoiced and recorded), not a
+    # waiter's still-open tab. Checked first, and unconditionally (unlike the
+    # kitchen_status check below), since a walk-in sale usually never even reaches
+    # kitchen_status READY/DELIVERED and so would otherwise slip straight past it.
+    if not order.is_open:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'هذا الطلب مُقفل بالفعل (فاتورة منتهية) — لا يمكن إلغاؤه من هنا.',
+        }, status=400)
     # Once the kitchen has actually finished making it (جاهز/تم التسليم), the food is
     # real — cancelling the whole check at that point would silently write off cooked
     # food/ingredients with no trace. A still-preparing (or not-yet-sent) check is fine
     # to cancel outright; anything already voided line-by-line down to nothing never
     # reaches here since void_order_item auto-closes it instead (see table_freed above).
-    if order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED):
+    #
+    # Only trusted while the incoming-orders screen is ON — see the matching comment in
+    # void_order_item for why PREP_DELIVERED alone isn't proof anything was ever cooked.
+    from settings.policies import get_policy
+    if (order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED)
+            and get_policy('kitchen.enable_incoming_orders_screen')):
         return JsonResponse({
             'status': 'error',
             'message': 'لا يمكن إلغاء الشيك بعد أن جهّزه المطبخ بالكامل — أَلغِ الأصناف المطلوبة يدوياً إن لزم.',
@@ -1064,6 +1130,113 @@ def timezone_now():
     return timezone.now()
 
 
+@login_required
+@require_permission('waiter', 'edit')
+@require_POST
+def move_order_table(request, order_id):
+    """Move a waiter's whole open tab to a different table — table 1's order lands on
+    table 2 in the exact same state (kitchen_status, items, notes...), table 2 becomes
+    busy, and table 1 frees up. If table 2 already has its own open order, the caller
+    must explicitly ask to merge (POST `merge=1`) — otherwise this returns
+    status='occupied' so the waiter screen can show a confirm prompt first, instead of
+    silently overwriting or blocking outright.
+
+    Merging re-parents every OrderItem row onto the target order — same items, same
+    kitchen_status, no re-cooking/re-printing — and moves the matching StockTransaction
+    rows (keyed by reference_number = str(order.id), see sales.views/dashboard.views)
+    over too, so stock/revenue reporting stays attributed correctly once the now-empty
+    source order is voided for its own audit trail.
+    """
+    order = get_object_or_404(Order, pk=order_id)
+    if not order.is_open:
+        return JsonResponse({'status': 'error',
+                             'message': 'هذا الطلب مُقفل بالفعل (فاتورة منتهية) — لا يمكن نقله.'}, status=400)
+    if not order.table_id:
+        return JsonResponse({'status': 'error', 'message': 'هذا الطلب غير مرتبط بترابيزة.'}, status=400)
+
+    try:
+        data = json.loads(request.body) if request.body else {}
+    except (ValueError, json.JSONDecodeError):
+        data = {}
+    target_table_id = data.get('target_table_id') or request.POST.get('target_table_id')
+    merge = bool(data.get('merge') or request.POST.get('merge'))
+    if not target_table_id:
+        return JsonResponse({'status': 'error', 'message': 'يجب اختيار ترابيزة.'}, status=400)
+
+    source_table = order.table
+    target_table = get_object_or_404(Table, pk=target_table_id, branch=order.warehouse)
+    if target_table.id == source_table.id:
+        return JsonResponse({'status': 'error', 'message': 'الطلب أصلاً على هذه الترابيزة.'}, status=400)
+
+    target_open_order = target_table.open_order
+
+    if target_open_order and not merge:
+        return JsonResponse({
+            'status': 'occupied',
+            'message': f'ترابيزة {target_table.number} مشغولة بطلب آخر — هل تريد دمج الطلبين في طلب واحد؟',
+        })
+
+    with db_transaction.atomic():
+        if target_open_order:
+            from products.models import StockTransaction
+            order.items.update(order=target_open_order)
+            StockTransaction.objects.filter(reference_number=str(order.id)).update(
+                reference_number=str(target_open_order.id))
+            _recompute_order_totals(target_open_order)
+            target_open_order.save(update_fields=['subtotal_amount', 'service_charge', 'vat_amount', 'total_amount'])
+
+            # Voided so every existing "exclude void orders" check across the app
+            # (revenue/reports/order lists) correctly drops it without needing to touch
+            # each one — its items/stock/value all moved to target_open_order already, so
+            # nothing is lost or double-counted. The `MERGE_VOID_REASON_PREFIX` marker
+            # lets the two "count/show as a cancelled invoice" DISPLAYS (voided_orders_
+            # register, waiter_sales_report's voided_count) recognize and skip this case
+            # specifically — a merge is not a cancellation, and showing it as one would
+            # wrongly make a waiter/cashier look like they voided a sale they simply moved.
+            order.status = Order.STATUS_VOID
+            order.voided_by = request.user
+            order.void_reason = f'{Order.MERGE_VOID_REASON_PREFIX} {target_table.number}'
+            order.voided_at = timezone_now()
+            order.is_open = False
+            # Zeroed too — its own total_amount/subtotal are now stale (the real value
+            # lives on target_open_order), and a voided invoice showing a leftover
+            # non-zero total elsewhere in the admin would be confusing.
+            order.subtotal_amount = 0
+            order.service_charge = 0
+            order.vat_amount = 0
+            order.total_amount = 0
+            order.save(update_fields=['status', 'voided_by', 'void_reason', 'voided_at', 'is_open',
+                                       'subtotal_amount', 'service_charge', 'vat_amount', 'total_amount'])
+            landing_order_id = target_open_order.id
+        else:
+            order.table = target_table
+            order.table_seats_snapshot = target_table.seats
+            order.save(update_fields=['table', 'table_seats_snapshot'])
+            target_table.status = Table.STATUS_BUSY
+            target_table.save(update_fields=['status'])
+            landing_order_id = order.id
+
+        source_table.status = Table.STATUS_FREE
+        source_table.save(update_fields=['status'])
+
+    if order.warehouse_id:
+        db_transaction.on_commit(lambda: push_event('waiter', order.warehouse_id, {
+            'event': 'table_status', 'table_id': source_table.id, 'status': Table.STATUS_FREE,
+        }))
+        db_transaction.on_commit(lambda: push_event('waiter', order.warehouse_id, {
+            'event': 'table_status', 'table_id': target_table.id, 'status': Table.STATUS_BUSY,
+        }))
+        db_transaction.on_commit(lambda: push_event('kds', order.warehouse_id, {
+            'event': 'order_updated', 'order_id': landing_order_id,
+        }))
+
+    return JsonResponse({
+        'status': 'success',
+        'merged': bool(target_open_order),
+        'redirect_url': reverse('restaurant:waiter_order', args=[target_table.id]),
+    })
+
+
 # ─────────────────────────────────────────────
 #  CASHIER DASHBOARD — incoming orders queue (order-level workflow)
 # ─────────────────────────────────────────────
@@ -1078,6 +1251,16 @@ def cashier_dashboard(request):
     if not branch:
         messages.error(request, "لا يوجد فرع نشط متاح لك.")
         return redirect('dashboard')
+
+    # Switched off in ثوابت النظام: bail out BEFORE the query below, which is the whole
+    # point of the switch — this queue is unbounded by date, so in a shop that never
+    # presses "تم التسليم" it walks every order the shop has ever taken.
+    from settings.policies import get_policy
+    if not get_policy('kitchen.enable_incoming_orders_screen'):
+        return render(request, 'restaurant/screen_disabled.html', {
+            'screen_name': 'شاشة الطلبات الواردة',
+            'policy_label': 'تفعيل شاشة الطلبات الواردة',
+        })
 
     # Every Order defaults kitchen_status='pending' regardless of what's in it — without
     # this filter, a pure-retail POS sale (e.g. a coffee machine, no kitchen item at all)
@@ -1147,11 +1330,20 @@ def kds_view(request):
     single ticket the kitchen preps together, not two separate cards.
     """
     from django.utils import timezone
+    from financial.models import get_business_date
 
     branch, _ = _active_branch(request)
     if not branch:
         messages.error(request, "لا يوجد فرع نشط متاح لك.")
         return redirect('dashboard')
+
+    # Switched off in ثوابت النظام — skip the whole ticket scan below.
+    from settings.policies import get_policy
+    if not get_policy('kitchen.enable_kds_screen'):
+        return render(request, 'restaurant/screen_disabled.html', {
+            'screen_name': 'شاشة المطبخ',
+            'policy_label': 'تفعيل شاشة المطبخ',
+        })
 
     # A user whose access is limited to the kitchen screen (no other module) has no use
     # for the sidebar/header — they can never navigate anywhere else with it anyway — so
@@ -1171,7 +1363,7 @@ def kds_view(request):
     # items — a retail sale (e.g. an espresso machine) has nothing for the kitchen to do.
     items = (OrderItem.objects
              .filter(order__warehouse=branch, is_void=False,
-                     order__created_at__date=timezone.localdate(),
+                     order__created_at__date__gte=get_business_date(),
                      product__category__is_menu_category=True)
              .exclude(order__status='void')
              .exclude(kitchen_status=OrderItem.KITCHEN_SERVED)
@@ -1204,7 +1396,7 @@ def kds_view(request):
     from django.db.models import Q
     cancelled_items = (OrderItem.objects
                         .filter(order__warehouse=branch,
-                                order__created_at__date=timezone.localdate(),
+                                order__created_at__date__gte=get_business_date(),
                                 product__category__is_menu_category=True,
                                 kitchen_void_acknowledged=False)
                         .filter(Q(is_void=True) | Q(order__status='void'))
@@ -1531,10 +1723,11 @@ def _delivery_orders_payload(branch):
     """Today's delivery orders for the branch, serialized for the tabbed dashboard
     (All/Assigned/Unassigned) and its websocket-driven incremental refresh."""
     from django.utils import timezone
+    from financial.models import get_business_date
 
     orders = (Order.objects
               .filter(warehouse=branch, order_type=Order.ORDER_TYPE_DELIVERY,
-                      created_at__date=timezone.localdate())
+                      created_at__date__gte=get_business_date())
               .exclude(status='void')
               .select_related('driver', 'customer')
               .order_by('-created_at'))
@@ -1737,9 +1930,9 @@ def driver_account_settle(request, driver_id):
     """
     driver = get_object_or_404(Driver, pk=driver_id)
     shift = get_active_shift()
-    from django.utils import timezone
+    from financial.models import get_business_date
     held = list(CashCustody.objects.filter(
-        driver=driver, status=CashCustody.STATUS_HELD, created_at__date=timezone.localdate(),
+        driver=driver, status=CashCustody.STATUS_HELD, created_at__date__gte=get_business_date(),
     ).order_by('created_at'))
     owed = sum((c.amount for c in held), Decimal('0'))
 
@@ -1815,8 +2008,8 @@ def reconciliation_report(request):
     else:
         day = None
     if day is None:
-        from django.utils import timezone
-        day = timezone.localdate()
+        from financial.models import get_business_date
+        day = get_business_date()
 
     summary = daily_summary(day)
 
@@ -1879,7 +2072,10 @@ def close_check(request, order_id):
     # Guard against double-closing: record_sale_transaction() below creates a brand new
     # Transaction (and re-posts the journal) every time it's called, so calling this twice
     # on the same order would double the cash-drawer balance and double-book revenue.
-    if order.close_type:
+    # close_type alone doesn't catch every already-settled order — a table paid in full
+    # at POS (sales.views.submit_order_ajax) is created with is_open=False but usually
+    # close_type='' (only ever set there for an آجل sale), so it's checked too.
+    if order.close_type or not order.is_open:
         return JsonResponse({'status': 'error', 'message': 'الشيك مُقفل بالفعل'}, status=400)
 
     total = order.total_amount
@@ -2090,33 +2286,110 @@ def split_order_pay(request, order_id):
 @login_required
 @require_permission('financial', 'view')
 def waiter_sales_report(request):
+    """Sales per waiter for a period (today/yesterday/week/month/all/custom) — same
+    period-filter convention as product_sales_report. Picking a single specific day
+    (today/yesterday/a one-day custom range) also lists that day's own shifts, so a
+    manager can narrow further to one shift within it — a multi-day range has no single
+    "day" to list shifts for, so the shift picker is empty/hidden then.
+    """
+    from datetime import timedelta
     from decimal import Decimal
-    from django.db.models import Sum, Count, Q
+    from django.contrib.auth.models import User
+    from django.db.models import Sum, Count, Q, F
+    from django.db.models.functions import Coalesce
+    from django.utils import timezone
+    from financial.models import DailyShift, get_business_date
+
     branch, _ = _active_branch(request)
-    orders_all = Order.objects.exclude(waiter__isnull=True)
+    today = get_business_date()
+    # Defaults to "كل الفترة" (all-time), not "اليوم" — this report has always been an
+    # overall waiter-performance leaderboard (not a daily one), and defaulting to today
+    # would make it look broken/empty the moment someone opens it on a slow day.
+    period = request.GET.get('period', 'all')
+    date_from = date_to = None
+
+    if period == 'today':
+        date_from = date_to = today
+    elif period == 'yesterday':
+        date_from = date_to = today - timedelta(days=1)
+    elif period == 'week':
+        date_from, date_to = today - timedelta(days=7), today
+    elif period == 'month':
+        date_from, date_to = today - timedelta(days=30), today
+    elif period == 'custom':
+        raw_from = request.GET.get('date_from')
+        raw_to = request.GET.get('date_to')
+        try:
+            date_from = timezone.datetime.strptime(raw_from, '%Y-%m-%d').date() if raw_from else None
+            date_to = timezone.datetime.strptime(raw_to, '%Y-%m-%d').date() if raw_to else None
+        except ValueError:
+            date_from = date_to = None
+        if date_from is None and date_to is None:
+            period = 'all'
+    else:
+        period = 'all'
+        date_from = date_to = None
+
+    # "الويتر" هنا = صاحب الأوردر الفعلي، سواء كان ويتر حقيقي (Order.waiter) أو كاشير
+    # سجّل بيع مباشر من شاشة الكاشير (لا waiter عنده، بس Order.user هو الكاشير نفسه) —
+    # يعني الكاشير بيتحسب "ويتر" في التقرير ده وتظهر مبيعاته بنفس الطريقة. لأوردر
+    # الويتر الحقيقي user وwaiter نفس الشخص أصلاً، فـ COALESCE مش بيغيّر حاجة هناك.
+    orders_all = Order.objects.filter(Q(waiter__isnull=False) | Q(user__isnull=False))
     if branch:
         orders_all = orders_all.filter(warehouse=branch)
+    if date_from:
+        orders_all = orders_all.filter(created_at__date__gte=date_from)
+    if date_to:
+        orders_all = orders_all.filter(created_at__date__lte=date_to)
 
-    rows = (orders_all.exclude(status='void')
-            .values('waiter__id', 'waiter__username', 'waiter__first_name', 'waiter__last_name')
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        orders_all = orders_all.filter(shift_id=shift_id)
+    # Only a single, specific day has a meaningful "shifts of that day" list — a
+    # week/month/all-time range spans many days' worth of shifts, which wouldn't narrow
+    # anything down usefully.
+    if date_from and date_to and date_from == date_to:
+        today_shifts = DailyShift.objects.filter(
+            start_time__date=date_from
+        ).select_related('employee').order_by('start_time')
+    else:
+        today_shifts = DailyShift.objects.none()
+
+    staffed = orders_all.exclude(status='void').annotate(staff_id=Coalesce('waiter_id', 'user_id'))
+    rows = (staffed.values('staff_id')
             .annotate(total_sales=Sum('total_amount'), orders_count=Count('id'),
                       completed_orders=Count('id', filter=Q(is_completed=True)))
             .order_by('-total_sales'))
 
     # Voided orders aren't in `rows` at all (excluded above) — count them separately per
-    # waiter so a manager can see "أحمد: 25 طلب، منهم 2 ملغى" instead of the void simply
-    # vanishing from the report with no trace.
-    voided_qs = orders_all.filter(status='void').values('waiter_id').annotate(c=Count('id'))
-    voided_counts = {v['waiter_id']: v['c'] for v in voided_qs}
+    # staff member so a manager can see "أحمد: 25 طلب، منهم 2 ملغى" instead of the void
+    # simply vanishing from the report with no trace.
+    # A table-to-table merge (move_order_table) also voids the emptied-out source order
+    # for bookkeeping — that is not a cancellation, so it must not inflate this count.
+    voided_qs = (orders_all.filter(status='void')
+                 .exclude(void_reason__startswith=Order.MERGE_VOID_REASON_PREFIX)
+                 .annotate(staff_id=Coalesce('waiter_id', 'user_id'))
+                 .values('staff_id').annotate(c=Count('id')))
+    voided_counts = {v['staff_id']: v['c'] for v in voided_qs}
 
+    staff_map = {u.id: u for u in User.objects.filter(id__in=[r['staff_id'] for r in rows if r['staff_id']])}
     for r in rows:
+        staff = staff_map.get(r['staff_id'])
+        r['waiter__id'] = r['staff_id']
+        r['waiter__username'] = staff.username if staff else ''
+        r['waiter__first_name'] = staff.first_name if staff else ''
+        r['waiter__last_name'] = staff.last_name if staff else ''
         # SQLite's SUM() does its arithmetic in floating point internally, so a single
         # order's total (e.g. 226.80) can come back as 226.800000000004 once it's passed
         # through Sum() — quantize immediately or those noise digits print verbatim.
         r['total_sales'] = Decimal(str(r['total_sales'] or 0)).quantize(Decimal('0.01'))
         r['avg_order_value'] = (r['total_sales'] / r['orders_count']).quantize(Decimal('0.01')) if r['orders_count'] else Decimal('0.00')
-        r['voided_count'] = voided_counts.get(r['waiter__id'], 0)
-    return render(request, 'restaurant/waiter_sales_report.html', {'branch': branch, 'rows': rows})
+        r['voided_count'] = voided_counts.get(r['staff_id'], 0)
+    return render(request, 'restaurant/waiter_sales_report.html', {
+        'branch': branch, 'rows': rows, 'period': period,
+        'date_from': date_from, 'date_to': date_to,
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
+    })
 
 
 @login_required
@@ -2128,32 +2401,62 @@ def waiter_sales_detail(request, waiter_id):
     from datetime import timedelta
 
     from django.contrib.auth.models import User
-    from django.db.models import Sum
+    from django.db.models import Sum, Q
     from django.utils import timezone
 
     waiter = get_object_or_404(User, pk=waiter_id)
     branch, _ = _active_branch(request)
 
+    from financial.models import DailyShift, get_business_date
+    today = get_business_date()
     period = request.GET.get('period', 'all')
-    today = timezone.localdate()
+    date_from = date_to = None
+
     if period == 'today':
-        date_from = today
+        date_from = date_to = today
+    elif period == 'yesterday':
+        date_from = date_to = today - timedelta(days=1)
     elif period == 'week':
-        date_from = today - timedelta(days=7)
+        date_from, date_to = today - timedelta(days=7), today
     elif period == 'month':
-        date_from = today - timedelta(days=30)
+        date_from, date_to = today - timedelta(days=30), today
+    elif period == 'custom':
+        raw_from = request.GET.get('date_from')
+        raw_to = request.GET.get('date_to')
+        try:
+            date_from = timezone.datetime.strptime(raw_from, '%Y-%m-%d').date() if raw_from else None
+            date_to = timezone.datetime.strptime(raw_to, '%Y-%m-%d').date() if raw_to else None
+        except ValueError:
+            date_from = date_to = None
+        if date_from is None and date_to is None:
+            period = 'all'
     else:
         period = 'all'
-        date_from = None
+        date_from = date_to = None
 
+    shift_id = request.GET.get('shift')
+    if date_from and date_to and date_from == date_to:
+        today_shifts = DailyShift.objects.filter(
+            start_time__date=date_from
+        ).select_related('employee').order_by('start_time')
+    else:
+        today_shifts = DailyShift.objects.none()
+
+    # Matches waiter_sales_report's own "الكاشير = ويتر" treatment: a POS sale rung up
+    # directly by this person has no Order.waiter, only Order.user.
     items = (OrderItem.objects
-             .filter(order__waiter=waiter, is_void=False)
+             .filter(Q(order__waiter=waiter) | Q(order__waiter__isnull=True, order__user=waiter),
+                     is_void=False)
              .exclude(order__status='void')
              .select_related('product', 'variant__size'))
     if branch:
         items = items.filter(order__warehouse=branch)
     if date_from:
         items = items.filter(order__created_at__date__gte=date_from)
+    if date_to:
+        items = items.filter(order__created_at__date__lte=date_to)
+    if shift_id:
+        items = items.filter(order__shift_id=shift_id)
 
     # Group by (product, variant/size) so each size appears as its own row.
     rows_by_key = {}
@@ -2174,6 +2477,8 @@ def waiter_sales_detail(request, waiter_id):
 
     return render(request, 'restaurant/waiter_sales_detail.html', {
         'branch': branch, 'waiter': waiter, 'rows': rows, 'period': period,
+        'date_from': date_from, 'date_to': date_to,
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
     })
 
 
@@ -2189,24 +2494,52 @@ def waiter_orders_detail(request, waiter_id):
     from datetime import timedelta
 
     from django.contrib.auth.models import User
+    from django.db.models import Q
     from django.utils import timezone
 
     waiter = get_object_or_404(User, pk=waiter_id)
     branch, _ = _active_branch(request)
 
+    from financial.models import DailyShift, get_business_date
+    today = get_business_date()
     period = request.GET.get('period', 'today')
-    today = timezone.localdate()
-    if period == 'week':
-        date_from = today - timedelta(days=7)
+    date_from = date_to = None
+
+    if period == 'today':
+        date_from = date_to = today
+    elif period == 'yesterday':
+        date_from = date_to = today - timedelta(days=1)
+    elif period == 'week':
+        date_from, date_to = today - timedelta(days=7), today
     elif period == 'month':
-        date_from = today - timedelta(days=30)
+        date_from, date_to = today - timedelta(days=30), today
+    elif period == 'custom':
+        raw_from = request.GET.get('date_from')
+        raw_to = request.GET.get('date_to')
+        try:
+            date_from = timezone.datetime.strptime(raw_from, '%Y-%m-%d').date() if raw_from else None
+            date_to = timezone.datetime.strptime(raw_to, '%Y-%m-%d').date() if raw_to else None
+        except ValueError:
+            date_from = date_to = None
+        if date_from is None and date_to is None:
+            period = 'today'
+            date_from = date_to = today
     elif period == 'all':
-        date_from = None
+        date_from = date_to = None
     else:
         period = 'today'
-        date_from = today
+        date_from = date_to = today
 
-    orders = (Order.objects.filter(waiter=waiter)
+    shift_id = request.GET.get('shift')
+    if date_from and date_to and date_from == date_to:
+        today_shifts = DailyShift.objects.filter(
+            start_time__date=date_from
+        ).select_related('employee').order_by('start_time')
+    else:
+        today_shifts = DailyShift.objects.none()
+
+    # Matches waiter_sales_report's "الكاشير = ويتر" treatment (see waiter_sales_detail).
+    orders = (Order.objects.filter(Q(waiter=waiter) | Q(waiter__isnull=True, user=waiter))
               .exclude(status='void')
               .select_related('table', 'customer')
               .order_by('-created_at'))
@@ -2214,9 +2547,15 @@ def waiter_orders_detail(request, waiter_id):
         orders = orders.filter(warehouse=branch)
     if date_from:
         orders = orders.filter(created_at__date__gte=date_from)
+    if date_to:
+        orders = orders.filter(created_at__date__lte=date_to)
+    if shift_id:
+        orders = orders.filter(shift_id=shift_id)
 
     return render(request, 'restaurant/waiter_orders_detail.html', {
         'branch': branch, 'waiter': waiter, 'orders': orders, 'period': period,
+        'date_from': date_from, 'date_to': date_to,
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
     })
 
 
@@ -2231,7 +2570,8 @@ def product_sales_report(request):
     from django.utils import timezone
 
     branch, _ = _active_branch(request)
-    today = timezone.localdate()
+    from financial.models import get_business_date
+    today = get_business_date()
     period = request.GET.get('period', 'today')
     date_from = date_to = None
 
@@ -2258,6 +2598,12 @@ def product_sales_report(request):
         period = 'all'
         date_from = date_to = None
 
+    from financial.models import DailyShift, get_business_date
+    shift_id = request.GET.get('shift')
+    today_shifts = DailyShift.objects.filter(
+        start_time__date=today
+    ).select_related('employee').order_by('start_time')
+
     items = (OrderItem.objects
              .filter(is_void=False)
              .exclude(order__status='void')
@@ -2268,6 +2614,8 @@ def product_sales_report(request):
         items = items.filter(order__created_at__date__gte=date_from)
     if date_to:
         items = items.filter(order__created_at__date__lte=date_to)
+    if shift_id:
+        items = items.filter(order__shift_id=shift_id)
 
     # Group by (product, variant/size) — size is a primary dimension in reporting.
     rows_by_key = {}
@@ -2306,6 +2654,7 @@ def product_sales_report(request):
     return render(request, 'restaurant/product_sales_report.html', {
         'branch': branch, 'categories': categories, 'period': period,
         'date_from': date_from, 'date_to': date_to,
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
     })
 
 
@@ -2334,7 +2683,8 @@ def category_sales_report(request):
     from django.utils import timezone
 
     branch, _ = _active_branch(request)
-    today = timezone.localdate()
+    from financial.models import get_business_date
+    today = get_business_date()
     period = request.GET.get('period', 'today')
     date_from = date_to = None
 
@@ -2705,7 +3055,8 @@ def raw_material_usage_report(request):
     from products.models import StockTransaction
 
     period = request.GET.get('period', 'all')
-    today = timezone.localdate()
+    from financial.models import get_business_date
+    today = get_business_date()
     if period == 'today':
         date_from = today
     elif period == 'week':
@@ -2900,12 +3251,33 @@ def live_token(request):
     import datetime
     import hashlib
 
+    from django.core.cache import cache
     from django.utils import timezone as _tz
 
     screen = (request.GET.get('screen') or '').strip()
     branch, _ = _active_branch(request)
     if not branch:
         return JsonResponse({'token': ''})
+
+    # A screen switched off in ثوابت النظام gets no fingerprint work done for it either —
+    # an empty token simply never changes, so any page still polling stays quiet.
+    from .consumers import screen_enabled
+    if not screen_enabled(screen):
+        return JsonResponse({'token': ''})
+
+    # Every device showing the same screen for the same branch computes the exact same
+    # fingerprint, so without this each extra tablet multiplied the scan below — 4 devices
+    # on the kitchen screen meant 4 identical full scans of the day's items every few
+    # seconds. The token is shared, so one scan can answer all of them.
+    #
+    # 2 seconds only: this is the FALLBACK path (the websocket is what makes these screens
+    # instant), and its own poll interval is already several seconds — so this can't add
+    # meaningful latency, while collapsing near-simultaneous polls from every device in
+    # the shop into a single query.
+    cache_key = f'live_token:{screen}:{branch.id}'
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return JsonResponse({'token': cached})
 
     # Bounded window: an all-time scan would grow unboundedly for a store that's been
     # running for months, and nothing older than a day is ever on these live screens.
@@ -2938,4 +3310,5 @@ def live_token(request):
         return JsonResponse({'token': ''})
 
     token = hashlib.md5(repr(rows).encode('utf-8')).hexdigest()
+    cache.set(cache_key, token, 2)
     return JsonResponse({'token': token})

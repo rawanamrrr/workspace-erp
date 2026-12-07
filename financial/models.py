@@ -171,6 +171,26 @@ class DailyShift(models.Model):
         
         return expected, sales_cash_orders
 
+
+def get_business_date():
+    """The "يوم العمل" every report/screen's "اليوم" should use — NOT the wall-clock
+    calendar date. A shift routinely runs past midnight (e.g. opened 23:00), and the
+    business day it belongs to must not silently roll over the instant the clock hits
+    00:00 — that would make its own late-night sales/orders vanish from every "today"
+    report/screen mid-shift, then reappear nowhere. Business day = the calendar date the
+    MOST RECENTLY OPENED shift started on (whether it's still open or already closed);
+    it only ever advances when a newer shift is actually opened, and stays frozen on the
+    last shift's date for as long as the shop has no shift running at all (even across
+    several real days) — never falls back to the literal calendar date once any shift
+    has ever existed. Falls back to the real calendar date only when NO shift has ever
+    been opened at all (a brand-new install).
+    """
+    last_shift = DailyShift.objects.order_by('-start_time').first()
+    if last_shift:
+        return timezone.localtime(last_shift.start_time).date()
+    return timezone.localdate()
+
+
 class Transaction(models.Model):
     """
     سجل لكل حركة مالية (مصروف، سحب، إيداع، تحويل، مبيعات)

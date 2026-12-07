@@ -252,6 +252,7 @@
             </button>
 
             <!-- Drafts Chip (F7) -->
+            {% if can_view_drafts %}
             <button onclick="openDraftsModal()" title="المسودات (F7)"
                 class="h-11 px-2 xl:px-3 flex items-center gap-1.5 bg-white text-gray-700 border-2 border-gray-200 hover:bg-gray-50 hover:border-gray-300 rounded-xl transition text-xs font-bold whitespace-nowrap shadow-sm active:scale-95">
                 <i class="fa-solid fa-clock-rotate-left text-purple-500"></i>
@@ -259,6 +260,7 @@
                 <kbd
                     class="hidden xl:inline text-[9px] opacity-50 bg-gray-50 border border-gray-200 rounded px-1 ml-0.5">F7</kbd>
             </button>
+            {% endif %}
 
             <!-- Divider -->
             <div class="h-6 w-px bg-gray-200 mx-0.5"></div>
@@ -941,12 +943,21 @@
                     class="w-full h-12 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl font-black text-sm shadow-lg shadow-emerald-200 flex justify-center items-center gap-2 transition-transform active:scale-[0.98] focus:ring-4 focus:ring-emerald-200">
                     <i class="fa-solid fa-print text-base"></i> دفع وطباعة <span class="text-[10px] opacity-60 font-bold">(Enter)</span>
                 </button>
+                <!-- تسجيل سريع: يسجل الأوردر كبيع نقدي فعلي فورًا (يخصم من المخزون
+                     ويدخل في مبيعات الشيفت) من غير طباعة فاتورة ومن غير ما يروح
+                     للمطبخ أو شاشة الطلبات الواردة إطلاقًا — لطلبات كتير بتتسجل بسرعة
+                     وتتقفل/تتحاسب آخر اليوم من غير إيصال لكل واحدة. -->
+                <button onclick="submitOrderQuick()" title="تسجيل بيع نقدي فوري من غير طباعة ومن غير إرسال للمطبخ"
+                    class="w-full h-10 bg-white hover:bg-amber-50 text-amber-700 border-2 border-amber-300 rounded-xl font-black text-xs shadow-sm flex justify-center items-center gap-2 transition-transform active:scale-[0.98]">
+                    <i class="fa-solid fa-bolt text-sm"></i> تسجيل سريع
+                </button>
                 <div class="grid grid-cols-4 gap-1.5">
                     <button onclick="submitOrder(false)"
                         class="flex flex-col justify-center items-center py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg text-[10px] font-bold border border-slate-200 transition-colors gap-0.5"
                         title="حفظ فقط">
                         <i class="fa-solid fa-floppy-disk text-slate-400"></i> حفظ
                     </button>
+                    {% if can_view_drafts %}
                     <button onclick="saveDraftAjax()"
                         class="flex flex-col justify-center items-center py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg text-[10px] font-bold border border-slate-200 transition-colors gap-0.5"
                         title="مسودة">
@@ -956,6 +967,7 @@
                         class="flex flex-col justify-center items-center py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded-lg text-[10px] font-bold border border-slate-200 transition-colors gap-0.5">
                         <i class="fa-solid fa-clock-rotate-left text-slate-400"></i> سجل
                     </button>
+                    {% endif %}
                     <button onclick="clearCart()"
                         class="flex flex-col justify-center items-center py-1.5 bg-red-50 hover:bg-red-100 text-red-500 rounded-lg text-[10px] font-bold border border-red-200 transition-colors gap-0.5">
                         <i class="fa-solid fa-trash-can text-red-400"></i> مسح
@@ -1991,7 +2003,7 @@
             // F6: Open Add Customer Modal
             if (e.key === 'F6') { e.preventDefault(); openModal(); }
             // F7: Open Drafts Modal
-            if (e.key === 'F7') { e.preventDefault(); openDraftsModal(); }
+            if (e.key === 'F7' && {{ can_view_drafts|yesno:"true,false" }}) { e.preventDefault(); openDraftsModal(); }
             // F9: Focus payment input
             if (e.key === 'F9') { e.preventDefault(); openPaymentModal(); }
             // Delete: Clear cart (with confirm)
@@ -4798,7 +4810,24 @@
             submitOrder(style);
         }
 
-        function submitOrder(print) {
+        // "تسجيل سريع" — records the cart as a real, fully-paid cash sale (stock
+        // deducted, counted in the shift's sales) with no invoice printed and no trip to
+        // the kitchen/incoming-orders screens at all. For orders taken quickly (e.g. over
+        // the phone/verbally) that would otherwise force a receipt to print for every
+        // single one, when the shop only wants to settle/hand them over later in bulk.
+        // Forcing full cash payment first reuses submitOrder's own stock/online/credit-
+        // limit checks for free and skips the "paid < total" debt-confirmation modal,
+        // which would otherwise pop up for no reason on a sale that's always fully paid.
+        function submitOrderQuick() {
+            if (cart.length === 0) {
+                showToast('السلة فارغة!', true);
+                return;
+            }
+            quickCash('exact');
+            submitOrder(false, true);
+        }
+
+        function submitOrder(print, skipKitchen) {
             // Layer 2: mirrors the authoritative server-side check in submit_order_ajax.
             // FINAL Stock Validation for ALL products in cart
             let hasStockError = false;
@@ -4999,6 +5028,11 @@
 
                 // Flags
                 is_online: isOnline,
+                // "تسجيل سريع" — see submitOrderQuick(): registers a real, fully-paid
+                // sale but keeps it away from the kitchen/incoming-orders screens
+                // entirely (no ticket, no queue entry) for orders taken verbally and
+                // settled/handed over later without a per-order receipt.
+                skip_kitchen: !!skipKitchen,
                 driver_id: document.getElementById('driverSelect')?.value || null,
                 table_id: (!isOnline && currentOrderType === 'dine_in')
                     ? (document.getElementById('dineInTableSelect')?.value || null) : null,
@@ -5397,6 +5431,10 @@
         }
 
         function autoSaveDraftOnLeave() {
+            // صلاحيات → الكاشير → "المسودات المحفوظة" — a user without this permission
+            // can't save/view drafts at all (see save_draft_ajax's own server-side check),
+            // so silently skip the call instead of firing a 403 on every page unload.
+            if (!{{ can_view_drafts|yesno:"true,false" }}) return;
             if (autoDraftInProgress || cart.length === 0) return;
 
             const warehouseId = document.getElementById('warehouseSelect')?.value;
@@ -5439,9 +5477,9 @@
                         <div class="border border-gray-200 rounded-lg p-3 bg-gray-50">
                             <div class="flex justify-between items-start gap-2">
                                 <div>
-                                    <div class="font-bold text-gray-800">${d.name}</div>
-                                    <div class="text-xs text-gray-500 mt-1">${d.customer_name} • ${d.items_count} صنف • ${parseFloat(d.total_amount).toFixed(2)} ج.م</div>
-                                    <div class="text-[11px] text-gray-400 mt-1">${d.saved_at}</div>
+                                    <div class="font-bold text-gray-800">مسودة #${d.id}</div>
+                                    <div class="text-xs text-gray-500 mt-1">${d.customer_name} • ${d.items_count} صنف • ${parseFloat(d.total).toFixed(2)} ج.م</div>
+                                    <div class="text-[11px] text-gray-400 mt-1">${d.created_at}</div>
                                 </div>
                                 <div class="flex gap-2">
                                     <button onclick="openDraftAjax(${d.id})" class="px-3 py-1 bg-blue-600 text-white rounded text-xs font-bold">فتح</button>

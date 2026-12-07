@@ -131,7 +131,7 @@
             </div>
         </div>
 
-        <form id="filterForm" method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 md:gap-4 items-end">
+        <form id="filterForm" method="get" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 md:gap-4 items-end">
             <!-- Date From -->
             <div>
                 <label class="block text-xs font-bold text-gray-600 mb-1.5 mr-1">من تاريخ</label>
@@ -172,6 +172,20 @@
                     <option value="">-- كل الحسابات --</option>
                     {% for acc in accounts %}
                     <option value="{{ acc.id }}" {% if selected_account == acc.id %}selected{% endif %}>{{ acc.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Shift (اليوم فقط) — narrows this page down to one of today's shifts,
+                 same per-shift scoping close_shift/daily_summary already use. -->
+            <div>
+                <label class="block text-xs font-bold text-gray-600 mb-1.5 mr-1">شيفت اليوم</label>
+                <select name="shift" class="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white text-sm smooth-transition appearance-none">
+                    <option value="">-- كل الشيفتات --</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>
+                        شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %} ({{ s.start_time|date:"H:i" }}{% if s.end_time %}–{{ s.end_time|date:"H:i" }}{% else %} — جارٍ الآن{% endif %})
+                    </option>
                     {% endfor %}
                 </select>
             </div>
@@ -343,7 +357,7 @@
             </div>
             <div class="flex gap-2 order-1 sm:order-2">
                 {% if page_obj.has_previous %}
-                <a href="?page={{ page_obj.previous_page_number }}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}{% if selected_account %}&account={{ selected_account }}{% endif %}" 
+                <a href="?page={{ page_obj.previous_page_number }}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}{% if selected_account %}&account={{ selected_account }}{% endif %}{% if selected_shift %}&shift={{ selected_shift }}{% endif %}" 
                    class="px-3 py-1.5 bg-white border border-gray-200 rounded-lg hover:bg-gray-100 text-gray-700 text-sm font-medium transition">
                     السابق
                 </a>
@@ -354,7 +368,7 @@
                 </span>
 
                 {% if page_obj.has_next %}
-                <a href="?page={{ page_obj.next_page_number }}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}{% if selected_account %}&account={{ selected_account }}{% endif %}" 
+                <a href="?page={{ page_obj.next_page_number }}{% if date_from %}&date_from={{ date_from }}{% endif %}{% if date_to %}&date_to={{ date_to }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}{% if selected_account %}&account={{ selected_account }}{% endif %}{% if selected_shift %}&shift={{ selected_shift }}{% endif %}" 
                    class="px-3 py-1.5 bg-white border border-gray-200 rounded-lg hover:bg-gray-100 text-gray-700 text-sm font-medium transition">
                     التالي
                 </a>

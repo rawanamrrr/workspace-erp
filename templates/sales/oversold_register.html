@@ -22,8 +22,16 @@
         <div><label class="block text-xs font-bold text-gray-500 mb-1">بحث</label><input name="q" value="{{ q }}" placeholder="صنف/فاتورة/عميل" class="p-2 border rounded-lg"></div>
         <div><label class="block text-xs font-bold text-gray-500 mb-1">من</label><input type="date" name="date_from" value="{{ date_from }}" class="p-2 border rounded-lg"></div>
         <div><label class="block text-xs font-bold text-gray-500 mb-1">إلى</label><input type="date" name="date_to" value="{{ date_to }}" class="p-2 border rounded-lg"></div>
+        <div><label class="block text-xs font-bold text-gray-500 mb-1">شيفت اليوم</label>
+            <select name="shift" class="p-2 border rounded-lg">
+                <option value="">كل الشيفتات</option>
+                {% for s in today_shifts %}
+                <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
         <button class="px-4 py-2 bg-indigo-600 text-white rounded-lg font-bold">تصفية</button>
-        {% if q or date_from or date_to %}<a href="{% url 'oversold_register' %}" class="px-4 py-2 bg-gray-100 rounded-lg font-bold">مسح</a>{% endif %}
+        {% if q or date_from or date_to or selected_shift %}<a href="{% url 'oversold_register' %}" class="px-4 py-2 bg-gray-100 rounded-lg font-bold">مسح</a>{% endif %}
     </form>
 
     <div class="bg-white rounded-xl border overflow-hidden">

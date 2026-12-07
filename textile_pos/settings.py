@@ -133,6 +133,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'settings.context_processors.system_settings',
                 'settings.context_processors.market_profile',
+                'settings.context_processors.business_date',
                 'settings.context_processors.system_policies',
                 'settings.context_processors.user_capabilities',
                 'licensing.context_processors.license_info',
@@ -169,6 +170,27 @@ else:
 
 if os.environ.get('DJANGO_DB_ENGINE', 'sqlite').lower() in ('postgres', 'postgresql'):
     # PostgreSQL — recommended for production / multi-cashier concurrency (Phase 0.3).
+    #
+    # The `options` string below is what stops a busy till from freezing outright rather
+    # than merely slowing down. Every checkout takes a row lock on the SAME Account row
+    # (درج الكاشير) — financial.models.Transaction.save() does select_for_update() on it —
+    # so concurrent sales necessarily queue behind each other. PostgreSQL's DEFAULT for
+    # both timeouts below is 0, i.e. "wait forever": one slow/stuck transaction meant every
+    # other cashier's request waited indefinitely, consuming the (small) ASGI thread pool
+    # until nothing could be served at all and the process had to be killed.
+    #
+    #   lock_timeout=10s .................. a request that can't get the lock in 10s fails
+    #                                       with a clear error and FREES ITS THREAD, instead
+    #                                       of blocking forever and starving the pool.
+    #   idle_in_transaction_session_timeout=60s
+    #                                       kills a connection that opened a transaction
+    #                                       and then went idle (thread died mid-write,
+    #                                       dropped connection...), releasing the row locks
+    #                                       it was still holding hostage.
+    #
+    # Deliberately NO global statement_timeout: `migrate` and the heavy month/year reports
+    # legitimately run long, and having PostgreSQL kill a schema migration halfway through
+    # would be far worse than the problem being solved here.
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
@@ -178,6 +200,9 @@ if os.environ.get('DJANGO_DB_ENGINE', 'sqlite').lower() in ('postgres', 'postgre
             'HOST': os.environ.get('DJANGO_DB_HOST', '127.0.0.1'),
             'PORT': os.environ.get('DJANGO_DB_PORT', '5432'),
             'CONN_MAX_AGE': 60,
+            'OPTIONS': {
+                'options': '-c lock_timeout=10000 -c idle_in_transaction_session_timeout=60000',
+            },
         }
     }
 else:

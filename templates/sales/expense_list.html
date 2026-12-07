@@ -8,13 +8,15 @@
             <h1 class="text-2xl font-bold text-gray-800">سجل المصروفات</h1>
             <p class="text-gray-500 text-sm mt-1">إدارة وتسجيل النفقات اليومية</p>
         </div>
+        {% if can_view_expenses_list %}
         <div class="bg-red-50 px-4 py-2 rounded-lg border border-red-100 flex items-center gap-3">
             <span class="text-sm text-red-600 font-bold">إجمالي المصروفات (للفترة المحددة):</span>
             <span class="text-xl font-black text-red-800">{{ total_expenses|floatformat:2 }} ج.م</span>
         </div>
+        {% endif %}
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div class="grid grid-cols-1 {% if can_view_expenses_list %}lg:grid-cols-3{% endif %} gap-6">
         <!-- Add Expense Form -->
         <div class="lg:col-span-1">
             <!-- Compact on purpose (tight spacing, merged rows) so every field is visible
@@ -84,6 +86,15 @@
             </div>
         </div>
 
+        {% if not can_view_expenses_list %}
+        <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 p-6 flex items-center justify-center text-center">
+            <div class="text-gray-400">
+                <i class="fas fa-eye-slash text-3xl mb-2"></i>
+                <p class="font-bold">ليس لديك صلاحية عرض سجل المصروفات أو الإجمالي.</p>
+                <p class="text-sm mt-1">يمكنك تسجيل مصروف جديد فقط من النموذج المجاور.</p>
+            </div>
+        </div>
+        {% else %}
         <!-- Expense List -->
         <div class="lg:col-span-2 space-y-4">
             <!-- Filter -->
@@ -115,11 +126,19 @@
                             <i class="fas fa-calendar-alt text-xs"></i>
                         </div>
                     </div>
+                    <select name="shift" class="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm smooth-transition">
+                        <option value="">-- شيفت اليوم: الكل --</option>
+                        {% for s in today_shifts %}
+                        <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>
+                            شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %} ({{ s.start_time|date:"H:i" }}{% if s.end_time %}–{{ s.end_time|date:"H:i" }}{% else %} — جارٍ الآن{% endif %})
+                        </option>
+                        {% endfor %}
+                    </select>
                     <button type="submit" class="bg-gray-800 text-white px-6 py-2.5 rounded-xl text-sm font-bold smooth-transition hover:bg-gray-900 hover:shadow-lg btn-press">تصفية</button>
                     <a href="{% url 'expense_list' %}" class="px-4 py-2.5 bg-gray-100 text-gray-600 rounded-xl hover:bg-gray-200 smooth-transition text-sm flex items-center justify-center btn-press" title="مسح الفلاتر">
                         <i class="fas fa-times"></i>
                     </a>
-                    <a id="printReportLink" href="{% url 'expense_report' %}?date_from={{ request.GET.date_from }}&date_to={{ request.GET.date_to }}"
+                    <a id="printReportLink" href="{% url 'expense_report' %}?date_from={{ request.GET.date_from }}&date_to={{ request.GET.date_to }}&shift={{ request.GET.shift }}"
                        target="_blank" onclick="updatePrintReportLink()"
                        class="px-4 py-2.5 bg-gray-800 text-white rounded-xl hover:bg-gray-900 smooth-transition text-sm flex items-center gap-1.5 btn-press whitespace-nowrap" title="طباعة تقرير للفترة المحددة">
                         <i class="fas fa-print"></i> طباعة تقرير
@@ -179,7 +198,7 @@
                             <td class="p-4 text-gray-500 text-xs">{{ expense.get_payment_method_display }}</td>
                             <td class="p-4 text-gray-500">{{ expense.date|date:"Y-m-d" }}</td>
                             <td class="p-4 text-xs text-gray-500">
-                                {{ expense.user.get_full_name|default:expense.user.username }}
+                                {% if expense.user %}{{ expense.user.get_full_name|default:expense.user.username }}{% else %}—{% endif %}
                                 {% if expense.approved_by %}
                                 <div class="text-amber-600 font-bold mt-0.5" title="اعتمده"><i class="fas fa-shield-halved text-[9px]"></i> {{ expense.approved_by.get_full_name|default:expense.approved_by.username }}</div>
                                 {% endif %}
@@ -223,6 +242,7 @@
                 </table>
             </div>
         </div>
+        {% endif %}
     </div>
 </div>
 <script>
@@ -249,9 +269,11 @@ function toggleCategoryDetails(category, btn) {
 function updatePrintReportLink() {
     const from = document.getElementById('date_from').value;
     const to = document.getElementById('date_to').value;
+    const shift = document.querySelector('select[name="shift"]').value;
     const params = new URLSearchParams();
     if (from) params.set('date_from', from);
     if (to) params.set('date_to', to);
+    if (shift) params.set('shift', shift);
     document.getElementById('printReportLink').href = `{% url 'expense_report' %}?${params.toString()}`;
 }
 
@@ -268,7 +290,7 @@ function setRange(kind) {
         const day = String(d.getDate()).padStart(2, '0');
         return `${y}-${m}-${day}`;
     };
-    const today = new Date();
+    const today = new Date(BUSINESS_DATE);
     let from, to;
     if (kind === 'today') {
         from = to = today;

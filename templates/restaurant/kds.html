@@ -13,7 +13,10 @@
     // instead of the page needing a manual refresh to start receiving new orders again.
     (function connect() {
         const ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://') + location.host + '/ws/kds/' + branchId + '/');
-        ws.onmessage = (e) => { setTimeout(() => location.reload(), 400); };
+        // Coalesced + jittered (see LiveRefresh.scheduleReload in base.html) — a rush of
+        // items now costs ONE reload instead of one per message, and the kitchen screen
+        // doesn't reload in lockstep with every other screen in the shop.
+        ws.onmessage = (e) => { window.LiveRefresh.scheduleReload(); };
         ws.onclose = () => { setTimeout(connect, 2000); };
     })();
     // Safety net if that socket never connects at all (see window.LiveRefresh in
@@ -74,7 +77,7 @@
     <div id="kdsGrid" class="grid grid-cols-1 sm:grid-cols-2 {{ cs.gap }}" style="--kds-cols: {{ cs.cols }};" data-orders-per-page="{{ orders_per_page }}">
         {% for ticket in tickets %}
         <div class="kds-card flex flex-col rounded-xl border-2 {{ cs.card_pad }} shadow-sm
-                    {% if ticket.is_cancelled %}bg-red-100 border-red-500{% else %}bg-red-50 border-red-300{% endif %}" data-order-id="{{ ticket.order.id }}" data-cancelled="{% if ticket.is_cancelled %}1{% else %}0{% endif %}">
+                    {% if ticket.is_cancelled %}bg-red-100 border-red-500{% else %}bg-red-50 border-red-300{% endif %}" data-order-id="{{ ticket.order.display_number }}" data-cancelled="{% if ticket.is_cancelled %}1{% else %}0{% endif %}">
             <div class="flex items-center justify-between mb-2">
                 <span class="{{ cs.name_size }} font-black text-gray-700">
                     {% if ticket.order.table %}ترابيزة {{ ticket.order.table.number }}{% else %}{{ ticket.order.get_order_type_display }}{% endif %}

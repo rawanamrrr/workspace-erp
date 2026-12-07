@@ -334,11 +334,12 @@ class Driver(models.Model):
         return f"{self.name} ({self.branch.name})"
 
     def owed_today(self):
-        """Cash this driver is currently holding (unsettled custody) today."""
-        from django.utils import timezone
+        """Cash this driver is currently holding (unsettled custody) today (business day
+        — see financial.models.get_business_date)."""
+        from financial.models import get_business_date
         return self.custodies.filter(
             status=CashCustody.STATUS_HELD,
-            created_at__date=timezone.localdate(),
+            created_at__date__gte=get_business_date(),
         ).aggregate(total=models.Sum('amount'))['total'] or Decimal('0.00')
 
 

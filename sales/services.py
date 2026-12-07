@@ -12,6 +12,8 @@ provide it) and that the Order row already exists (items need order_id).
 """
 from decimal import Decimal
 
+from django.db import transaction as db_transaction
+
 from products.models import Product
 from products.inventory_services import issue_stock, available_quantity
 from .models import OrderItem
@@ -835,13 +837,26 @@ def split_order_and_pay(order, item_quantities, payments, user):
         post_sale(order)
 
     if order.warehouse_id:
+        # on_commit, NOT inline. Callers run this whole function inside their own
+        # transaction.atomic() (see restaurant.views.split_order_pay), and push_event goes
+        # through async_to_sync — which BLOCKS the calling thread until the event loop
+        # picks it up. Broadcasting from in here therefore held every row lock this split
+        # took (the درج الكاشير Account row above all) for the duration of a network-ish
+        # call, which is how a busy till froze instead of merely slowing down. Deferring to
+        # commit also means a failed broadcast can't roll back a split that already
+        # happened. Django runs these immediately when there is no active transaction, so
+        # a non-atomic caller behaves exactly as before.
         from restaurant.consumers import push_event
-        push_event('kds', order.warehouse_id, {'event': 'order_updated', 'order_id': order.id})
-        push_event('cashier', order.warehouse_id, {'event': 'order_updated', 'order_id': order.id})
-        if order.table_id:
-            push_event('waiter', order.warehouse_id, {
-                'event': 'table_status', 'table_id': order.table_id,
-                'status': 'free' if table_freed else order.table.status,
-            })
+        _wid, _oid = order.warehouse_id, order.id
+        _tid = order.table_id
+        _tstatus = 'free' if table_freed else (order.table.status if order.table_id else None)
+        def _broadcast_split():
+            push_event('kds', _wid, {'event': 'order_updated', 'order_id': _oid})
+            push_event('cashier', _wid, {'event': 'order_updated', 'order_id': _oid})
+            if _tid:
+                push_event('waiter', _wid, {
+                    'event': 'table_status', 'table_id': _tid, 'status': _tstatus,
+                })
+        db_transaction.on_commit(_broadcast_split)
 
     return new_order

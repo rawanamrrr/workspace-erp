@@ -24,7 +24,7 @@ from .models import (
     PurchaseReturn, PurchaseReturnItem
 )
 from django.views.decorators.csrf import csrf_exempt
-from financial.models import Account, Transaction, DailyShift
+from financial.models import Account, Transaction, DailyShift, get_business_date
 from django.utils import timezone
 from .forms import (
     ProductForm, CategoryForm, KindForm, SizeForm, UnitOfMeasureForm,
@@ -321,9 +321,38 @@ def sold_items_list(request):
         queryset = queryset.filter(created_at__date__gte=date_from)
     if date_to:
         queryset = queryset.filter(created_at__date__lte=date_to)
-        
+
+    # شيفتات اليوم — StockTransaction has no shift field of its own; matched via its
+    # `reference_number` (== str(order.id), same trick dashboard.views uses).
+    from datetime import datetime as _datetime
+    from django.utils import timezone
+    from financial.models import DailyShift, get_business_date
+    from sales.models import Order as _Order
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        shift_order_ids = [str(i) for i in _Order.objects.filter(shift_id=shift_id).values_list('id', flat=True)]
+        queryset = queryset.filter(reference_number__in=shift_order_ids)
+    # شيفتات "اليوم المختار" — كانت دايمًا بتجيب شيفتات يوم العمل الحالي بغض النظر عن
+    # الفترة المختارة فوق، فلو المستخدم فلتر بتاريخ قديم كان بيشوف شيفتات النهاردة مش
+    # شيفتات اليوم اللي هو شايفه فعليًا. لازم يوم واحد بالظبط (من=إلى) عشان تظهر شيفتاته؛
+    # فترة أطول أو مفيش فلتر تاريخ خالص = شيفتات يوم العمل الحالي (نفس الافتراضي القديم).
+    single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            single_day = None
+    elif not date_from and not date_to:
+        single_day = get_business_date()
+    if single_day:
+        today_shifts = DailyShift.objects.filter(
+            start_time__date=single_day
+        ).select_related('employee').order_by('start_time')
+    else:
+        today_shifts = DailyShift.objects.none()
+
     queryset = queryset.order_by('-created_at')
-    
+
     total_quantity = 0
     total_revenue = 0
     for item in queryset:
@@ -339,7 +368,9 @@ def sold_items_list(request):
             'search': search_query,
             'date_from': date_from,
             'date_to': date_to,
-        }
+        },
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     }
     return render(request, 'products/sold_items_list.html', context)
 
@@ -364,9 +395,36 @@ def sold_items_report(request):
         queryset = queryset.filter(created_at__date__gte=date_from)
     if date_to:
         queryset = queryset.filter(created_at__date__lte=date_to)
-        
+
+    from datetime import datetime as _datetime
+    from django.utils import timezone
+    from financial.models import DailyShift, get_business_date
+    from sales.models import Order as _Order
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        shift_order_ids = [str(i) for i in _Order.objects.filter(shift_id=shift_id).values_list('id', flat=True)]
+        queryset = queryset.filter(reference_number__in=shift_order_ids)
+    # شيفتات "اليوم المختار" — كانت دايمًا بتجيب شيفتات يوم العمل الحالي بغض النظر عن
+    # الفترة المختارة فوق، فلو المستخدم فلتر بتاريخ قديم كان بيشوف شيفتات النهاردة مش
+    # شيفتات اليوم اللي هو شايفه فعليًا. لازم يوم واحد بالظبط (من=إلى) عشان تظهر شيفتاته؛
+    # فترة أطول أو مفيش فلتر تاريخ خالص = شيفتات يوم العمل الحالي (نفس الافتراضي القديم).
+    single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            single_day = None
+    elif not date_from and not date_to:
+        single_day = get_business_date()
+    if single_day:
+        today_shifts = DailyShift.objects.filter(
+            start_time__date=single_day
+        ).select_related('employee').order_by('start_time')
+    else:
+        today_shifts = DailyShift.objects.none()
+
     queryset = queryset.order_by('-created_at')
-    
+
     total_quantity = 0
     total_revenue = 0
     for item in queryset:
@@ -383,6 +441,8 @@ def sold_items_report(request):
         'sys_settings': sys_settings,
         'date_from': date_from,
         'date_to': date_to,
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     }
     return render(request, 'products/sold_items_report.html', context)
 

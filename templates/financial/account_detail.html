@@ -55,6 +55,15 @@
                 <input type="date" name="date_to" value="{{ date_to|default:'' }}"
                        class="px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
             </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-500 mb-1">شيفت اليوم</label>
+                <select name="shift" class="px-4 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500/20">
+                    <option value="">كل الشيفتات</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
             <button type="submit" class="px-5 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition text-sm font-bold">
                 <i class="fas fa-filter ms-1"></i> فلتر
             </button>
@@ -116,12 +125,12 @@
         {% if page_obj.has_other_pages %}
         <div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-center gap-2">
             {% if page_obj.has_previous %}
-                <a href="?page={{ page_obj.previous_page_number }}&date_from={{ date_from|default:'' }}&date_to={{ date_to|default:'' }}" 
+                <a href="?page={{ page_obj.previous_page_number }}&date_from={{ date_from|default:'' }}&date_to={{ date_to|default:'' }}&shift={{ selected_shift|default:'' }}" 
                    class="px-3 py-1 rounded bg-white border border-gray-300 text-gray-600 hover:bg-gray-100 text-sm">السابق</a>
             {% endif %}
             <span class="px-3 py-1 rounded bg-indigo-600 text-white font-bold text-sm">{{ page_obj.number }}</span>
             {% if page_obj.has_next %}
-                <a href="?page={{ page_obj.next_page_number }}&date_from={{ date_from|default:'' }}&date_to={{ date_to|default:'' }}"
+                <a href="?page={{ page_obj.next_page_number }}&date_from={{ date_from|default:'' }}&date_to={{ date_to|default:'' }}&shift={{ selected_shift|default:'' }}"
                    class="px-3 py-1 rounded bg-white border border-gray-300 text-gray-600 hover:bg-gray-100 text-sm">التالي</a>
             {% endif %}
         </div>

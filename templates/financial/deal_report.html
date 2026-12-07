@@ -11,8 +11,19 @@
     <form method="get" class="flex flex-wrap items-end gap-3 bg-white p-4 rounded-xl border">
         <div><label class="block text-xs font-bold text-gray-500 mb-1">من</label><input type="date" name="date_from" value="{{ date_from }}" class="p-2 border rounded-lg"></div>
         <div><label class="block text-xs font-bold text-gray-500 mb-1">إلى</label><input type="date" name="date_to" value="{{ date_to }}" class="p-2 border rounded-lg"></div>
+        <div>
+            <label class="block text-xs font-bold text-gray-500 mb-1">شيفت اليوم</label>
+            <select name="shift" class="p-2 border rounded-lg">
+                <option value="">-- كل الشيفتات --</option>
+                {% for s in today_shifts %}
+                <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>
+                    شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %} ({{ s.start_time|date:"H:i" }}{% if s.end_time %}–{{ s.end_time|date:"H:i" }}{% else %} — جارٍ الآن{% endif %})
+                </option>
+                {% endfor %}
+            </select>
+        </div>
         <button class="px-4 py-2 bg-indigo-600 text-white rounded-lg font-bold">تصفية</button>
-        {% if date_from or date_to %}<a href="{% url 'financial:deal_report' %}" class="px-4 py-2 bg-gray-100 rounded-lg font-bold">مسح</a>{% endif %}
+        {% if date_from or date_to or selected_shift %}<a href="{% url 'financial:deal_report' %}" class="px-4 py-2 bg-gray-100 rounded-lg font-bold">مسح</a>{% endif %}
     </form>
 
     <div class="grid grid-cols-3 gap-4">

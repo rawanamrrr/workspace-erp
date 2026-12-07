@@ -141,3 +141,19 @@ def market_profile(request):
         'mp': get_market_profile(market_type),
         'market_type': market_type,
     }
+
+
+def business_date(request):
+    """Expose "يوم العمل" (see financial.models.get_business_date) to every template as
+    `business_date_str` (YYYY-MM-DD) — base.html renders it into `window.BUSINESS_DATE`
+    so the shared setRange() quick-filter buttons ("اليوم"/"أمس"/...) build their range
+    from the shift-defined business day instead of the browser's own wall-clock date,
+    matching every server-side "اليوم" default (dashboard, KDS, reports...) which already
+    uses get_business_date() instead of the real calendar date.
+    """
+    try:
+        from financial.models import get_business_date
+        return {'business_date_str': get_business_date().strftime('%Y-%m-%d')}
+    except Exception:
+        from django.utils import timezone
+        return {'business_date_str': timezone.localdate().strftime('%Y-%m-%d')}

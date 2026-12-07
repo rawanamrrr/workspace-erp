@@ -4,7 +4,10 @@
 <div class="p-4" x-data="{ branchId: {{ branch.id }} }" x-init="
     (function connect() {
         let ws = new WebSocket((location.protocol==='https:'?'wss://':'ws://') + location.host + '/ws/cashier/' + branchId + '/');
-        ws.onmessage = (e) => { setTimeout(() => location.reload(), 400); };
+        // Coalesced + jittered (see LiveRefresh.scheduleReload in base.html): a burst of
+        // orders now costs ONE reload instead of one per message, and the shop's screens
+        // no longer all reload on the same millisecond. Just as instant as before.
+        ws.onmessage = (e) => { window.LiveRefresh.scheduleReload(); };
         // Was missing entirely here: a dropped socket never reconnected, so this queue
         // silently stopped updating until someone refreshed by hand.
         ws.onclose = () => { setTimeout(connect, 2000); };

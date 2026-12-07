@@ -85,7 +85,7 @@
                     <td class="font-bold">{{ expense.amount }}</td>
                     <td>{{ expense.get_payment_method_display }}</td>
                     <td>{{ expense.date|date:"Y-m-d" }}</td>
-                    <td>{{ expense.user.get_full_name|default:expense.user.username }}</td>
+                    <td>{% if expense.user %}{{ expense.user.get_full_name|default:expense.user.username }}{% else %}—{% endif %}</td>
                 </tr>
                 {% empty %}
                 <tr><td colspan="7" class="text-center text-gray-400 py-6">لا توجد مصروفات في هذه الفترة</td></tr>

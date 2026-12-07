@@ -10,11 +10,42 @@
         <div class="flex gap-2 text-sm">
             <a href="{% url 'restaurant:waiter_sales_report' %}" class="px-3 py-2 rounded-lg border">رجوع</a>
             <a href="?period=today" class="px-3 py-2 rounded-lg border {% if period == 'today' %}bg-emerald-600 text-white{% endif %}">اليوم</a>
+            <a href="?period=yesterday" class="px-3 py-2 rounded-lg border {% if period == 'yesterday' %}bg-emerald-600 text-white{% endif %}">أمس</a>
             <a href="?period=week" class="px-3 py-2 rounded-lg border {% if period == 'week' %}bg-emerald-600 text-white{% endif %}">آخر أسبوع</a>
             <a href="?period=month" class="px-3 py-2 rounded-lg border {% if period == 'month' %}bg-emerald-600 text-white{% endif %}">آخر شهر</a>
             <a href="?period=all" class="px-3 py-2 rounded-lg border {% if period == 'all' %}bg-emerald-600 text-white{% endif %}">كل الفترة</a>
+            <form method="get" class="flex items-center gap-1.5 border rounded-lg px-2 py-1 {% if period == 'custom' %}border-emerald-600 bg-emerald-50{% endif %}">
+                <input type="hidden" name="period" value="custom">
+                <input type="date" name="date_from" value="{{ date_from|date:'Y-m-d' }}" class="text-xs outline-none bg-transparent">
+                <span class="text-gray-400 text-xs">إلى</span>
+                <input type="date" name="date_to" value="{{ date_to|date:'Y-m-d' }}" class="text-xs outline-none bg-transparent">
+                <button type="submit" class="px-2 py-1 rounded-md bg-gray-800 text-white text-xs font-bold">تطبيق</button>
+            </form>
         </div>
     </div>
+
+    <form method="get" class="flex flex-wrap items-end gap-3 bg-white p-4 rounded-xl border mb-4">
+        <input type="hidden" name="period" value="{{ period }}">
+        {% if period == 'custom' %}
+        <input type="hidden" name="date_from" value="{{ date_from|date:'Y-m-d' }}">
+        <input type="hidden" name="date_to" value="{{ date_to|date:'Y-m-d' }}">
+        {% endif %}
+        <div><label class="block text-xs font-bold text-gray-500 mb-1">شيفتات اليوم المختار</label>
+            {% if today_shifts %}
+            <select name="shift" class="p-2 border rounded-lg">
+                <option value="">كل الشيفتات</option>
+                {% for s in today_shifts %}
+                <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}</option>
+                {% endfor %}
+            </select>
+            {% else %}
+            <select class="p-2 border rounded-lg bg-gray-100 text-gray-400" disabled>
+                <option>اختر يوم واحد بالضبط لعرض شيفتاته</option>
+            </select>
+            {% endif %}
+        </div>
+        {% if today_shifts %}<button class="px-4 py-2 bg-indigo-600 text-white rounded-lg font-bold">تصفية</button>{% endif %}
+    </form>
 
     <table class="w-full bg-white rounded-xl border overflow-hidden">
         <thead class="bg-gray-50 text-sm text-gray-600">

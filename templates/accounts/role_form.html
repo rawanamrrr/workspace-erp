@@ -75,7 +75,7 @@
         // to lump together — restaurant/views.py now checks 'waiter'/'kitchen'/'delivery'
         // for those screens directly, so a role can be granted e.g. kitchen access without
         // also getting the waiter's void/close-check ability or the delivery dashboard.
-        { id: 'pos', name: 'الكاشير (نقطة البيع)', actions: ['view', 'create', 'edit'] },
+        { id: 'pos', name: 'الكاشير (نقطة البيع)', actions: ['view', 'create', 'edit', 'drafts'] },
         { id: 'waiter', name: 'الويتر', actions: ['view', 'create', 'edit', 'void', 'add_customer'] },
         { id: 'kitchen', name: 'المطبخ', actions: ['view', 'edit'] },
         { id: 'delivery', name: 'الدليفري', actions: ['view', 'edit'] },
@@ -99,7 +99,7 @@
         // already existed as an enforced granular action (sales.views.expense_list —
         // مصاريف يومية) but had no checkbox anywhere to actually grant it from a role;
         // it fell back to plain financial:view for anyone without an explicit override.
-        { id: 'sales', name: 'فواتير المبيعات', actions: ['view', 'view_all', 'edit', 'delete', 'refund', 'manage', 'expenses', 'expenses_edit', 'expenses_payroll'] },
+        { id: 'sales', name: 'فواتير المبيعات', actions: ['view', 'view_all', 'edit', 'delete', 'refund', 'manage', 'expenses', 'expenses_edit', 'expenses_view_list', 'expenses_payroll'] },
         { id: 'users', name: 'إدارة المستخدمين والأدوار', actions: ['view', 'create', 'edit', 'delete'] },
         // Previously had no entry at all — store settings/policies pages were unreachable
         // for any role without superuser/master status.
@@ -155,6 +155,8 @@
                                 act === 'advances' ? 'السلف' :
                                 act === 'expenses' ? 'مصاريف يومية' :
                                 act === 'expenses_edit' ? 'تعديل المصروفات' :
+                                act === 'expenses_view_list' ? 'عرض سجل كل المصروفات والإجمالي' :
+                                act === 'drafts' ? 'المسودات المحفوظة' :
                                 act === 'expenses_payroll' ? 'رؤية رواتب وسلف الموظفين في المصروفات' : act;
                                 
             html += `

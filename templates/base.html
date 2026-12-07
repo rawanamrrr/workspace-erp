@@ -156,12 +156,61 @@
                 return false;
             }
 
+            // ── Coalescing reload ────────────────────────────────────────────────
+            // The realtime screens (KDS / cashier queue / table map) refresh by reloading
+            // the whole page, which is fine for ONE event and ruinous for a burst: the raw
+            // `setTimeout(location.reload, 400)` they used to call fired once PER websocket
+            // message, so three orders landing together queued three full page loads, each
+            // throwing away the one before it — and every open screen in the shop did that
+            // at the same instant, all hitting the same small ASGI thread pool.
+            //
+            // Same realtime behaviour, minus the stampede:
+            //   • coalesce  — a burst of events collapses into ONE reload
+            //   • jitter    — screens don't all reload on the same millisecond
+            //   • hidden    — a tablet in someone's pocket waits until it's looked at again
+            //   • busy      — never yanks the page while someone is typing / a dialog is open
+            //   • one-shot  — no new reload gets queued once one is already under way
+            var reloadTimer = null;
+            var reloadPending = false;
+            var reloading = false;
+            var visibilityHooked = false;
+
+            function fireReload() {
+                reloadTimer = null;
+                if (document.hidden) { reloadPending = true; hookVisibility(); return; }
+                // Mid-workflow: keep the change pending and look again shortly, rather
+                // than either reloading over the user or dropping the update.
+                if (isBusy()) { reloadTimer = setTimeout(fireReload, 1500); return; }
+                reloading = true;
+                location.reload();
+            }
+
+            function hookVisibility() {
+                if (visibilityHooked) return;
+                visibilityHooked = true;
+                document.addEventListener('visibilitychange', function () {
+                    if (!document.hidden && reloadPending) {
+                        reloadPending = false;
+                        scheduleReload({delay: 150});
+                    }
+                });
+            }
+
+            function scheduleReload(options) {
+                if (reloading) return;
+                options = options || {};
+                if (reloadTimer) clearTimeout(reloadTimer);   // ← the coalescing bit
+                var base = (options.delay === undefined) ? 400 : options.delay;
+                reloadTimer = setTimeout(fireReload, base + Math.floor(Math.random() * 1200));
+            }
+
             return {
                 isBusy: isBusy,
+                scheduleReload: scheduleReload,
                 start: function (screen, options) {
                     options = options || {};
                     var intervalMs = options.interval || 4000;
-                    var onChange = options.onChange || function () { location.reload(); };
+                    var onChange = options.onChange || function () { scheduleReload(); };
                     var known = null;
 
                     setInterval(function () {
@@ -448,21 +497,29 @@
         }
     </style>
     <script>
+        // "يوم العمل" (see financial.models.get_business_date, rendered by
+        // settings.context_processors.business_date) — the day defined by shift
+        // activity, not the browser's wall clock: a shift open past midnight keeps
+        // "اليوم" pinned to the day it started until a NEW shift opens. Parsed as
+        // Y-M-D components (not `new Date("{{ business_date_str }}")`, which Safari/JS
+        // treats as UTC midnight and can roll back a day in a timezone ahead of UTC)
+        // so every quick-range button below anchors on the same day the server does.
+        const BUSINESS_DATE = (() => {
+            const [y, m, d] = "{{ business_date_str }}".split('-').map(Number);
+            return new Date(y, m - 1, d);
+        })();
+
         // Global Date Range Selector
         function setRange(range, formId = 'filterForm', fromId = 'date_from', toId = 'date_to') {
             const fromInput = document.getElementById(fromId);
             const toInput = document.getElementById(toId);
             const form = document.getElementById(formId);
-            
+
             if (!fromInput || !toInput || !form) return;
 
-            const today = new Date();
-            let fromDate = new Date();
-            let toDate = new Date();
-
-            // Adjust for local timezone to get correct YYYY-MM-DD
-            const offset = today.getTimezoneOffset() * 60000;
-            const getLocalDate = (date) => new Date(date.getTime() - offset);
+            const today = new Date(BUSINESS_DATE);
+            let fromDate = new Date(BUSINESS_DATE);
+            let toDate = new Date(BUSINESS_DATE);
 
             switch(range) {
                 case 'today':
@@ -487,7 +544,16 @@
                     break;
             }
 
-            const formatDate = (date) => date.toISOString().split('T')[0];
+            // NOT toISOString() — that converts to UTC first, which rolls back to the
+            // previous day for any timezone ahead of UTC (Egypt, UTC+2/+3) whenever
+            // local time is before UTC's own midnight. Build the string from the Date
+            // object's own LOCAL year/month/day instead.
+            const formatDate = (date) => {
+                const y = date.getFullYear();
+                const m = String(date.getMonth() + 1).padStart(2, '0');
+                const d = String(date.getDate()).padStart(2, '0');
+                return `${y}-${m}-${d}`;
+            };
             fromInput.value = formatDate(fromDate);
             toInput.value = formatDate(toDate);
             form.submit();

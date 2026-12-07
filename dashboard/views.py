@@ -79,12 +79,39 @@ def dashboard(request):
     date_from = request.GET.get('date_from')
     date_to = request.GET.get('date_to')
 
+    # شيفتات اليوم — same per-shift scoping already used on financial_statement/
+    # all_transactions/expense_list. StockTransaction itself has no `shift` field (only
+    # sales.Order.shift and financial.Transaction.shift do), so a StockTransaction row is
+    # matched to a shift indirectly via its `reference_number` (== str(order.id), same
+    # trick _exclude_voided_orders_q/_exclude_unpaid_orders_q already rely on).
+    shift_id = request.GET.get('shift')
+    from datetime import datetime as _datetime
+    from financial.models import DailyShift, get_business_date
+    _single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            _single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not date_from and not date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+    shift_order_ids = None
+    if shift_id:
+        from sales.models import Order as _ShiftOrder
+        shift_order_ids = list(_ShiftOrder.objects.filter(shift_id=shift_id).values_list('id', flat=True))
+        shift_order_ids = [str(i) for i in shift_order_ids]
+
     # Base Filter for Sales Queries (Global Stats)
     sales_filter = Q(transaction_type='OUT') & _exclude_voided_orders_q() & _exclude_unpaid_orders_q()
     if date_from:
         sales_filter &= Q(created_at__date__gte=date_from)
     if date_to:
         sales_filter &= Q(created_at__date__lte=date_to)
+    if shift_id:
+        sales_filter &= Q(reference_number__in=shift_order_ids)
 
     # 1. Basic Counters
     total_products = Product.objects.count()
@@ -129,6 +156,8 @@ def dashboard(request):
         tailoring_filter &= Q(created_at__date__gte=date_from)
     if date_to:
         tailoring_filter &= Q(created_at__date__lte=date_to)
+    if shift_id:
+        tailoring_filter &= Q(shift_id=shift_id)
     # Only count what's actually been collected (deposit/received), not the full job
     # price — otherwise revenue and cash liquidity would disagree with what's really
     # in the drawer until the job is fully paid off.
@@ -145,6 +174,8 @@ def dashboard(request):
         service_charge_filter &= Q(created_at__date__gte=date_from)
     if date_to:
         service_charge_filter &= Q(created_at__date__lte=date_to)
+    if shift_id:
+        service_charge_filter &= Q(shift_id=shift_id)
     service_charge_revenue = Order.objects.filter(service_charge_filter, is_completed=True).exclude(status='void').aggregate(
         total=Sum('service_charge'))['total'] or 0
     revenue = revenue + float(service_charge_revenue)
@@ -160,6 +191,8 @@ def dashboard(request):
         orders_for_vat = orders_for_vat.filter(created_at__date__gte=date_from)
     if date_to:
         orders_for_vat = orders_for_vat.filter(created_at__date__lte=date_to)
+    if shift_id:
+        orders_for_vat = orders_for_vat.filter(shift_id=shift_id)
     included_vat_total = sum(
         (vb['tax'] for vb in (o.vat_breakdown() for o in orders_for_vat) if vb and vb['included']),
         Decimal('0'),
@@ -181,6 +214,9 @@ def dashboard(request):
         returns_filter &= Q(created_at__date__gte=date_from)
     if date_to:
         returns_filter &= Q(created_at__date__lte=date_to)
+    if shift_id:
+        # ReturnInvoice has no shift field of its own — reached via the original order.
+        returns_filter &= Q(original_order__shift_id=shift_id)
     returns_agg = ReturnInvoice.objects.filter(returns_filter).aggregate(
         total=Sum('total_refund_amount'), vat=Sum('vat_amount'))
     total_returns = (returns_agg['total'] or 0) - (returns_agg['vat'] or 0)
@@ -199,10 +235,11 @@ def dashboard(request):
     # Recent Transactions
     recent_qs = StockTransaction.objects.select_related('product').order_by('-created_at')
     
-    if date_from or date_to:
+    if date_from or date_to or shift_id:
         general_filter = Q()
         if date_from: general_filter &= Q(created_at__date__gte=date_from)
         if date_to: general_filter &= Q(created_at__date__lte=date_to)
+        if shift_id: general_filter &= Q(reference_number__in=shift_order_ids)
         recent_transactions = recent_qs.filter(general_filter)[:50]
     else:
         recent_transactions = recent_qs[:5]
@@ -213,6 +250,8 @@ def dashboard(request):
         annotation_filter &= Q(transactions__created_at__date__gte=date_from)
     if date_to:
         annotation_filter &= Q(transactions__created_at__date__lte=date_to)
+    if shift_id:
+        annotation_filter &= Q(transactions__reference_number__in=shift_order_ids)
 
     # Raw materials (flour, sugar, milk...) aren't sold directly to a customer — they're
     # only ever consumed via a recipe, so they have no place in a "best sellers" widget.
@@ -305,6 +344,8 @@ def dashboard(request):
         oversold_qs = oversold_qs.filter(order__created_at__date__gte=date_from)
     if date_to:
         oversold_qs = oversold_qs.filter(order__created_at__date__lte=date_to)
+    if shift_id:
+        oversold_qs = oversold_qs.filter(order__shift_id=shift_id)
     oversold_count = oversold_qs.count()
     oversold_qty_total = oversold_qs.aggregate(total=Sum('shortfall_qty'))['total'] or Decimal('0.00')
 
@@ -314,8 +355,10 @@ def dashboard(request):
         fin_tx_qs = fin_tx_qs.filter(created_at__date__gte=date_from)
     if date_to:
         fin_tx_qs = fin_tx_qs.filter(created_at__date__lte=date_to)
+    if shift_id:
+        fin_tx_qs = fin_tx_qs.filter(shift_id=shift_id)
     # If no filter, default to today's transactions first, then last 20
-    if not date_from and not date_to:
+    if not date_from and not date_to and not shift_id:
         from django.utils import timezone as tz
         today = tz.localtime(tz.now()).date()
         today_txs = fin_tx_qs.filter(created_at__date=today)
@@ -342,6 +385,7 @@ def dashboard(request):
         'recent_financial_transactions': recent_financial_transactions,
         'oversold_count': oversold_count, 'oversold_qty_total': oversold_qty_total,
         'title': 'لوحة التحكم', 'date_from': date_from, 'date_to': date_to,
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
         'show_widget_items_sold': dashboard_widget_visible(request.user, 'items_sold'),
         'show_widget_revenue': dashboard_widget_visible(request.user, 'revenue'),
         'show_widget_stock_value': dashboard_widget_visible(request.user, 'stock_value'),
@@ -361,7 +405,7 @@ def dashboard(request):
     # Quick shift open/close action buttons on the dashboard (mirrors the ones
     # already in the الخزنة والشيفتات navbar dropdown) — same granular
     # open_shift/close_shift permissions apply here.
-    from financial.models import DailyShift
+    from financial.models import DailyShift, get_business_date
     open_shift = DailyShift.objects.filter(is_closed=False).last()
     context['open_shift'] = open_shift
     context['can_open_shift'] = (open_shift is None) and cashier_can_open_shift(request.user)

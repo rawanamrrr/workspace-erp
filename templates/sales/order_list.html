@@ -251,7 +251,7 @@
             </div>
         </div>
 
-        <form id="filterForm" method="get" class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-3 items-end">
+        <form id="filterForm" method="get" class="grid grid-cols-1 md:grid-cols-4 lg:grid-cols-7 gap-3 items-end">
             <!-- Date From -->
             <div class="col-span-1">
                 <label class="block text-[10px] font-bold text-gray-400 mb-1 mr-1 uppercase">من تاريخ</label>
@@ -281,6 +281,17 @@
                     <option value="">الكل</option>
                     {% for u in users %}
                     <option value="{{ u.id }}" {% if request.GET.user == u.id|stringformat:"s" %}selected{% endif %}>{{ u.username }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Shift Filter (اليوم فقط) -->
+            <div class="col-span-1">
+                <label class="block text-[10px] font-bold text-gray-400 mb-1 mr-1 uppercase">شيفت اليوم</label>
+                <select name="shift" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-teal-500 focus:bg-white smooth-transition bg-white appearance-none">
+                    <option value="">كل الشيفتات</option>
+                    {% for s in today_shifts %}
+                    <option value="{{ s.id }}" {% if selected_shift == s.id %}selected{% endif %}>شيفت #{{ s.id }} — {% if s.employee %}{{ s.employee.get_full_name|default:s.employee.username }}{% else %}بدون موظف{% endif %}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -320,10 +331,13 @@
                 </thead>
                 <tbody class="divide-y divide-gray-100 text-sm">
                     {% for order in orders %}
-                    <tr class="hover:bg-gray-50 transition {% if order.status == 'void' %}opacity-60 bg-red-50{% endif %}">
+                    <tr class="hover:bg-gray-50 transition {% if order.is_merged_away %}opacity-60 bg-amber-50{% elif order.status == 'void' %}opacity-60 bg-red-50{% endif %}">
                         <td class="py-3 px-4 font-mono font-bold text-indigo-600">
                             {{ order.display_number }}
-                            {% if order.status == 'void' %}<span class="ml-1 inline-block px-1.5 py-0.5 text-[9px] font-black text-white bg-red-600 rounded">ملغاة</span>{% endif %}
+                            <!-- ناتجة عن دمج/نقل ترابيزة (restaurant.views.move_order_table) — مش
+                                 إلغاء حقيقي، القيمة والأصناف انتقلت لأوردر الترابيزة التانية. -->
+                            {% if order.is_merged_away %}<span class="ml-1 inline-block px-1.5 py-0.5 text-[9px] font-black text-white bg-amber-500 rounded" title="{{ order.void_reason }}">منقولة/مدموجة</span>
+                            {% elif order.status == 'void' %}<span class="ml-1 inline-block px-1.5 py-0.5 text-[9px] font-black text-white bg-red-600 rounded">ملغاة</span>{% endif %}
                             {% if order.revision_no %}<span class="ml-1 inline-block px-1.5 py-0.5 text-[9px] font-bold text-amber-700 bg-amber-100 rounded" title="عدد التعديلات">معدّلة ×{{ order.revision_no }}</span>{% endif %}
                             {% if order.has_oversold and can_view_profit %}<a href="{% url 'oversold_register' %}?q={{ order.display_number }}" class="ml-1 inline-block px-1.5 py-0.5 text-[9px] font-black text-white bg-orange-500 rounded" title="تحتوي على صنف بيع بكمية أكبر من المتاح">⚠ تجاوز مخزون</a>{% endif %}
                             {% if order.has_return %}
@@ -339,7 +353,7 @@
                             <span class="font-bold text-gray-800">{{ order.customer.first_name|default:"عميل نقدي" }}</span>
                             {% if order.customer %}<div class="text-[10px] text-gray-400">{{ order.customer.phone }}</div>{% endif %}
                         </td>
-                        <td class="py-3 px-4 text-gray-600">{{ order.user.get_full_name|default:order.user.username|default:"—" }}</td>
+                        <td class="py-3 px-4 text-gray-600">{% if order.user %}{{ order.user.get_full_name|default:order.user.username }}{% else %}—{% endif %}</td>
                         <td class="py-3 px-4 font-bold">{{ order.total_amount|floatformat:2 }}</td>
                         <td class="py-3 px-4 font-bold text-green-600">{{ order.received_amount|floatformat:2 }}
                             {% if order.outstanding > 0 %}<div class="text-[10px] font-bold text-red-500">متبقٍ: {{ order.outstanding|floatformat:2 }}</div>{% endif %}

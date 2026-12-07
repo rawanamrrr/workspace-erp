@@ -261,6 +261,17 @@ class Order(models.Model):
     def is_void(self):
         return self.status == self.STATUS_VOID
 
+    # Marks a voided order as "voided because its items were merged into another
+    # table's order" (see restaurant.views.move_order_table) rather than a genuine
+    # cancellation — its value/items moved to the target order, nothing was lost. Used
+    # anywhere a void badge/count would otherwise misleadingly present a table-to-table
+    # merge as if someone had cancelled a real sale.
+    MERGE_VOID_REASON_PREFIX = 'دمج مع طلب ترابيزة'
+
+    @property
+    def is_merged_away(self):
+        return self.is_void and bool(self.void_reason) and self.void_reason.startswith(self.MERGE_VOID_REASON_PREFIX)
+
     @property
     def display_number(self):
         """The number shown to people: the position of this receipt within its shift.
@@ -292,6 +303,19 @@ class Order(models.Model):
         continuous sequence covers every order however it was started.
         """
         creating = self._state.adding
+        # ثوابت النظام → "تفعيل شاشة الطلبات الواردة": switching that screen off used to
+        # only stop broadcasting to it and block viewing it — every new order still sat in
+        # its query (kitchen_status != 'delivered', with NO date bound) forever, since
+        # nobody manually advances a queue nobody looks at. Re-enabling the screen later
+        # then dumped the entire accumulated backlog on the cashier at once — exactly
+        # "closed it, orders still piled up, reopened it and found everything from when it
+        # was off". Short-circuiting straight to PREP_DELIVERED at creation means an order
+        # never enters that queue in the first place while the screen is off, so there is
+        # nothing left to accumulate and nothing to dump later.
+        if creating and self.kitchen_status == self.PREP_PENDING:
+            from settings.policies import get_policy
+            if not get_policy('kitchen.enable_incoming_orders_screen'):
+                self.kitchen_status = self.PREP_DELIVERED
         super().save(*args, **kwargs)
         if creating:
             assigned = []
@@ -582,6 +606,24 @@ class OrderItem(models.Model):
     # Free-text kitchen note, e.g. "extra hot", "no foam", "on the aroma" — separate from
     # `modifiers` (structured price-affecting choices) since a note never changes the price.
     note = models.TextField(blank=True, default='', verbose_name="ملاحظة")
+
+    def save(self, *args, **kwargs):
+        # ثوابت النظام → "تفعيل شاشة المطبخ": same fix as Order.save()'s own
+        # PREP_DELIVERED short-circuit, one level down — the KDS screen's OWN query is
+        # per-item, not per-order (see restaurant.views.kds_view), so turning the screen
+        # off must stop THIS row from ever landing in "جديد" too, not just the order.
+        # Otherwise every new item still sat there — bounded to "today" so not literally
+        # infinite, but still real, pointless work every single day the screen stays off,
+        # and it reappeared "تم التحضير"-less the moment the screen was switched back on.
+        creating = self._state.adding
+        if creating and self.kitchen_status == self.KITCHEN_NEW and self.product_id:
+            from settings.policies import get_policy
+            if not get_policy('kitchen.enable_kds_screen'):
+                product = self.product
+                category = getattr(product, 'category', None)
+                if category is not None and category.is_menu_category:
+                    self.kitchen_status = self.KITCHEN_SERVED
+        super().save(*args, **kwargs)
 
     @property
     def is_oversold(self):

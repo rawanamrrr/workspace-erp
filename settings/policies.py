@@ -34,7 +34,7 @@ POLICY_GROUPS = {
     'customers': 'العملاء',
     'receipts':  'الإيصالات والفواتير',
     'shifts':    'الورديات والخزنة',
-    'kitchen':   'شاشة المطبخ',
+    'kitchen':   'شاشة المطبخ والطلبات الواردة',
     'expenses':  'المصاريف اليومية',
     'backups':   'النسخ الاحتياطي التلقائي',
 }
@@ -181,6 +181,24 @@ POLICY_REGISTRY = {
         help='يحتفظ البرنامج بأحدث هذا العدد من النسخ ويحذف الأقدم تلقائياً حتى لا يمتلئ القرص. 30 نسخة ≈ شهر.'),
 
     # ── Kitchen (KDS) ──────────────────────────────────────────────────────
+    # Both screens ON by default: this is a switch for shops that don't need them, and
+    # flipping behaviour for existing installs on upgrade would be a nasty surprise.
+    #
+    # Turning one OFF is not cosmetic — it stops the work at the source. No websocket
+    # broadcast is sent for it (restaurant.consumers.push_event), the screen itself stops
+    # querying, and its freshness poll (live_token) short-circuits. That matters because
+    # both queues are "everything not yet marked done": a shop that never marks anything
+    # done accumulates an ever-growing backlog that every one of those queries has to walk
+    # — the incoming-orders queue in particular has no date bound at all, so it grows for
+    # as long as the shop has been open.
+    'kitchen.enable_kds_screen': dict(
+        group='kitchen', type='bool', default=True,
+        label='تفعيل شاشة المطبخ',
+        help='عند إيقافها: لا تُرسل الطلبات لشاشة المطبخ إطلاقاً، وتختفي الشاشة من القائمة.'),
+    'kitchen.enable_incoming_orders_screen': dict(
+        group='kitchen', type='bool', default=True,
+        label='تفعيل شاشة الطلبات الواردة',
+        help='عند إيقافها: لا تُرسل الطلبات لشاشة الطلبات الواردة إطلاقاً، وتختفي الشاشة من القائمة.'),
     'kitchen.orders_per_page': dict(
         group='kitchen', type='choice', default='8',
         choices=[('4', '4 قبل التمرير (بطاقات كبيرة)'), ('8', '8 قبل التمرير'),

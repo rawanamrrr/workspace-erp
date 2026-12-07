@@ -680,6 +680,8 @@ def user_sidebar_permissions(request, pk):
             'id': 'pos', 'name': 'نظام البيع (الكاشير)', 'icon': 'fas fa-calculator',
             'sub_links': [
                 {'id': 'pos:mobile', 'name': 'موبايل كاشير', 'icon': 'fas fa-mobile-alt'},
+                {'id': 'pos:drafts', 'name': 'المسودات المحفوظة', 'icon': 'fas fa-file-lines',
+                 'fb': 'financial:manage'},
                 {'id': 'pos:transfer', 'name': 'تحويل مخزون (من الكاشير)', 'icon': 'fas fa-exchange-alt'},
                 {'id': 'pos:cashier_inbound', 'name': 'الطلبات الواردة (الكاشير)', 'icon': 'fas fa-cash-register'},
                 {'id': 'pos:custody', 'name': 'الجرد والودائع (تقارير الويتر/الطيارين)', 'icon': 'fas fa-mug-saucer'},
@@ -757,6 +759,8 @@ def user_sidebar_permissions(request, pk):
                 {'id': 'sales:expenses', 'name': 'المصروفات', 'icon': 'fas fa-receipt'},
                 {'id': 'sales:expenses_edit', 'name': 'تعديل المصروفات', 'icon': 'fas fa-pen',
                  'fb': 'financial:manage'},
+                {'id': 'sales:expenses_view_list', 'name': 'عرض سجل كل المصروفات والإجمالي',
+                 'icon': 'fas fa-list', 'fb': 'financial:manage'},
                 {'id': 'sales:expenses_payroll', 'name': 'رؤية رواتب وسلف الموظفين في المصروفات',
                  'icon': 'fas fa-money-bill-wave', 'fb': 'financial:manage'},
                 {'id': 'financial:statement', 'name': 'كشف الحساب', 'icon': 'fas fa-wallet'},

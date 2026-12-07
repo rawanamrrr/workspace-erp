@@ -423,6 +423,27 @@ def account_detail(request, pk):
     if date_to:
         transactions_list = transactions_list.filter(created_at__date__lte=date_to)
 
+    # شيفتات اليوم — same per-shift scoping already used on financial_statement/
+    # all_transactions/expense_list.
+    from datetime import datetime as _datetime
+    from financial.models import get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        transactions_list = transactions_list.filter(shift_id=shift_id)
+    # شيفتات "اليوم المختار" — يوم واحد بالظبط (من=إلى) يعرض شيفتاته هو، مش شيفتات
+    # يوم العمل الحالي دايمًا؛ فترة أطول أو مفيش فلتر خالص = يوم العمل الحالي.
+    _single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            _single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not date_from and not date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+
     # Fix: Correctly calculate In/Out totals including Transfers
     total_in = transactions_list.filter(
         Q(account=account, transaction_type__in=['INCOME', 'DEPOSIT', 'SALE']) |
@@ -445,6 +466,8 @@ def account_detail(request, pk):
         },
         'date_from': date_from,
         'date_to': date_to,
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     }
     return render(request, 'financial/account_detail.html', context)
 
@@ -478,6 +501,26 @@ def all_transactions(request):
     account_id = request.GET.get('account')
     if account_id:
         transactions = transactions.filter(account_id=account_id)
+
+    # شيفتات اليوم — lets a cashier/manager narrow this page down to just one of
+    # today's shifts (or "كل اليوم") instead of only a raw date range, matching the
+    # same per-shift scoping close_shift/daily_summary already use elsewhere.
+    from datetime import datetime as _datetime
+    from financial.models import get_business_date
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        transactions = transactions.filter(shift_id=shift_id)
+    _single_day = None
+    if date_from and date_to and date_from == date_to:
+        try:
+            _single_day = _datetime.strptime(date_from, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not date_from and not date_to:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
 
     # --- Statistics (FIX: include SUPPLIER_PAYMENT and REFUND in expenses) ---
     stats = transactions.aggregate(
@@ -514,6 +557,8 @@ def all_transactions(request):
         'selected_type': trans_type,
         'selected_account': int(account_id) if account_id else None,
         'transaction_types': Transaction.TRANSACTION_TYPES,
+        'today_shifts': today_shifts,
+        'selected_shift': int(shift_id) if shift_id else None,
     }
     return render(request, 'financial/all_transactions.html', context)
 
@@ -541,6 +586,12 @@ def print_all_transactions(request):
     account_id = request.GET.get('account')
     if account_id:
         transactions = transactions.filter(account_id=account_id)
+
+    # شيفتات اليوم — mirrors all_transactions' own filter so "طباعة" from that page
+    # prints exactly what's on screen, shift filter included.
+    shift_id = request.GET.get('shift')
+    if shift_id:
+        transactions = transactions.filter(shift_id=shift_id)
 
     stats = transactions.aggregate(
         total_income=Sum('amount', filter=Q(transaction_type__in=['INCOME', 'DEPOSIT', 'SALE'])),
@@ -850,6 +901,24 @@ def close_shift(request, pk):
                 try:
                     target_account = Account.objects.get(pk=int(withdraw_account_id), is_active=True)
                     cash_drawer = Account.objects.filter(account_type='CASH_DRAWER').first()
+                    # العد الفعلي (actual) أكبر من المتوقع (expected) — فيه زيادة حقيقية في
+                    # الدرج (مثلاً عميل دفع أكتر بالغلط، أو فكة زيادة) — مش خطأ يمنع القفل.
+                    # درج الكاشير في السيستم (cash_drawer.balance) بيعكس المتوقع بس، فلو
+                    # حاولنا نحوّل الـactual كامل من غير ما نسجل الفرق ده الأول، هيبان إن
+                    # رصيد الدرج "مش كافي" رغم إن الفلوس فعليًا موجودة. سجّل الفرق كإيداع
+                    # حقيقي في الدرج الأول عشان يبقى رصيده يعكس العدّ الفعلي، وبعدين حوّل
+                    # الـactual كامل عادي للحساب المختار.
+                    surplus = actual - expected_balance
+                    if cash_drawer and surplus > 0:
+                        Transaction.objects.create(
+                            shift=final_shift,
+                            account=cash_drawer,
+                            transaction_type='DEPOSIT',
+                            amount=surplus,
+                            description=f"فائض جرد نهاية الشيفت #{final_shift.id} (العد الفعلي أكبر من المتوقع)",
+                            created_by=request.user,
+                        )
+                        cash_drawer.refresh_from_db()
                     if cash_drawer and cash_drawer.balance >= actual:
                         Transaction.objects.create(
                             shift=final_shift,
@@ -1236,11 +1305,12 @@ def attendance_daily(request):
     from .payroll_models import EmployeeSalary, AttendanceRecord
     from settings.policies import get_policy
 
+    from financial.models import get_business_date
     date_str = request.GET.get('date') or request.POST.get('date')
     try:
-        selected_date = date_cls.fromisoformat(date_str) if date_str else timezone.localdate()
+        selected_date = date_cls.fromisoformat(date_str) if date_str else get_business_date()
     except ValueError:
-        selected_date = timezone.localdate()
+        selected_date = get_business_date()
 
     salaries = EmployeeSalary.objects.select_related('employee').order_by('employee__first_name', 'employee__username')
 
@@ -1986,6 +2056,24 @@ def deal_report(request):
     if dt:
         orders = orders.filter(created_at__date__lte=dt)
 
+    # شيفتات اليوم — Order carries a real `shift` FK, so this is a direct filter.
+    from datetime import datetime as _datetime
+    from financial.models import get_business_date
+    shift_id = request.GET.get('shift')
+    _single_day = None
+    if df and dt and df == dt:
+        try:
+            _single_day = _datetime.strptime(df, '%Y-%m-%d').date()
+        except ValueError:
+            _single_day = None
+    elif not df and not dt:
+        _single_day = get_business_date()
+    today_shifts = (DailyShift.objects.filter(start_time__date=_single_day)
+                     .select_related('employee').order_by('start_time')
+                     if _single_day else DailyShift.objects.none())
+    if shift_id:
+        orders = orders.filter(shift_id=shift_id)
+
     rows = (orders.values('applied_deal', 'applied_deal__name', 'applied_deal__promo_type')
             .annotate(times_used=Count('id'),
                       total_discount=Coalesce(Sum('discount'), Decimal('0.00')),
@@ -2000,6 +2088,7 @@ def deal_report(request):
     return render(request, 'financial/deal_report.html', {
         'title': 'أداء العروض والخصومات', 'rows': rows, 'totals': totals,
         'date_from': df or '', 'date_to': dt or '',
+        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
     })
 
 
@@ -2167,9 +2256,11 @@ def period_lock_view(request):
 def daily_summary_view(request):
     """ملخص الحركة اليومية — one printable page for a given day (Phase 9.1)."""
     from .reports import daily_summary
-    # localdate() matches how the DB __date lookup extracts the date (active TZ),
-    # avoiding an off-by-one near midnight that timezone.now().date() (UTC) would cause.
-    day = _parse_date(request.GET.get('day')) or timezone.localdate()
+    from financial.models import get_business_date
+    # get_business_date(), not timezone.localdate() — this is the "end of day"/shift
+    # summary, and a shift open past midnight must not have "اليوم" roll over on it
+    # mid-shift (see get_business_date's own docstring).
+    day = _parse_date(request.GET.get('day')) or get_business_date()
     data = daily_summary(day)
     return render(request, 'financial/daily_summary.html', {
         'title': f'ملخص الحركة اليومية — {day}',
