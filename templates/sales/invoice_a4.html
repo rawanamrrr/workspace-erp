@@ -544,27 +544,6 @@
             </div>
             {% endif %}
 
-            {% if order.is_online_order and order.customer %}
-            <div class="info-bar">
-                <div class="info-col">
-                    <span class="label">هاتف التوصيل</span>
-                    <span class="value num">{{ order.customer.phone }}</span>
-                </div>
-                <div class="info-col" style="flex:2;">
-                    <span class="label">عنوان التوصيل</span>
-                    <span class="value">{{ order.shipping_address|default:order.customer.address }}</span>
-                </div>
-            </div>
-            {% if order.shipment.comment %}
-            <div class="info-bar">
-                <div class="info-col" style="flex:1;">
-                    <span class="label">ملاحظات الشحن</span>
-                    <span class="value">{{ order.shipment.comment }}</span>
-                </div>
-            </div>
-            {% endif %}
-            {% endif %}
-
             <!-- ITEMS TABLE -->
             <div class="table-container">
                 <table>
@@ -625,12 +604,6 @@
                         <span class="num font-bold">- {{ order.discount|floatformat:"-2"|intcomma }}</span>
                     </div>
                     {% endif %}
-                    {% if order.delivery_cost > 0 %}
-                    <div class="total-row">
-                        <span class="font-bold" style="color:#4b5563;">توصيل</span>
-                        <span class="num font-bold">{{ order.delivery_cost|floatformat:"-2"|intcomma }}</span>
-                    </div>
-                    {% endif %}
                     {% with vat=order.vat_breakdown %}
                     {% if vat %}
                     <div class="total-row" style="font-size:11px;color:#6b7280;">
@@ -657,15 +630,11 @@
                         <span class="num">{{ order.gross_profit|floatformat:2|intcomma }}</span>
                     </div>
                     {% endif %}
-                    {% if not order.is_online_order or order.driver_settled_at %}
                     <div class="total-row bg-gray">
                         <span class="font-bold text-xs">المدفوع</span>
                         <span class="num font-bold">{{ order.received_amount|floatformat:"-2"|intcomma }}</span>
                     </div>
-                    {% endif %}
-                    {% if order.is_online_order and not order.driver_settled_at %}
-                    <!-- COD delivery order: reads like a normal receipt, no paid/remaining line. -->
-                    {% elif order.remaining_amount > 0 %}
+                    {% if order.remaining_amount > 0 %}
                     <div class="total-row bg-red-light text-red">
                         <span class="font-bold text-xs">المتبقي</span>
                         <span class="num font-bold">{{ order.remaining_amount|floatformat:"-2"|intcomma }}</span>
@@ -742,12 +711,6 @@
                         </div>
                         <div><span class="font-bold" style="color:black;">الوقت: </span><span class="num">{% now "H:i" %}</span></div>
                     </div>
-                    {% if order.is_tailoring %}
-                    <div class="mb-2 p-2 border bg-gray" style="border-radius:4px; font-size:0.75rem;">
-                        <span class="font-bold underline">تفاصيل التفصيل:</span> {{ order.tailoring_type }}
-                        {% if order.notes %}<br><span class="text-xs">{{ order.notes }}</span>{% endif %}
-                    </div>
-                    {% endif %}
                     <p class="text-xs" style="color:#6b7280; line-height:1.4;">{{ sys_settings.return_policy }}</p>
                     <div class="flex justify-between items-end mt-4">
                         {% if sys_settings.show_qr and sys_settings.qr_link %}
@@ -771,12 +734,6 @@
                         <div class="total-row text-red bg-red-light">
                             <span class="font-bold">خصم</span>
                             <span class="num font-bold">- {{ order.discount|floatformat:"-2"|intcomma }}</span>
-                        </div>
-                        {% endif %}
-                        {% if order.delivery_cost > 0 %}
-                        <div class="total-row">
-                            <span class="font-bold" style="color:#4b5563;">توصيل</span>
-                            <span class="num font-bold">{{ order.delivery_cost|floatformat:"-2"|intcomma }}</span>
                         </div>
                         {% endif %}
                         {% with vat=order.vat_breakdown %}
@@ -805,15 +762,11 @@
                             <span class="num">{{ order.gross_profit|floatformat:2|intcomma }}</span>
                         </div>
                         {% endif %}
-                        {% if not order.is_online_order or order.driver_settled_at %}
                         <div class="total-row bg-gray">
                             <span class="font-bold text-xs">المدفوع</span>
                             <span class="num font-bold">{{ order.received_amount|floatformat:"-2"|intcomma }}</span>
                         </div>
-                        {% endif %}
-                        {% if order.is_online_order and not order.driver_settled_at %}
-                        <!-- COD delivery order: reads like a normal receipt, no paid/remaining line. -->
-                        {% elif order.remaining_amount > 0 %}
+                        {% if order.remaining_amount > 0 %}
                         <div class="total-row bg-red-light text-red">
                             <span class="font-bold text-xs">المتبقي</span>
                             <span class="num font-bold">{{ order.remaining_amount|floatformat:"-2"|intcomma }}</span>

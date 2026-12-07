@@ -2,7 +2,7 @@
 ASGI config for textile_pos project.
 
 Serves HTTP via Django as before, plus websocket routes for the cafe's live
-KDS / waiter table-map / delivery screens (restaurant.routing).
+KDS / waiter table-map screens (restaurant.routing).
 
 For more information on this file, see
 https://docs.djangoproject.com/en/5.2/howto/deployment/asgi/

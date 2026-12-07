@@ -22,8 +22,6 @@ AVAILABLE_SHORTCUTS = [
     ('refund_view',                  'مرتجع جديد',         'fa-rotate-left',           'المبيعات',            ('sales', 'refund'),      False),
     ('returns_register',             'سجل المرتجعات',      'fa-clock-rotate-left',     'المبيعات',            ('sales', 'refund'),      False),
     ('oversold_register',            'سجل مبيعات تجاوزت المخزون المتاح', 'fa-triangle-exclamation', 'المبيعات', ('sales', 'view'),  False),
-    ('quotation_list',               'عروض الأسعار',       'fa-file-lines',            'المبيعات',            ('pos', 'view'),          False),
-    ('reservation_list',             'الحجوزات',           'fa-calendar-check',        'المبيعات',            ('pos', 'view'),          False),
     # Was gated on ('financial', 'view') — a stale mismatch against the page's real gate
     # (require_granular_action('sales', 'expenses', 'financial', 'view')). _can() below
     # only calls plain has_permission, not the fallback-aware has_granular_action, so a
@@ -47,9 +45,6 @@ AVAILABLE_SHORTCUTS = [
     ('purchase_invoice_create',      'فاتورة شراء جديدة',  'fa-file-invoice-dollar',   'المخزون والمستودعات', ('products', 'view'),     False),
     ('purchase_order_list',          'أوامر الشراء (PO)',  'fa-cart-flatbed',          'المخزون والمستودعات', ('products', 'view'),     False),
 
-    # ── الشحن ──
-    ('shipping_dashboard',           'متابعة الشحن',       'fa-shipping-fast',         'الشحن',               ('shipping', 'view'),     False),
-    ('company_list',                 'شركات الشحن',        'fa-truck-moving',          'الشحن',               ('shipping', 'view'),     False),
 
     # ── العملاء ──
     ('customer_list',                'قاعدة بيانات العملاء','fa-users-viewfinder',      'العملاء',             ('crm', 'view'),          False),
@@ -79,7 +74,7 @@ AVAILABLE_SHORTCUTS = [
 _BY_KEY = {s[0]: s for s in AVAILABLE_SHORTCUTS}
 
 SECTION_ORDER = [
-    'الرئيسية', 'المبيعات', 'المخزون والمستودعات', 'الشحن',
+    'الرئيسية', 'المبيعات', 'المخزون والمستودعات',
     'العملاء', 'التقارير المالية', 'التحكم والنظام', 'أدوات المالك',
 ]
 

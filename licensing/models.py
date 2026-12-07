@@ -38,8 +38,8 @@ class DeveloperAccount(models.Model):
 
 
 class MasterStore(models.Model):
-    # Single source of truth: settings/market_profiles.py (the MarketProfile engine).
-    from settings.market_profiles import MARKET_TYPE_CHOICES
+    # Older licenses were signed with the previous store types, so those stay valid here.
+    from settings.market_profiles import LICENSE_STORE_TYPE_CHOICES as MARKET_TYPE_CHOICES
 
     store_id = models.CharField(max_length=50, unique=True, primary_key=True, verbose_name="Store ID")
     public_id = models.CharField(max_length=100, blank=True, null=True, verbose_name="Public ID")

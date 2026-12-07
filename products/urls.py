@@ -37,12 +37,7 @@ urlpatterns = [
 
     path('products/add/', views.product_create, name='product_create'),
     path('products/quick-edit/', views.quick_edit_products_page, name='quick_edit_products_page'),
-    path('products/bulk-add/', views.bulk_product_add_view, name='bulk_product_add'),
     path('api/products/quick-create/', views.api_quick_create_product, name='api_quick_create_product'),
-    path('api/products/bulk-save/', views.bulk_product_save_ajax, name='bulk_product_save_ajax'),
-    path('api/products/bulk/quick-add/category/', views.bulk_quick_add_category_api, name='bulk_quick_add_category_api'),
-    path('api/products/bulk/quick-add/kind/', views.bulk_quick_add_kind_api, name='bulk_quick_add_kind_api'),
-    path('api/products/bulk/quick-add/size/', views.bulk_quick_add_size_api, name='bulk_quick_add_size_api'),
     path('api/products/bulk-edit/', views.bulk_edit_products, name='bulk_edit_products'),
 
     # BULK PRICE MANAGEMENT
@@ -147,7 +142,6 @@ urlpatterns = [
     path('transactions/bulk/add/', views.bulk_transaction_create, name='bulk_transaction_create'),
     path('transactions/pos-bulk-transfer/', views.pos_bulk_transfer_api, name='pos_bulk_transfer_api'),
     path('transactions/pos-stock-movement/', views.pos_stock_movement_api, name='pos_stock_movement_api'),
-    path('api/transactions/manufacturing/', views.create_manufacturing_transaction, name='manufacturing_transaction'),
 
     # --- Sales Reports ---
     path('sales/list/', views.sold_items_list, name='sold_items_list'),

@@ -208,19 +208,7 @@
                         <div class="text-[10px] text-gray-400">SKU: {{ item.product.sku }}</div>
                     </td>
                     <td class="px-6 py-4 text-center font-bold text-gray-700">
-                        {% if sys_settings.market_type == 'pharmacy' and item.product.strips_per_box > 1 %}
-                            {% with total_strips=item.quantity|add:0 %}
-                                {% with box_count=total_strips|divisibleby:item.product.strips_per_box %}
-                                    {% if box_count %}
-                                        {{ total_strips|div:item.product.strips_per_box }} ع
-                                    {% else %}
-                                        {{ total_strips|div:item.product.strips_per_box }} ع {{ total_strips|mod:item.product.strips_per_box }} ش
-                                    {% endif %}
-                                {% endwith %}
-                            {% endwith %}
-                        {% else %}
                             {{ item.quantity }}
-                        {% endif %}
                     </td>
                     <td class="px-6 py-4 text-center {% if item.bonus_quantity > 0 %}text-emerald-600 font-bold{% else %}text-gray-300{% endif %}">
                         {% if item.bonus_quantity > 0 %}+{{ item.bonus_quantity }}{% else %}—{% endif %}

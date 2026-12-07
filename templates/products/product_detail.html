@@ -162,115 +162,9 @@
             <!-- Specifications Card -->
             <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
                 <h3 class="text-lg font-semibold text-gray-800 mb-4 pb-2 border-b">
-                    {% if sys_settings.market_type == 'pharmacy' %}
-                        المواصفات الطبية
-                    {% elif sys_settings.market_type == 'grocery' %}
-                        مواصفات البقالة
-                    {% elif sys_settings.market_type == 'electronics' %}
-                        مواصفات الإلكترونيات
-                    {% elif sys_settings.market_type == 'cafe' %}
                         المواصفات الفنية للكافيه/المطعم
-                    {% else %}
-                        مواصفات المنتج
-                    {% endif %}
                 </h3>
                 <div class="grid grid-cols-3 gap-4">
-                    {% if sys_settings.market_type == 'pharmacy' %}
-                    <div class="bg-gray-50 p-3 rounded-lg col-span-2">
-                        <span class="text-xs text-gray-500 block mb-1">الاسم العلمي</span>
-                        <span class="font-semibold text-gray-700">{{ product.scientific_name|default:"-" }}</span>
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">أشرطة / علبة</span>
-                        <span class="font-semibold text-gray-700">{{ product.strips_per_box }}</span>
-                    </div>
-                    {% elif sys_settings.market_type == 'grocery' %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">منتج موزون</span>
-                        <span class="font-semibold text-gray-700">
-                            {% if product.is_weighted %}
-                                <span class="text-green-600">نعم</span>
-                            {% else %}
-                                <span class="text-gray-500">لا</span>
-                            {% endif %}
-                        </span>
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">له أنواع/خيارات</span>
-                        <span class="font-semibold text-gray-700">
-                            {% if product.has_variants %}
-                                <span class="text-blue-600">نعم</span>
-                            {% else %}
-                                <span class="text-gray-500">لا</span>
-                            {% endif %}
-                        </span>
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">يحتاج تبريد</span>
-                        <span class="font-semibold text-gray-700">
-                            {% if product.requires_refrigeration %}
-                                <span class="text-cyan-600">نعم</span>
-                            {% else %}
-                                <span class="text-gray-500">لا</span>
-                            {% endif %}
-                        </span>
-                    </div>
-                    {% if product.variant_name %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">اسم الخيار</span>
-                        <span class="font-semibold text-gray-700">{{ product.variant_name }}</span>
-                    </div>
-                    {% endif %}
-                    {% if product.net_weight and product.weight_unit %}
-                    <div class="bg-gray-50 p-3 rounded-lg col-span-2">
-                        <span class="text-xs text-gray-500 block mb-1">الوزن/الحجم الصافي</span>
-                        <span class="font-semibold text-gray-700">{{ product.net_weight }} {{ product.get_weight_unit_display }}</span>
-                    </div>
-                    {% endif %}
-                    {% if product.shelf_life_days %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">مدة الصلاحية</span>
-                        <span class="font-semibold text-gray-700">{{ product.shelf_life_days }} يوم</span>
-                    </div>
-                    {% endif %}
-                    {% elif sys_settings.market_type == 'electronics' %}
-                    {% if product.brand %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">الماركة</span>
-                        <span class="font-semibold text-gray-700">{{ product.brand }}</span>
-                    </div>
-                    {% endif %}
-                    {% if product.model_number %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">رقم الموديل</span>
-                        <span class="font-semibold text-gray-700">{{ product.model_number }}</span>
-                    </div>
-                    {% endif %}
-                    {% if product.serial_number %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">الرقم التسلسلي</span>
-                        <span class="font-semibold text-gray-700">{{ product.serial_number }}</span>
-                    </div>
-                    {% endif %}
-                    {% if product.warranty_months %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">مدة الضمان</span>
-                        <span class="font-semibold text-gray-700">{{ product.warranty_months }} شهر</span>
-                    </div>
-                    {% endif %}
-                    {% if product.is_refurbished %}
-                    <div class="bg-yellow-50 p-3 rounded-lg border border-yellow-200">
-                        <span class="text-xs text-yellow-700 block mb-1">الحالة</span>
-                        <span class="font-semibold text-yellow-800">مستخدم أو مُجدد</span>
-                    </div>
-                    {% endif %}
-                    {% if product.specifications %}
-                    <div class="bg-gray-50 p-3 rounded-lg col-span-3">
-                        <span class="text-xs text-gray-500 block mb-1">المواصفات الفنية</span>
-                        <span class="font-semibold text-gray-700 whitespace-pre-line">{{ product.specifications }}</span>
-                    </div>
-                    {% endif %}
-                    {% elif sys_settings.market_type == 'cafe' %}
                     <div class="bg-gray-50 p-3 rounded-lg">
                         <span class="text-xs text-gray-500 block mb-1">السعرات الحرارية</span>
                         <span class="font-semibold text-gray-700">{{ product.calories|default:"-" }}</span>
@@ -283,20 +177,6 @@
                         <span class="text-xs text-gray-500 block mb-1">مسببات الحساسية</span>
                         <span class="font-semibold text-gray-700">{{ product.allergens|default:"-" }}</span>
                     </div>
-                    {% else %}
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">الخامة</span>
-                        <span class="font-semibold text-gray-700">{{ product.material|default:"-" }}</span>
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">النقشة</span>
-                        <span class="font-semibold text-gray-700">{{ product.pattern|default:"-" }}</span>
-                    </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <span class="text-xs text-gray-500 block mb-1">اللون</span>
-                        <span class="font-semibold text-gray-700">{{ product.color|default:"-" }}</span>
-                    </div>
-                    {% endif %}
                 </div>
             </div>
 
@@ -390,18 +270,10 @@
                         <span id="total-qty"
                             class="text-4xl font-bold {% if product.is_low_stock and policies.inventory.warn_low_stock %}text-red-600{% else %}text-teal-600{% endif %}"
                             data-qty="{{ product.stock_quantity }}" data-ppp="{{ product.pieces_per_package }}">
-                            {% if sys_settings.market_type == 'pharmacy' and product.strips_per_box > 1 %}
-                                {{ product.box_count }} <small class="text-xs">علبة</small> و {{ product.remaining_strips }} <small class="text-xs">شريط</small>
-                            {% else %}
                                 {{ product.stock_quantity }}
-                            {% endif %}
                         </span>
                         <span id="unit-label" class="text-gray-500 font-medium" data-unit="{{ product.get_unit_measure_display }}">
-                            {% if sys_settings.market_type == 'pharmacy' and product.strips_per_box > 1 %}
-                                <!-- No unit label needed when displaying both -->
-                            {% else %}
                                 {{ product.get_unit_measure_display }}
-                            {% endif %}
                         </span>
                     </div>
 
@@ -464,46 +336,6 @@
         </div>
     </div>
 
-    {% if mp.show.wholesale_price %}
-    <!-- ====================================== -->
-    <!-- Quantity-break pricing (Phase 6.6)     -->
-    <!-- Hidden for markets with no wholesale tier (e.g. cafe) — quantity-tiered pricing
-         only makes sense where a قطاعي/نص جملة/جملة split exists in the first place. -->
-    <!-- ====================================== -->
-    <div class="mt-8 bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-        <div class="p-5 border-b border-gray-100">
-            <h3 class="text-lg font-semibold text-gray-800">أسعار الكميات (شرائح الجملة)</h3>
-            <p class="text-xs text-gray-400">يُطبَّق سعر الشريحة عند بلوغ الكمية المحددة.</p>
-        </div>
-        <div class="p-5">
-            <table class="w-full text-sm mb-4">
-                <thead class="text-gray-400 text-xs"><tr><th class="text-right py-1">الفئة</th><th class="text-left">من كمية</th><th class="text-left">سعر الوحدة</th><th></th></tr></thead>
-                <tbody class="divide-y">
-                    {% for br in product.price_breaks.all %}
-                    <tr>
-                        <td class="py-2">{{ br.get_customer_type_display }}</td>
-                        <td class="py-2 text-left dir-ltr font-bold">{{ br.min_quantity|floatformat:2 }}+</td>
-                        <td class="py-2 text-left dir-ltr font-bold text-green-700">{{ br.unit_price|floatformat:2 }}</td>
-                        <td class="py-2 text-left">
-                            <form method="post" action="{% url 'price_break_delete' br.id %}" onsubmit="return confirm('حذف الشريحة؟');" class="inline">{% csrf_token %}<button class="text-red-500 text-xs hover:underline">حذف</button></form>
-                        </td>
-                    </tr>
-                    {% empty %}<tr><td colspan="4" class="py-3 text-center text-gray-400">لا توجد شرائح أسعار</td></tr>{% endfor %}
-                </tbody>
-            </table>
-            <form method="post" action="{% url 'price_break_add' product.id %}" class="flex flex-wrap items-end gap-2">
-                {% csrf_token %}
-                <select name="customer_type" class="p-2 border rounded-lg text-sm">
-                    <option value="">كل الفئات</option><option value="retail">قطاعي</option>
-                    <option value="semi_wholesale">نص جملة</option><option value="wholesale">جملة</option>
-                </select>
-                <input type="number" name="min_quantity" step="0.01" min="0" placeholder="من كمية" class="w-28 p-2 border rounded-lg text-sm" required>
-                <input type="number" name="unit_price" step="0.01" min="0" placeholder="سعر الوحدة" class="w-28 p-2 border rounded-lg text-sm" required>
-                <button class="px-4 py-2 bg-teal-600 text-white rounded-lg font-bold text-sm">+ إضافة شريحة</button>
-            </form>
-        </div>
-    </div>
-    {% endif %}
 
     <!-- ====================================== -->
     <!-- Product Sales History Table            -->

@@ -60,8 +60,6 @@ def _pct(value):
 def _payment_method_label(order):
     """Mirrors invoice.html's own cascading if/elif exactly — same wording, same
     single-method-only detection, same 'مقسم (Split)' fallback."""
-    if order.is_online_order and not order.driver_settled_at:
-        return 'الدفع عند الاستلام'
     cash, wallet, instapay, visa, credit = (
         order.cash_paid or 0, order.wallet_paid or 0, order.instapay_paid or 0,
         order.visa_paid or 0, order.credit_paid or 0,
@@ -204,15 +202,6 @@ def render_receipt_image(order, sys_settings=None):
         row('العميل', f'{order.customer.first_name} {order.customer.last_name}'.strip(), f_meta)
     else:
         row('العميل', 'عميل نقدي', f_meta)
-    if order.is_online_order and order.customer:
-        if getattr(order.customer, 'phone', ''):
-            row('هاتف التوصيل', order.customer.phone, f_meta)
-        addr = getattr(order, 'shipping_address', '') or getattr(order.customer, 'address', '')
-        if addr:
-            row('عنوان التوصيل', addr, f_meta)
-        shipment_comment = getattr(getattr(order, 'shipment', None), 'comment', '')
-        if shipment_comment:
-            row('ملاحظات الشحن', shipment_comment, f_meta)
     divider()
 
     # ── items ──────────────────────────────────────────────────────────────────
@@ -278,10 +267,6 @@ def render_receipt_image(order, sys_settings=None):
         else:
             disc_val = f'({_money(order.discount)})'
         row('- خصم:', disc_val, f_small)
-    if (getattr(order, 'delivery_cost', 0) or 0) > 0:
-        row('+ خدمة توصيل:', _money(order.delivery_cost), f_small)
-    if getattr(order, 'is_tailoring', False) and (getattr(order, 'tailoring_cost', 0) or 0) > 0:
-        row('+ مصنعية/تفصيل:', _money(order.tailoring_cost), f_small)
 
     divider(double=True)
 
@@ -300,8 +285,7 @@ def render_receipt_image(order, sys_settings=None):
     y += 4
     d.line((M, y, TICKET_WIDTH_PX - M, y), fill=180, width=1)
     y += 8
-    if not order.is_online_order or order.driver_settled_at:
-        row('المدفوع:', _money(order.received_amount), f_small)
+    row('المدفوع:', _money(order.received_amount), f_small)
     row('طريقة الدفع:', _payment_method_label(order), f_small)
 
     is_pure_cl = (getattr(order, 'close_type', None) == 'cl' and not any(
@@ -320,22 +304,12 @@ def render_receipt_image(order, sys_settings=None):
             if (amount or 0) > 0:
                 row(label, _money(amount), f_small, indent=12)
 
-    if order.is_online_order and not order.driver_settled_at:
-        pass  # COD: the customer owes nothing on this receipt, same as invoice.html.
-    elif (order.remaining_amount or 0) > 0:
+    if (order.remaining_amount or 0) > 0:
         # No warning glyph (⚠️) — the printer font (Tahoma) has no emoji coverage, which
         # rendered as an empty box rather than the actual symbol.
         row('الرصيد المستحق:', _money(order.remaining_amount), f_small)
     elif (order.remaining_amount or 0) < 0:
         row('الباقي:', _money(-order.remaining_amount), f_small)
-
-    if getattr(order, 'is_tailoring', False):
-        divider()
-        centered('تفاصيل التفصيل', f_small, gap=4)
-        if getattr(order, 'tailoring_type', ''):
-            centered(order.tailoring_type, f_small, gap=4)
-        if getattr(order, 'notes', ''):
-            centered(order.notes, f_small, gap=4)
 
     # ── footer ─────────────────────────────────────────────────────────────────
     y += 6

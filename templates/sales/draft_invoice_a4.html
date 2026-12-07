@@ -133,12 +133,6 @@
                 <span>الخصم:</span>
                 <span>{{ draft.discount|floatformat:"-2" }}</span>
             </div>
-            {% if draft.delivery_cost and draft.delivery_cost > 0 %}
-            <div class="row delivery-row">
-                <span>التوصيل:</span>
-                <span>{{ draft.delivery_cost|floatformat:"-2" }}</span>
-            </div>
-            {% endif %}
             <div class="row total-row">
                 <span>الإجمالي:</span>
                 <span>{{ draft_total|floatformat:"-2" }}</span>

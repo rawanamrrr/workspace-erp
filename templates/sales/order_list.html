@@ -234,9 +234,6 @@
             <a href="{% url 'voided_register' %}" class="inline-flex items-center gap-1 px-3 py-1.5 bg-red-50 text-red-600 border border-red-100 rounded-lg text-xs font-bold hover:bg-red-600 hover:text-white transition print:hidden">
                 <i class="fas fa-ban"></i> سجل الفواتير الملغاة
             </a>
-            <a href="{% url 'quotation_list' %}" class="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-50 text-teal-600 border border-teal-100 rounded-lg text-xs font-bold hover:bg-teal-600 hover:text-white transition print:hidden">
-                <i class="fas fa-file-lines"></i> عروض الأسعار
-            </a>
             <div class="flex items-center gap-2">
                 <div class="w-1.5 h-6 bg-teal-500 rounded-full animate-pulse"></div>
                 <h3 class="font-bold text-gray-800">خيارات التصفية</h3>
@@ -361,14 +358,6 @@
                         <td class="py-3 px-4 text-center">
                             <div class="flex items-center justify-center gap-2">
                                 
-                                <!-- 1. Shipping Link -->
-                                {% if order.shipment %}
-                                <a href="{% url 'shipping_dashboard' %}?q={{ order.id }}" class="text-blue-600 hover:scale-110 transition" title="عرض الشحنة"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg></a>
-                                {% else %}
-                                <a href="{% url 'create_shipment' order.id %}" class="text-gray-400 hover:text-teal-600 transition" title="شحن"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"></path></svg></a>
-                                {% endif %}
-
-                                <span class="text-gray-200">|</span>
 
                                 <!-- 2. Browser Print / Popups -->
                                 <div class="flex gap-1 bg-gray-50 p-1 rounded-lg border">

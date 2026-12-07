@@ -608,7 +608,7 @@ def _serve_forever():
     This used to be `waitress.serve(get_wsgi_application(), ...)`. waitress is a
     WSGI-only server, and WSGI has no concept of a websocket — so inside the packaged
     desktop app EVERY `new WebSocket(...)` the frontend opens (kds.html,
-    waiter_tables.html, waiter_order.html, cashier_dashboard.html, delivery.html) was
+    waiter_tables.html, waiter_order.html, cashier_dashboard.html) was
     refused at the protocol level, and every server-side push_event() broadcast went
     into a void with nobody connected to receive it. That is precisely why nothing on
     the kitchen/waiter/cashier screens ever updated until the page was manually

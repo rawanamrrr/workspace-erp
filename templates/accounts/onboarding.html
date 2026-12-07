@@ -60,49 +60,25 @@
                 <input type="hidden" name="step" value="{{ step }}">
                 <input type="hidden" id="formAction" name="action" value="next">
 
-                <!-- Step 0: Market Selection -->
+                <!-- Step 0: Welcome -->
                 {% if step == 0 %}
                 <div class="animate-fade-in-up">
                     <div class="mb-8">
-                        <h2 class="text-2xl font-black text-slate-800 mb-2">تحديد هوية المتجر</h2>
-                        <p class="text-slate-500 text-sm">اختر نوع نشاطك التجاري لضبط أدوات النظام.</p>
-                        <div class="mt-4 p-4 bg-red-50 border border-red-100 rounded-2xl text-red-600 text-xs leading-relaxed text-right">
-                            <i class="fas fa-triangle-exclamation ml-1"></i> 
-                            <strong>تنبيه مهم جداً:</strong> سيتم قفل إعدادات المحرك بناءً على هذا الاختيار. لا يمكن تغيير نوع المتجر لاحقاً <strong>إلا بعد الدفع للمطور أو الاتصال به مباشرة لطلب رمز تفعيل.</strong>
-                        </div>
+                        <h2 class="text-2xl font-black text-slate-800 mb-2">مرحباً بك</h2>
+                        <p class="text-slate-500 text-sm">النظام مُجهّز لإدارة مساحة العمل والكافيه. سنضبط بيانات حسابك في خطوات قليلة.</p>
                     </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        {% for val, label in market_choices %}
-                        <label class="relative cursor-pointer group">
-                            <input type="radio" name="market_type" value="{{ val }}" class="peer opacity-0 absolute" {% if val == 'general' %}checked{% endif %}>
-                            <div class="p-5 bg-white border-2 border-slate-100 rounded-3xl transition-all peer-checked:border-amber-500 peer-checked:bg-amber-50/30 group-hover:bg-slate-50 h-full shadow-sm group-hover:shadow-md relative z-10">
-                                <div class="flex flex-col gap-3">
-                                    <div class="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center text-slate-400 peer-checked:text-amber-500 peer-checked:border-amber-200 transition-colors shadow-sm">
-                                        {% if val == 'clothes' %}<i class="fas fa-shirt text-xl"></i>
-                                        {% elif val == 'pharmacy' %}<i class="fas fa-prescription-bottle-medical text-xl"></i>
-                                        {% elif val == 'electronics' %}<i class="fas fa-laptop text-xl"></i>
-                                        {% elif val == 'grocery' %}<i class="fas fa-basket-shopping text-xl"></i>
-                                        {% else %}<i class="fas fa-store text-xl"></i>{% endif %}
-                                    </div>
-                                    <div>
-                                        <h4 class="font-black text-slate-800 text-sm">{{ label }}</h4>
-                                        <p class="text-[10px] text-slate-400 mt-1">تفعيل نظام الـ {{ label }}</p>
-                                    </div>
-                                </div>
-                                <div class="absolute top-4 left-4 opacity-0 peer-checked:opacity-100 transition-opacity">
-                                    <div class="w-6 h-6 bg-amber-500 rounded-full flex items-center justify-center text-white text-[10px] shadow-lg shadow-amber-200">
-                                        <i class="fas fa-check"></i>
-                                    </div>
-                                </div>
-                            </div>
-                        </label>
-                        {% endfor %}
+                    <div class="p-5 bg-white border-2 border-amber-500 bg-amber-50/30 rounded-3xl shadow-sm flex items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-white border border-amber-200 flex items-center justify-center text-amber-500">
+                            <i class="fas {{ mp.icon }} text-xl"></i>
+                        </div>
+                        <div>
+                            <h4 class="font-black text-slate-800 text-sm">{{ mp.label }}</h4>
+                            <p class="text-[10px] text-slate-400 mt-1">الجلسات والحجوزات والاشتراكات مع كافيه داخلي</p>
+                        </div>
                     </div>
                 </div>
                 {% endif %}
-
-                <!-- Step 1: Identity -->
+
                 {% if step == 1 %}
                 <div class="animate-fade-in-up">
                     <h2 class="text-2xl font-black text-slate-800 mb-6">البيانات الشخصية للمالك</h2>
@@ -201,7 +177,7 @@
                         <div class="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm">
                             <div class="text-amber-500 mb-2"><i class="fas fa-boxes-stacked"></i></div>
                             <span class="text-[10px] text-slate-400 font-bold block mb-1">المحرك الحالي</span>
-                            <span class="text-sm font-black text-slate-800">{{ sys_settings.get_market_type_display }}</span>
+                            <span class="text-sm font-black text-slate-800">{{ mp.label }}</span>
                         </div>
                         <div class="p-5 bg-white rounded-3xl border border-slate-100 shadow-sm">
                             <div class="text-teal-500 mb-2"><i class="fas fa-user-check"></i></div>

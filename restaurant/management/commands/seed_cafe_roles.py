@@ -15,9 +15,6 @@ ROLE_DEFINITIONS = {
     'مطبخ': {
         'pos': ['view', 'edit'],
     },
-    'دليفري': {
-        'pos': ['view', 'edit'],
-    },
     'مدير فرع': {
         'pos': ['view', 'create', 'edit', 'void'],
         'financial': ['view', 'edit'],
@@ -28,7 +25,7 @@ ROLE_DEFINITIONS = {
 
 
 class Command(BaseCommand):
-    help = "Seed the standard cafe roles (كاشير/ويتر/مطبخ/دليفري/مدير فرع) with sane default permissions. Safe to re-run — updates existing roles instead of duplicating them."
+    help = "Seed the standard cafe roles (كاشير/ويتر/مطبخ/مدير فرع) with sane default permissions. Safe to re-run — updates existing roles instead of duplicating them."
 
     def handle(self, *args, **options):
         for name, permissions in ROLE_DEFINITIONS.items():

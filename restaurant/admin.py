@@ -2,7 +2,7 @@ from django.contrib import admin
 
 from .models import (
     Section, Table, KitchenStation, MenuModifierGroup, MenuModifier,
-    Recipe, RecipeItem, Driver, CashCustody,
+    Recipe, RecipeItem,
 )
 
 
@@ -48,16 +48,3 @@ class RecipeAdmin(admin.ModelAdmin):
     search_fields = ('product__name',)
     inlines = [RecipeItemInline]
 
-
-@admin.register(Driver)
-class DriverAdmin(admin.ModelAdmin):
-    list_display = ('name', 'branch', 'phone', 'is_active')
-    list_filter = ('branch', 'is_active')
-    search_fields = ('name', 'phone')
-
-
-@admin.register(CashCustody)
-class CashCustodyAdmin(admin.ModelAdmin):
-    list_display = ('holder_name', 'kind', 'branch', 'amount', 'status', 'created_at', 'settled_at')
-    list_filter = ('branch', 'kind', 'status')
-    search_fields = ('holder_name',)

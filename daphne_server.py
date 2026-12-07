@@ -27,7 +27,7 @@ if __name__ == '__main__':
     port = int(os.environ.get('PORT', '8085'))
 
     print("----------------------------------------------------------------")
-    print(" Cafe ERP - ASGI Server (HTTP + Live KDS/Waiter/Delivery)")
+    print(" Cafe ERP - ASGI Server (HTTP + Live KDS/Waiter)")
     print("----------------------------------------------------------------")
     print(" > status: Loading application...")
 

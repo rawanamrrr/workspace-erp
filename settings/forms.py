@@ -1,6 +1,5 @@
 from django import forms
 from .models import SystemSetting
-from .market_profiles import MARKET_TYPE_CHOICES
 
 TAILWIND_INPUT = 'w-full px-4 py-2 mt-2 text-gray-700 bg-white border border-gray-300 rounded-md focus:border-teal-500 focus:outline-none focus:ring focus:ring-teal-300 focus:ring-opacity-40'
 TAILWIND_CHECKBOX = 'w-5 h-5 text-teal-600 rounded border-gray-300 focus:ring-teal-500'
@@ -9,18 +8,6 @@ TAILWIND_SELECT = 'w-full px-4 py-2 mt-2 text-gray-700 bg-white border border-gr
 class SystemSettingForm(forms.ModelForm):
     # حقل وهمي لرفع الصورة
     logo_upload = forms.ImageField(required=False, label="رفع اللوجو", widget=forms.FileInput(attrs={'class': 'block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100'}))
-    # No longer editable from the settings UI at all — it's now purely carried through as
-    # a hidden field so the store's existing value keeps round-tripping on every save
-    # (products' add-item fields, etc. still key off SystemSetting.market_type elsewhere
-    # in the app; only the ability to change it from here is removed). The
-    # is_market_type_locked/CHANGE_STORE_TYPE-token mechanism below is unaffected.
-    market_type = forms.ChoiceField(
-        choices=MARKET_TYPE_CHOICES,
-        required=False,
-        label="نوع المتجر / السوق",
-        widget=forms.HiddenInput()
-    )
-
     # Explicitly define printer_name to use a ChoiceField (Dropdown)
     # We initialize choices as empty list, then populate in __init__
     printer_name = forms.ChoiceField(
@@ -49,7 +36,7 @@ class SystemSettingForm(forms.ModelForm):
     class Meta:
         model = SystemSetting
         fields = [
-            'shop_name', 'address', 'phone', 'market_type', 'ui_color_theme', 'return_policy', 'thank_you_text',
+            'shop_name', 'address', 'phone', 'ui_color_theme', 'return_policy', 'thank_you_text',
             'show_qr', 'qr_link', 'printer_name', 'kitchen_printer_name', 'notification_sound',
             'gmail_sender_email', 'gmail_app_password', 'email_recipients'
         ]
@@ -87,14 +74,6 @@ class SystemSettingForm(forms.ModelForm):
              self.fields['printer_name'].initial = self.instance.printer_name
         if self.instance and self.instance.kitchen_printer_name:
              self.fields['kitchen_printer_name'].initial = self.instance.kitchen_printer_name
-
-        # Phase ③: once the market type is locked (set at onboarding / by dev token), the
-        # customer can no longer change it from settings — only a CHANGE_STORE_TYPE token can.
-        if self.instance and getattr(self.instance, 'is_market_type_locked', False):
-            f = self.fields['market_type']
-            f.disabled = True
-            f.required = False
-            f.help_text = "نوع المتجر مقفل — لا يمكن تغييره إلا عبر رمز تفعيل من المطوّر."
 
         recipients = []
         if self.instance and self.instance.email_recipients:

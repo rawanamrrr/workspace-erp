@@ -62,15 +62,6 @@ def activation_view(request):
             if action == "CHANGE_STORE_TYPE":
                 system_license.store_type = value
                 success_message = f"Store type changed to {value}"
-                try:
-                    from settings.models import SystemSetting
-                    sys_setting, _ = SystemSetting.objects.get_or_create(pk=1)
-                    sys_setting.market_type = value
-                    sys_setting.is_market_type_locked = True
-                    sys_setting.save()
-                    print("Updated SystemSetting as well!")
-                except Exception as e:
-                    print(f"Error updating SystemSetting: {str(e)}")
             elif action == "EXTEND_SUBSCRIPTION":
                 # Value is total days (can be float for hours)
                 days = value

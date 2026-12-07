@@ -24,7 +24,7 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'textile_pos.production_settings
 
 LOCAL_APPS = [
     'textile_pos', 'products', 'crm', 'accounts', 'sales', 'settings',
-    'search_system', 'dashboard', 'camera_view', 'shipping', 'financial',
+    'search_system', 'dashboard', 'financial',
     'notifications', 'licensing', 'widget_tweaks',
     # Added after this spec was first written — the cafe/restaurant module (waiter,
     # kitchen KDS, cashier queue, tables) and fingerprint-device attendance sync. Missing

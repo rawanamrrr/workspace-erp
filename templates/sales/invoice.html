@@ -390,25 +390,6 @@
                     <td class="info-sep">:</td>
                     <td class="info-val font-bold">{% if order.customer %}{{ order.customer.first_name }} {{ order.customer.last_name }}{% else %}عميل نقدي{% endif %}</td>
                 </tr>
-                {% if order.is_online_order and order.customer %}
-                <tr>
-                    <td class="info-label">هاتف التوصيل</td>
-                    <td class="info-sep">:</td>
-                    <td class="info-val dir-ltr">{{ order.customer.phone }}</td>
-                </tr>
-                <tr>
-                    <td class="info-label">عنوان التوصيل</td>
-                    <td class="info-sep">:</td>
-                    <td class="info-val">{{ order.shipping_address|default:order.customer.address }}</td>
-                </tr>
-                {% if order.shipment.comment %}
-                <tr>
-                    <td class="info-label">ملاحظات الشحن</td>
-                    <td class="info-sep">:</td>
-                    <td class="info-val">{{ order.shipment.comment }}</td>
-                </tr>
-                {% endif %}
-                {% endif %}
             </table>
         </div>
 
@@ -472,20 +453,6 @@
                 </div>
                 {% endif %}
 
-                {% if order.delivery_cost > 0 %}
-                <div class="flex justify-between items-center">
-                    <span>+ خدمة توصيل:</span>
-                    <span class="num">{{ order.delivery_cost }}</span>
-                </div>
-                {% endif %}
-
-                {% if order.is_tailoring and order.tailoring_cost > 0 %}
-                <div class="flex justify-between items-center">
-                    <span>+ مصنعية/تفصيل:</span>
-                    <span class="num">{{ order.tailoring_cost }}</span>
-                </div>
-                {% endif %}
-
                 {% if print_style == 'thermal' %}
                 <div class="double-line"></div>
                 {% else %}
@@ -527,16 +494,12 @@
 
                 <!-- Payment Details -->
                 <div class="pt-2 mt-2 border-t border-gray-300">
-                    {% if not order.is_online_order or order.driver_settled_at %}
                     <div class="flex justify-between text-sm mt-1"><span>المدفوع:</span><span class="num font-bold">{{ order.received_amount }}</span></div>
-                    {% endif %}
 
                     <div class="flex justify-between text-xs mt-1">
                         <span>طريقة الدفع:</span>
                         <span class="font-bold">
-                            {% if order.is_online_order and not order.driver_settled_at %}
-                                الدفع عند الاستلام
-                            {% elif order.cash_paid > 0 and order.wallet_paid == 0 and order.instapay_paid == 0 and order.visa_paid == 0 and order.credit_paid == 0 %}
+                            {% if order.cash_paid > 0 and order.wallet_paid == 0 and order.instapay_paid == 0 and order.visa_paid == 0 and order.credit_paid == 0 %}
                                 نقدي
                             {% elif order.wallet_paid > 0 and order.cash_paid == 0 and order.instapay_paid == 0 and order.visa_paid == 0 and order.credit_paid == 0 %}
                                 محفظة
@@ -572,11 +535,7 @@
                         </div>
                         {% endif %}
                     {% endif %}
-                    {% if order.is_online_order and not order.driver_settled_at %}
-                    <!-- COD delivery order: the customer owes nothing on the invoice itself —
-                         the driver collects this at the door, so no "remaining/debt" or
-                         "paid" line at all — the receipt just reads like a normal sale. -->
-                    {% elif order.remaining_amount > 0 %}
+                    {% if order.remaining_amount > 0 %}
                     <div class="flex justify-between text-sm text-red-600 font-bold mt-1 border-t border-red-100 pt-1">
                         <span>الرصيد المستحق:</span>
                         <span class="num">{{ order.remaining_amount }}</span>
@@ -590,14 +549,6 @@
                 </div>
             </div>
         </div>
-
-        {% if order.is_tailoring %}
-        <div class="mt-4 border border-gray-400 p-2 text-center rounded bg-yellow-50 w-full">
-            <p class="font-bold text-sm underline mb-2">تفاصيل التفصيل</p>
-            <p class="font-bold">{{ order.tailoring_type }}</p>
-            {% if order.notes %}<p class="text-sm text-gray-700 mt-1">{{ order.notes }}</p>{% endif %}
-        </div>
-        {% endif %}
 
         <div class="dashed-line"></div>
 

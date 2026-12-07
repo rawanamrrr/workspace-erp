@@ -71,8 +71,6 @@ def get_best_landing_url(user):
         return reverse('restaurant:waiter_tables')
     elif has_permission(user, 'kitchen', 'view'):
         return reverse('restaurant:kds')
-    elif has_permission(user, 'delivery', 'view'):
-        return reverse('restaurant:delivery_dashboard')
 
     # Nothing above is granted — fall back to the first page the user's permissions
     # actually unlock (same registry the navbar/favorites use).

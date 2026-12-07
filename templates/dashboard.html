@@ -305,28 +305,6 @@
 
     <!-- ===== SECOND KPI ROW: FINANCIAL & TREASURY GRADIENTS ===== -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-5 fade-up fade-up-2">
-        <!-- Tailoring Revenue (clothes-only — factory/tailoring isn't part of cafe mode) -->
-        {% if show_widget_revenue and mp.key == 'clothes' %}
-        <div class="kpi-card bg-gradient-to-br from-amber-400 to-orange-500 text-white">
-            <div class="kpi-glow bg-white"></div>
-            <div class="relative z-10 flex items-center justify-between">
-                <div>
-                    <p class="text-[11px] font-black text-amber-50 uppercase tracking-widest mb-1">إيرادات أوامر الشغل</p>
-                    <p class="text-3xl font-black">{{ tailoring_revenue|floatformat:2 }} <span class="text-sm font-normal">ج.م</span></p>
-                    <p class="text-[11px] text-amber-50/80 mt-1">إجمالي تكلفة أوامر التفصيل (مُضافة لإجمالي الإيرادات)</p>
-                </div>
-                <div class="w-14 h-14 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-sm">
-                    <i class="fas fa-scissors text-xl"></i>
-                </div>
-            </div>
-            <div class="mt-4 pt-4 border-t border-white/10 flex justify-between items-center">
-                <a href="{% url 'factory_list' %}" class="text-xs font-bold text-amber-50 hover:text-white transition-colors flex items-center gap-1.5">
-                    <i class="fas fa-arrow-left text-[10px]"></i> عرض أوامر الشغل
-                </a>
-            </div>
-        </div>
-        {% endif %}
-
         {% if show_widget_cash_summary %}
         <!-- Cash Liquidity -->
         <div class="kpi-card bg-gradient-to-br from-emerald-400 to-teal-500 text-white">

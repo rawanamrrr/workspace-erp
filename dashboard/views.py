@@ -47,8 +47,7 @@ def _exclude_unpaid_orders_q(field_prefix=''):
 
     A waiter sending items to the kitchen (dine-in tab, table or no-table) creates the
     order and its StockTransaction rows immediately — is_completed only flips to True
-    once the check is closed/paid (see restaurant/views.py close_check). Same story for
-    a cash-on-delivery order: is_completed stays False until driver_return_settle. Without
+    once the check is closed/paid (see restaurant/views.py close_check). Without
     this exclusion, every revenue/VAT-relevant widget built from StockTransaction (or
     from Order directly) would count the sale the moment it's sent to the kitchen, long
     before any money actually changed hands.
@@ -148,27 +147,13 @@ def dashboard(request):
     for sale in sales_qs:
         revenue += sale.total_price
 
-    # Work-order (تفصيل) revenue isn't a stock OUT transaction, so it never showed up in
-    # `revenue` above — add it in separately, and keep it as its own figure too.
     from sales.models import Order
-    tailoring_filter = Q(is_tailoring=True)
-    if date_from:
-        tailoring_filter &= Q(created_at__date__gte=date_from)
-    if date_to:
-        tailoring_filter &= Q(created_at__date__lte=date_to)
-    if shift_id:
-        tailoring_filter &= Q(shift_id=shift_id)
-    # Only count what's actually been collected (deposit/received), not the full job
-    # price — otherwise revenue and cash liquidity would disagree with what's really
-    # in the drawer until the job is fully paid off.
-    tailoring_revenue = Order.objects.filter(tailoring_filter).exclude(status='void').aggregate(
-        total=Sum('received_amount'))['total'] or 0
-    revenue = float(revenue) + float(tailoring_revenue)
+    revenue = float(revenue)
 
     # Dine-in service charge is real earned income (unlike VAT, which is only ever
     # collected on the government's behalf) but never creates a StockTransaction line,
-    # so it never showed up in `revenue` above either — add it in separately, same as
-    # tailoring. This is what a cashier-created dine-in order was missing entirely.
+    # so it never showed up in `revenue` above either — add it in separately.
+    # This is what a cashier-created dine-in order was missing entirely.
     service_charge_filter = Q(service_charge__gt=0)
     if date_from:
         service_charge_filter &= Q(created_at__date__gte=date_from)
@@ -372,7 +357,7 @@ def dashboard(request):
         'low_stock_count': low_stock_count, 'out_of_stock_count': out_of_stock_count,
         'expired_batch_count': expired_batch_count, 'near_expiry_batch_count': near_expiry_batch_count,
         'stock_value': stock_value, 'total_sales_ops': total_sales_ops,
-        'total_items_sold': total_items_sold, 'revenue': revenue, 'tailoring_revenue': tailoring_revenue,
+        'total_items_sold': total_items_sold, 'revenue': revenue,
         'total_returns': total_returns,
         'total_users': total_users,
         'recent_transactions': recent_transactions, 'products_widget_json': json.dumps(products_widget_data),

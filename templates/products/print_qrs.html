@@ -292,12 +292,6 @@
                 </div>
 
                 <div class="footer-section">
-                    {% if mp.key != 'cafe' %}
-                    <div class="specs">
-                        <span>الخامة واللون:</span>
-                        {% if p.material %}{{ p.material }}{% else %}غير محدد{% endif %} - {% if p.color %}{{ p.color }}{% else %}-{% endif %}
-                    </div>
-                    {% endif %}
                     <div class="barcode-area">
                         <svg class="footer-barcode" jsbarcode-value="{{ p.sku }}"></svg>
                     </div>

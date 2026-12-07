@@ -89,8 +89,6 @@ INSTALLED_APPS = [
     'settings',
     'search_system', 
     'dashboard',
-    'camera_view',
-    'shipping',
     'financial',
     'notifications',
     'licensing',
@@ -147,7 +145,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'textile_pos.wsgi.application'
 ASGI_APPLICATION = 'textile_pos.asgi.application'
 
-# Live KDS / waiter-table-map / delivery updates (Phase 2). Defaults to the in-memory
+# Live KDS / waiter-table-map updates (Phase 2). Defaults to the in-memory
 # layer so dev/single-process runs work with zero extra infra. Set DJANGO_REDIS_URL
 # (e.g. redis://127.0.0.1:6379/1) once Redis is available to support multiple workers —
 # the in-memory layer only broadcasts within a single process.

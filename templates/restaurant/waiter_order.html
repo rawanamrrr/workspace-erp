@@ -22,7 +22,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div class="flex items-center gap-3">
             <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white flex items-center justify-center shrink-0 shadow-lg shadow-emerald-200">
-                <i class="fa-solid {% if table %}fa-chair{% elif order.order_type == 'takeaway' %}fa-bag-shopping{% elif order.order_type == 'delivery' %}fa-motorcycle{% else %}fa-utensils{% endif %} text-lg"></i>
+                <i class="fa-solid {% if table %}fa-chair{% elif order.order_type == 'takeaway' %}fa-bag-shopping{% else %}fa-utensils{% endif %} text-lg"></i>
             </div>
             <div>
                 <h1 class="text-2xl font-black text-gray-900 leading-tight">{% if table %}ترابيزة {{ table.number }}{% else %}طلب {{ order.get_order_type_display }} #{{ order.id }}{% endif %}</h1>
@@ -797,7 +797,7 @@ function waiterOrder() {
                 }
             }).catch(() => { this.note.saving = false; this.note.error = 'تعذر الاتصال بالسيرفر'; });
         },
-        wcm: {open: false, step: 'phone', phone: '', name: '', found: null, error: ''},
+        wcm: {open: false, step: 'phone', query: '', name: '', found: null, error: ''},
         wcmOpen() {
             // Cleared here (not in wcmClose) so a stale pending close from an earlier
             // cancelled attempt never resurfaces on a later, unrelated "إضافة عميل" —

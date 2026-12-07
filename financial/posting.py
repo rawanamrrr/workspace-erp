@@ -280,12 +280,10 @@ def post_cash_transaction(txn):
             if txn.to_account_id:
                 lines = [(txn.to_account, amount, ZERO), (cash, ZERO, amount)]
             else:
-                # No to_account: both current callers (CashCustody.settle() and
-                # collect_tailoring_payment) are cash collected LATER against an order
-                # that was already posted unpaid by post_sale() — its unpaid portion sat
-                # in AR from day one. Without this, that receivable would never clear
-                # even once the cash physically lands in the drawer (a real, previously
-                # unposted gap — see driver_return_settle's docstring).
+                # No to_account: cash collected LATER against an order that was already
+                # posted unpaid by post_sale() — its unpaid portion sat in AR from day
+                # one. Without this, that receivable would never clear even once the
+                # cash physically lands in the drawer.
                 lines = [(cash, amount, ZERO), (nominal('AR'), ZERO, amount)]
         else:
             rule = _TXN_RULES.get(txn.transaction_type)

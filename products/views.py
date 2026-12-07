@@ -483,13 +483,10 @@ def product_list(request):
 # PRODUCTS IMPORT / EXPORT — full round-trip
 # ==========================================
 # Column layout shared by xlsx/csv export, import template, and the importer.
-# Built dynamically from the store's active market profile (settings.market_profiles)
-# so a cafe never sees clothing/pharmacy-only columns (material, scientific_name, ...)
-# and vice versa — same fields the product form itself shows for this market. (key, arabic_label).
+# Built from the store profile (settings.market_profiles) — the same fields the product
+# form itself shows. (key, arabic_label).
 def _get_export_headers():
-    from settings.market_profiles import get_market_profile
-    sys_settings = SystemSetting.objects.first()
-    mp = get_market_profile(sys_settings.market_type if sys_settings else None)
+    from settings.market_profiles import WORKSPACE_PROFILE as mp
     show = mp['show']
     terms = mp['terms']
 
@@ -503,18 +500,6 @@ def _get_export_headers():
         ('supplier', 'المورد'),
         ('sizes',    'المقاسات/الأحجام — بدون سعر مفصولة بفاصلة، أو "الاسم:السعر" لكل حجم بسعر خاص به'),
     ]
-    if show.get('pharmacy_specs'):
-        headers += [
-            ('scientific_name', 'الاسم العلمي'),
-            ('packaging_type',  'نوع التعبئة'),
-            ('strips_per_box',  'عدد الأشرطة في العلبة'),
-        ]
-    if show.get('clothes_specs'):
-        headers += [
-            ('material', 'الخامة'),
-            ('pattern',  'النقشة / المميزات'),
-            ('color',    'اللون'),
-        ]
     headers.append(('unit_measure', f"{terms['unit_label']} (PCS/KG/LTR...)"))
     headers.append(('cost_price', terms['cost_label']))
     headers.append(('price_retail', terms['retail_label']))
@@ -1498,15 +1483,12 @@ def product_create(request):
     else:
         form = ProductForm()
 
-    sys_settings_obj = SystemSetting.objects.first()
-    market_type = sys_settings_obj.market_type if sys_settings_obj else 'clothes'
     return render(request, 'products/product_form.html', {
         'form': form,
         'title': 'إضافة منتج جديد',
         'next_sku': next_sku,
         'all_sizes_json': json.dumps(all_sizes),
         'preselected_sizes_json': '[]',
-        'market_type': market_type,
         'global_sizes': all_sizes,
         'has_size_group': False,
         'size_rows': [],
@@ -1579,8 +1561,6 @@ def product_update(request, pk):
             return redirect('product_list')
     else:
         form = ProductForm(instance=product)
-    sys_settings_obj = SystemSetting.objects.first()
-    market_type = sys_settings_obj.market_type if sys_settings_obj else 'clothes'
 
     size_variants = list(product.variants.filter(color='').select_related('size').order_by('size__sort_order'))
 
@@ -1589,7 +1569,6 @@ def product_update(request, pk):
         'next_sku': product.sku,
         'all_sizes_json': json.dumps(all_sizes),
         'preselected_sizes_json': json.dumps(list(product.sizes.values_list('id', flat=True))),
-        'market_type': market_type,
         'product': product,
         'global_sizes': all_sizes,
         'has_size_group': bool(size_variants),
@@ -2316,265 +2295,6 @@ def update_product_stock_ajax(request):
 
 # --- NEW: Bulk Product Add System ---
 
-@login_required
-@require_granular_action('products', 'bulk_add', 'products', 'view')
-def bulk_product_add_view(request):
-    """View to render the bulk add page with necessary context"""
-    categories = Category.objects.all()
-    kinds = Kind.objects.select_related('category').order_by('category__name', 'name')
-    sizes = Size.objects.filter(is_active=True).order_by('sort_order', 'name')
-    suppliers = Supplier.objects.all()
-    warehouses = Warehouse.objects.filter(is_active=True)
-    sys_settings = SystemSetting.objects.first()
-    
-    # Suggested start SKU — one past the highest existing numeric SKU, guaranteed
-    # unused (see _next_auto_sku).
-    start_sku = _next_auto_sku()
-
-    context = {
-        'categories': categories,
-        'kinds': kinds,
-        'sizes': sizes,
-        'suppliers': suppliers,
-        'warehouses': warehouses,
-        'start_sku': start_sku,
-        'title': 'إضافة منتجات متعددة (Bulk Add)',
-        'sys_settings': sys_settings
-    }
-    return render(request, 'products/bulk_product_add.html', context)
-
-def _compress_uploaded_image_to_base64(uploaded_file, max_width=1280, quality=70):
-    """
-    Compress uploaded image server-side and return data:image/jpeg;base64,...
-    """
-    with Image.open(uploaded_file) as img:
-        if img.mode in ('RGBA', 'P'):
-            img = img.convert('RGB')
-        width, height = img.size
-        if width > max_width:
-            new_height = int((max_width / float(width)) * height)
-            img = img.resize((max_width, new_height), Image.LANCZOS)
-
-        out = BytesIO()
-        img.save(out, format='JPEG', quality=quality, optimize=True)
-        encoded = base64.b64encode(out.getvalue()).decode('utf-8')
-        return f'data:image/jpeg;base64,{encoded}'
-
-@login_required
-@require_permission('products', 'view')
-@require_POST
-def bulk_product_save_ajax(request):
-    """API Endpoint to save a single product from the bulk table"""
-    from .models import ProductVariant
-    try:
-        data = request.POST.dict() if request.POST else json.loads(request.body)
-        
-        # 1. Extract Data
-        sku = (data.get('sku') or '').strip()
-        name = (data.get('name') or '').strip()
-        barcode = (data.get('barcode') or '').strip()
-        category_id = data.get('category')
-        kind_id = data.get('kind')
-        supplier_id = data.get('supplier')
-        material = (data.get('material') or '').strip()
-        pattern = (data.get('pattern') or '').strip()
-        color = (data.get('color') or '').strip()
-        scientific_name = (data.get('scientific_name') or '').strip()
-        packaging_type = (data.get('packaging_type') or '').strip()
-        strips_per_box = int(data.get('strips_per_box') or 1)
-        unit_measure = (data.get('unit_measure') or 'PCS').strip()
-        sizes_selected = (data.get('sizes_selected') or '').strip()
-
-        cost_price = to_decimal(data.get('cost_price', 0), 0)
-        retail_price = to_decimal(data.get('price_retail', data.get('sell_price', 0)), 0)
-        # Left at 0 (not sold at these tiers) if the row doesn't specify them — do not
-        # auto-copy retail_price; price_retail is the safe fallback at the point of sale
-        # (see products.pricing.tier_price) if a wholesale-tier sale is ever attempted.
-        semi_wholesale_price = to_decimal(data.get('price_semi_wholesale', 0), 0)
-        wholesale_price = to_decimal(data.get('price_wholesale', 0), 0)
-
-        quantity = to_decimal(data.get('quantity', 0), 0)
-        low_stock_threshold = to_decimal(data.get('low_stock_threshold', 10), 10)
-        try:
-            pieces_per_package = int(data.get('pieces_per_package', 48) or 48)
-        except (TypeError, ValueError):
-            pieces_per_package = 48
-        is_active = str(data.get('is_active', '1')).strip().lower() in ('1', 'true', 'yes', 'on', 'نعم')
-        warehouse_id = data.get('warehouse_id')
-
-        # 2. Validation
-        if not sku:
-            return JsonResponse({'success': False, 'error': 'كود المنتج (SKU) مطلوب'})
-        if Product.objects.filter(sku=sku).exists():
-            return JsonResponse({'success': False, 'error': f'كود المنتج {sku} موجود مسبقاً!'})
-        
-        if not name:
-             return JsonResponse({'success': False, 'error': 'اسم المنتج مطلوب'})
-
-        if not barcode and sku:
-            barcode = _generate_ean13_from_sku(sku)
-
-        # 3. Create Product
-        product = Product(
-            name=name,
-            sku=sku,
-            barcode=barcode,
-            material=material,
-            pattern=pattern,
-            color=color,
-            scientific_name=scientific_name,
-            packaging_type=packaging_type,
-            strips_per_box=strips_per_box,
-            cost_price=cost_price,
-            price_retail=retail_price,
-            price_semi_wholesale=semi_wholesale_price,
-            price_wholesale=wholesale_price,
-            stock_quantity=0,               # Will be updated by signal/logic later
-            unit_measure=unit_measure if unit_measure in dict(Product.UNIT_CHOICES) else 'PCS',
-            low_stock_threshold=low_stock_threshold,
-            pieces_per_package=max(1, pieces_per_package),
-            is_active=is_active
-        )
-        
-        if category_id:
-            product.category_id = category_id
-        if kind_id:
-            product.kind_id = kind_id
-        if supplier_id:
-            product.supplier_id = supplier_id
-            
-        product.save()
-
-        # 3.1 Per-size pricing (each selected size gets its OWN full price, not a
-        # قطاعي/نص جملة/جملة split) — same ProductVariant(color='') mechanism the
-        # single-product form and POS/waiter "اختر المقاس" already use. `size_id` and
-        # `size_price` arrive as parallel repeated fields, one pair per size chip the
-        # cashier picked for this row (see renderSizePriceInputs in the template).
-        row_size_ids = request.POST.getlist('size_id')
-        row_size_prices = request.POST.getlist('size_price')
-        variant_prices = []
-        for sid, sprice in zip(row_size_ids, row_size_prices):
-            if not sid or not sid.isdigit():
-                continue
-            price_val = to_decimal(sprice, 0)
-            ProductVariant.objects.create(product=product, size_id=int(sid), color='', price_override=price_val)
-            variant_prices.append(price_val)
-
-        if variant_prices:
-            product.has_variants = True
-            product.price_retail = min(variant_prices)
-            product.save(update_fields=['has_variants', 'price_retail'])
-        elif sizes_selected:
-            # Legacy path: a plain size tag with no per-size price (shouldn't happen
-            # from this page anymore, but tolerate it rather than dropping the data).
-            size_ids = [int(x) for x in sizes_selected.split(',') if x.strip().isdigit()]
-            if size_ids:
-                product.sizes.set(size_ids)
-
-        # 3.2 Handle image uploads (up to 5 images), compress on backend
-        uploaded_images = request.FILES.getlist('images')
-        for idx, img_file in enumerate(uploaded_images[:5]):
-            try:
-                img_b64 = _compress_uploaded_image_to_base64(img_file)
-                ProductImage.objects.create(
-                    product=product,
-                    image_data=img_b64,
-                    order=idx
-                )
-            except Exception:
-                continue
-
-        # 4. Handle Initial Stock (if quantity > 0 and warehouse selected)
-        if quantity > 0 and warehouse_id:
-            try:
-                warehouse = Warehouse.objects.get(id=warehouse_id)
-                StockTransaction.objects.create(
-                    product=product,
-                    warehouse=warehouse,
-                    transaction_type='IN',
-                    quantity=quantity,
-                    unit_price=cost_price,
-                    note="رصيد افتتاحي (إضافة مجمعة)"
-                )
-                
-                # Update Warehouse Stock manually to be safe immediately
-                stock, created = WarehouseStock.objects.get_or_create(warehouse=warehouse, product=product)
-                stock.quantity += quantity
-                stock.save()
-                
-            except Warehouse.DoesNotExist:
-                pass # Should not happen if UI is correct
-
-        return JsonResponse({'success': True, 'message': 'تم الحفظ بنجاح', 'id': product.id})
-
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)})
-
-def _post_or_json(request):
-    """The bulk-add page's quick-add modals all POST a JSON body (fetch with
-    Content-Type: application/json) — request.POST is only populated for
-    form-urlencoded/multipart bodies, so reading request.POST.get(...) against a JSON
-    body silently returns nothing, always failing the "name required" check no matter
-    what the user typed. Mirrors quick_create_unit_ajax's already-correct handling."""
-    if request.content_type == 'application/json':
-        try:
-            return json.loads(request.body or '{}')
-        except (ValueError, json.JSONDecodeError):
-            return {}
-    return request.POST
-
-
-@login_required
-@require_permission('products', 'create')
-@require_POST
-def bulk_quick_add_category_api(request):
-    data = _post_or_json(request)
-    name = (data.get('name') or '').strip()
-    if not name:
-        return JsonResponse({'success': False, 'error': 'اسم القسم مطلوب'})
-    obj, created = Category.objects.get_or_create(name=name, defaults={'is_active': True, 'is_menu_category': True})
-    return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name, 'created': created})
-
-@login_required
-@require_permission('products', 'create')
-@require_POST
-def bulk_quick_add_kind_api(request):
-    data = _post_or_json(request)
-    name = (data.get('name') or '').strip()
-    category_id = data.get('category_id')
-    if not name or not category_id:
-        return JsonResponse({'success': False, 'error': 'اسم النوع والقسم مطلوبان'})
-    try:
-        category = Category.objects.get(id=category_id)
-    except Category.DoesNotExist:
-        return JsonResponse({'success': False, 'error': 'القسم غير موجود'})
-    obj, created = Kind.objects.get_or_create(category=category, name=name, defaults={'is_active': True})
-    return JsonResponse({
-        'success': True, 'id': obj.id, 'name': obj.name,
-        'category_id': category.id, 'created': created
-    })
-
-@login_required
-@require_permission('products', 'create')
-@require_POST
-def bulk_quick_add_size_api(request):
-    data = _post_or_json(request)
-    name = (data.get('name') or '').strip()
-    size_type = (data.get('size_type') or 'custom').strip()
-    sort_order = data.get('sort_order')
-    if not name:
-        return JsonResponse({'success': False, 'error': 'اسم المقاس مطلوب'})
-    try:
-        sort_order = int(sort_order) if sort_order not in (None, '') else 0
-    except ValueError:
-        sort_order = 0
-    if size_type not in dict(Size.SIZE_TYPES):
-        size_type = 'custom'
-    obj, created = Size.objects.get_or_create(
-        name=name,
-        defaults={'size_type': size_type, 'sort_order': sort_order, 'is_active': True}
-    )
-    return JsonResponse({'success': True, 'id': obj.id, 'name': obj.name, 'created': created})
 
 # --- Supplier Financials ---
 @login_required
@@ -3459,7 +3179,7 @@ def api_costing_unlock(request):
     owner's password?" is exactly what an attacker wants:
 
       * It is only reachable by someone who can already see the costing screen. It used
-        to answer any logged-in account -- a kitchen or delivery login could sit and ask
+        to answer any logged-in account -- a kitchen login could sit and ask
         it questions about the owner's credentials.
       * Attempts are capped per user. Without that, an unlimited yes/no oracle over the
         owner's real password is a brute-force tool with a JSON interface.
@@ -4476,57 +4196,6 @@ def stock_alerts(request):
 
 
 # ══════════════════════════════════════════════
-# MODULE 5 — MANUFACTURING TRANSACTIONS
-# ══════════════════════════════════════════════
-
-@login_required
-@require_permission('products', 'view')
-@require_POST
-def create_manufacturing_transaction(request):
-    try:
-        data = json.loads(request.body)
-        raw_product = get_object_or_404(Product, pk=data['raw_product_id'])
-        raw_warehouse = get_object_or_404(Warehouse, pk=data['raw_warehouse_id'])
-        finished_product = get_object_or_404(Product, pk=data['finished_product_id'])
-        finished_warehouse = get_object_or_404(Warehouse, pk=data['finished_warehouse_id'])
-        raw_qty = Decimal(str(data['raw_qty']))
-        finished_qty = Decimal(str(data['finished_qty']))
-
-        with db_transaction.atomic():
-            debit = StockTransaction.objects.create(
-                product=raw_product, warehouse=raw_warehouse,
-                transaction_type='MFG', quantity=raw_qty,
-                note='تصنيع — خصم خامات', unit_price=raw_product.cost_price
-            )
-            credit = StockTransaction.objects.create(
-                product=finished_product, warehouse=finished_warehouse,
-                transaction_type='MFG_OUT', quantity=finished_qty,
-                note='تصنيع — إضافة منتج نهائي', linked_transaction=debit,
-                unit_price=finished_product.cost_price
-            )
-            debit.linked_transaction = credit
-            debit.save(update_fields=['linked_transaction'])
-
-            raw_stock = WarehouseStock.objects.get(product=raw_product, warehouse=raw_warehouse)
-            raw_stock.quantity = max(raw_stock.quantity - raw_qty, Decimal('0'))
-            raw_stock.save()
-
-            finished_stock, _ = WarehouseStock.objects.get_or_create(
-                product=finished_product, warehouse=finished_warehouse,
-                defaults={'quantity': Decimal('0')}
-            )
-            finished_stock.quantity += finished_qty
-            finished_stock.save()
-
-            raw_product.calculate_total_stock()
-            finished_product.calculate_total_stock()
-
-        return JsonResponse({'success': True, 'message': 'تم تسجيل عملية التصنيع بنجاح'})
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)})
-
-
-# ══════════════════════════════════════════════
 # MODULE 6 — PURCHASE ORDERS
 # ══════════════════════════════════════════════
 
@@ -4911,14 +4580,8 @@ def fetch_product_image_api(request):
     if not query:
         return JsonResponse({'success': False, 'error': 'No query'})
     
-    # Inject smart store-type context via the MarketProfile engine (single source of truth).
-    try:
-        from settings.models import SystemSetting
-        from settings.market_profiles import get_market_profile
-        s = SystemSetting.objects.first()
-        prefix = get_market_profile(s.market_type if s else 'general').get('image_prefix', '')
-    except Exception:
-        prefix = ""
+    from settings.market_profiles import WORKSPACE_PROFILE
+    prefix = WORKSPACE_PROFILE.get('image_prefix', '')
 
     if prefix and not query.startswith(prefix):
         # Only add prefix if it's not already there and if the query is simple

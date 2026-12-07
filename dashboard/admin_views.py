@@ -191,11 +191,6 @@ def admin_dashboard(request):
     tx_labels = [str(t['created_at__date']) for t in tx_trend]
     tx_totals = [float(t['total'] or 0) for t in tx_trend]
 
-    # ── SHIPPING ───────────────────────────────────────────────────────────
-    from shipping.models import Shipment
-    total_shipments   = Shipment.objects.count()
-    pending_shipments = Shipment.objects.filter(status='pending').count()
-    delivered_shipments = Shipment.objects.filter(status='delivered').count()
 
     # ── NOTIFICATIONS ──────────────────────────────────────────────────────
     from notifications.models import Notification
@@ -280,10 +275,6 @@ def admin_dashboard(request):
         'tx_labels_json': json.dumps(tx_labels),
         'tx_totals_json': json.dumps(tx_totals),
 
-        # Shipping
-        'total_shipments': total_shipments,
-        'pending_shipments': pending_shipments,
-        'delivered_shipments': delivered_shipments,
 
         # Misc
         'unread_notifications': unread_notifications,

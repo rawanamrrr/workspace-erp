@@ -5,7 +5,7 @@ from . import views
 app_name = 'restaurant'
 
 urlpatterns = [
-    # Setup (sections/tables/drivers)
+    # Setup (sections/tables)
     path('setup/', views.restaurant_setup, name='setup'),
 
     # Waiter
@@ -43,24 +43,9 @@ urlpatterns = [
     path('kds/order/<int:order_id>/ack-void/', views.kds_ack_void, name='kds_ack_void'),
     path('order/<int:order_id>/ticket/', views.kitchen_ticket_preview, name='kitchen_ticket_preview'),
 
-    # Delivery
-    path('delivery/', views.delivery_dashboard, name='delivery_dashboard'),
-    path('delivery/feed/', views.delivery_orders_feed, name='delivery_orders_feed'),
-    path('delivery/order/<int:order_id>/assign/', views.assign_driver, name='assign_driver'),
-    path('delivery/order/<int:order_id>/return/', views.driver_return_settle, name='driver_return_settle'),
-    path('delivery/order/<int:order_id>/check/', views.delivery_check_preview, name='delivery_check_preview'),
-    path('delivery/driver/<int:driver_id>/settle/', views.driver_account_settle, name='driver_account_settle'),
 
-    # Cash custody (وديعة)
-    path('custody/', views.custody_list, name='custody_list'),
-    path('custody/<int:custody_id>/settle/', views.custody_settle, name='custody_settle'),
-    path('reports/reconciliation/', views.reconciliation_report, name='reconciliation_report'),
 
     # Reports
-    path('reports/waiter-sales/', views.waiter_sales_report, name='waiter_sales_report'),
-    path('reports/waiter-sales/<int:waiter_id>/', views.waiter_sales_detail, name='waiter_sales_detail'),
-    path('reports/waiter-sales/<int:waiter_id>/orders/', views.waiter_orders_detail, name='waiter_orders_detail'),
-    path('reports/driver-owed/', views.driver_owed_report, name='driver_owed_report'),
     path('reports/category-sales/', views.category_sales_report, name='category_sales_report'),
     path('reports/product-sales/', views.product_sales_report, name='product_sales_report'),
     path('reports/raw-material-usage/', views.raw_material_usage_report, name='raw_material_usage_report'),

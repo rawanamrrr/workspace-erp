@@ -29,7 +29,6 @@ def onboarding_wizard(request):
         'user': request.user,
         'profile': profile,
         'sys_settings': sys_settings,
-        'market_choices': SystemSetting.MARKET_TYPE_CHOICES
     }
 
     if request.method == 'POST':
@@ -45,34 +44,21 @@ def onboarding_wizard(request):
             return render(request, 'accounts/onboarding.html', context)
 
         if step == '0':
-            market_type = request.POST.get('market_type')
-            if market_type:
-                if not sys_settings:
-                    sys_settings = SystemSetting.objects.create(pk=1, market_type=market_type, is_market_type_locked=False)
-                else:
-                    sys_settings.market_type = market_type
-                    sys_settings.is_market_type_locked = False
-                    sys_settings.save()
-                
-                # Automatically reuse or create SystemLicense with unique Store ID!
-                system_license = SystemLicense.objects.first()
-                if not system_license:
-                    system_license = SystemLicense.objects.create(
-                        store_id=f"STORE-{uuid.uuid4().hex[:8].upper()}",
-                        store_type=market_type,
-                        is_locked=False,
-                        # Same 6-month trial the activation view grants when it auto-creates
-                        # a license. Without it the row is stored with a NULL expiry, and
-                        # every later "how long is left?" calculation has nothing to work
-                        # from — which is what broke the activation page on fresh installs.
-                        subscription_expires_at=timezone.now() + timedelta(days=180),
-                    )
-                else:
-                    system_license.store_type = market_type
-                    system_license.save()
-                
-                messages.success(request, f"تم ضبط نوع المتجر بنجاح: {sys_settings.get_market_type_display()}")
-            
+            # Welcome step. The system has a single fixed profile (workspace + cafe), so
+            # there is nothing to choose; just make sure the settings and license rows exist.
+            if not sys_settings:
+                sys_settings = SystemSetting.objects.create(pk=1)
+                context['sys_settings'] = sys_settings
+            if not SystemLicense.objects.exists():
+                SystemLicense.objects.create(
+                    store_id=f"STORE-{uuid.uuid4().hex[:8].upper()}",
+                    store_type='workspace',
+                    is_locked=False,
+                    # Same 6-month trial the activation view grants when it auto-creates a
+                    # license; a NULL expiry breaks the activation page on fresh installs.
+                    subscription_expires_at=timezone.now() + timedelta(days=180),
+                )
+
             context['step'] = 1
             return render(request, 'accounts/onboarding.html', context)
             
@@ -118,7 +104,7 @@ def onboarding_wizard(request):
             profile.onboarding_completed = True
             profile.save()
             
-            # Lock the market type now that onboarding is completed!
+            # Mark the settings as locked now that onboarding is completed.
             if sys_settings:
                 sys_settings.is_market_type_locked = True
                 sys_settings.save()
@@ -132,6 +118,6 @@ def onboarding_wizard(request):
             return redirect('dashboard')
             
 
-    # ALWAYS start at step 0 (market type selection), always!
+    # Always start at step 0 (welcome).
     context['step'] = 0
     return render(request, 'accounts/onboarding.html', context)

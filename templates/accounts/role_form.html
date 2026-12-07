@@ -71,14 +71,13 @@
     // System Modules definition for RBAC
     const modulesDef = [
         { id: 'dashboard', name: 'اللوحة الإحصائية', actions: ['view', 'view_sensitive_money'] },
-        // Split out from one combined 'pos' module into the four screens it actually used
-        // to lump together — restaurant/views.py now checks 'waiter'/'kitchen'/'delivery'
-        // for those screens directly, so a role can be granted e.g. kitchen access without
-        // also getting the waiter's void/close-check ability or the delivery dashboard.
+        // Split out from one combined 'pos' module into the screens it actually used
+        // to lump together — restaurant/views.py checks 'waiter'/'kitchen' for those
+        // screens directly, so a role can be granted e.g. kitchen access without also
+        // getting the waiter's void/close-check ability.
         { id: 'pos', name: 'الكاشير (نقطة البيع)', actions: ['view', 'create', 'edit', 'drafts'] },
         { id: 'waiter', name: 'الويتر', actions: ['view', 'create', 'edit', 'void', 'add_customer'] },
         { id: 'kitchen', name: 'المطبخ', actions: ['view', 'edit'] },
-        { id: 'delivery', name: 'الدليفري', actions: ['view', 'edit'] },
         { id: 'products', name: 'المنتجات والمخزن', actions: ['view', 'create', 'edit', 'delete'] },
         { id: 'categories', name: 'التصنيفات', actions: ['view', 'create', 'edit', 'delete'] },
         // 'manage' is financial's own "full access" action (approvals, closing shifts,
@@ -103,10 +102,7 @@
         { id: 'users', name: 'إدارة المستخدمين والأدوار', actions: ['view', 'create', 'edit', 'delete'] },
         // Previously had no entry at all — store settings/policies pages were unreachable
         // for any role without superuser/master status.
-        { id: 'settings', name: 'إعدادات النظام', actions: ['view'] },
-        // Previously had no entry at all — the shipping/online-orders dashboard was
-        // unreachable for any role without superuser/master status.
-        { id: 'shipping', name: 'الشحن والتوصيل', actions: ['view', 'edit'] }
+        { id: 'settings', name: 'إعدادات النظام', actions: ['view'] }
     ];
 
     // Preload from backend JSON
@@ -175,11 +171,10 @@
         if (mod.id === 'pos') {
             const dineChecked = roleOrderTypesUnrestricted || roleAllowedOrderTypes.includes('dine_in');
             const takeawayChecked = roleOrderTypesUnrestricted || roleAllowedOrderTypes.includes('takeaway');
-            const deliveryChecked = roleOrderTypesUnrestricted || roleAllowedOrderTypes.includes('delivery');
             html += `
                 <div class="bg-gray-50 border-t border-gray-200 p-4">
                     <h5 class="text-xs font-bold text-gray-500 mb-3">أنواع الطلبات المسموحة لهذا الدور — اترك الكل محدداً لعدم التقييد، أو ألغِ تحديد "صالة" و"تيك أواي" لعمل دور دليفري فقط</h5>
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <label class="flex items-center gap-2 p-2.5 bg-white rounded-lg border cursor-pointer text-sm font-bold text-gray-700">
                             <input type="checkbox" name="role_allowed_order_type_dine_in" ${dineChecked ? 'checked' : ''} class="w-5 h-5 rounded">
                             صالة (Dine-in)
@@ -187,10 +182,6 @@
                         <label class="flex items-center gap-2 p-2.5 bg-white rounded-lg border cursor-pointer text-sm font-bold text-gray-700">
                             <input type="checkbox" name="role_allowed_order_type_takeaway" ${takeawayChecked ? 'checked' : ''} class="w-5 h-5 rounded">
                             تيك أواي
-                        </label>
-                        <label class="flex items-center gap-2 p-2.5 bg-white rounded-lg border cursor-pointer text-sm font-bold text-gray-700">
-                            <input type="checkbox" name="role_allowed_order_type_delivery" ${deliveryChecked ? 'checked' : ''} class="w-5 h-5 rounded">
-                            دليفري
                         </label>
                     </div>
                 </div>
@@ -201,10 +192,9 @@
         container.innerHTML += html;
     });
 
-    // A cashier role needs CRM access too — the delivery client phone-lookup/quick-create
-    // step (POS checkout) calls crm:view/crm:create directly, so a "pos"-only role used
-    // to 403 there with a confusing generic permission error the first time anyone hit
-    // checkout on a delivery order. Auto-grant crm view/create/edit (not delete — a
+    // A cashier role needs CRM access too — the customer phone-lookup/quick-create
+    // step calls crm:view/crm:create directly, so a "pos"-only role used to 403 there
+    // with a confusing generic permission error. Auto-grant crm view/create/edit (not delete — a
     // cashier shouldn't be able to delete customer records) the moment any pos checkbox
     // gets checked, same as ticking "تحديد الكل" on the pos module.
     function autoGrantCrmForPos() {

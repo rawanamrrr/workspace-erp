@@ -70,8 +70,7 @@ class Order(models.Model):
     DISCOUNT_TYPE_CHOICES = [('fixed', 'مبلغ ثابت'), ('percent', 'نسبة مئوية')]
 
     # payment_method has no choices= (free-text, derived from the split-payment fields —
-    # see submit_order_ajax), but shipping/dashboard.html's COD collection screen needs a
-    # fixed list to populate its method <select>.
+    # see submit_order_ajax); this is the fixed list of real methods.
     PAYMENT_METHODS = [
         ('cash', 'نقدي'),
         ('wallet', 'محفظة'),
@@ -95,11 +94,9 @@ class Order(models.Model):
     # --- Cafe/restaurant fields ---
     ORDER_TYPE_DINE_IN = 'dine_in'
     ORDER_TYPE_TAKEAWAY = 'takeaway'
-    ORDER_TYPE_DELIVERY = 'delivery'
     ORDER_TYPE_CHOICES = [
         (ORDER_TYPE_DINE_IN, 'صالة'),
         (ORDER_TYPE_TAKEAWAY, 'تيك أواي'),
-        (ORDER_TYPE_DELIVERY, 'دليفري'),
     ]
     order_type = models.CharField(max_length=10, choices=ORDER_TYPE_CHOICES, default=ORDER_TYPE_DINE_IN,
                                   db_index=True, verbose_name="نوع الطلب")
@@ -115,17 +112,6 @@ class Order(models.Model):
                                                         verbose_name="عدد الكراسي وقت الطلب")
     waiter = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
                                related_name='waiter_orders', verbose_name="الويتر")
-    driver = models.ForeignKey('restaurant.Driver', on_delete=models.SET_NULL, null=True, blank=True,
-                               related_name='deliveries', verbose_name="الطيار")
-    # Stamped the moment a flyer is assigned on the delivery dashboard — drives the
-    # live elapsed-timer on the order card (and, once frozen by CashCustody.created_at
-    # at settle time, the "total time out" shown on a closed delivery card).
-    driver_assigned_at = models.DateTimeField(null=True, blank=True, verbose_name="وقت تعيين الطيار")
-    # Stamped when the flyer returns and the order is settled (driver_return_settle) —
-    # the actual "closed" marker for the delivery dashboard. Deliberately separate from
-    # is_completed ("تم الدفع"/payment complete), which is already True at creation for
-    # any delivery order paid upfront, long before a driver is even assigned.
-    driver_settled_at = models.DateTimeField(null=True, blank=True, verbose_name="وقت استلام الطيار وتسليمه")
     # Running tab: True while the check is still open on a table and can receive more items.
     is_open = models.BooleanField(default=False, db_index=True, verbose_name="شيك مفتوح")
     service_charge = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'),
@@ -185,7 +171,6 @@ class Order(models.Model):
     subtotal_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="المجموع الفرعي")
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="الخصم")
     discount_type = models.CharField(max_length=10, choices=DISCOUNT_TYPE_CHOICES, default='fixed', verbose_name="نوع الخصم")
-    delivery_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="تكلفة التوصيل")
     total_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="الإجمالي النهائي")
     
     received_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="المبلغ المدفوع")
@@ -199,22 +184,7 @@ class Order(models.Model):
     # Salesman/rep credited with the sale, distinct from the cashier (Order.user) — Phase 6.8.
     salesman_name = models.CharField(max_length=100, blank=True, verbose_name="اسم البائع/المندوب")
     is_completed = models.BooleanField(default=True, verbose_name="تم الدفع")
-    is_online_order = models.BooleanField(default=False, verbose_name="طلب أونلاين")
-    notes = models.TextField(blank=True, verbose_name="ملاحظات / مقاسات")
-    shipping_address = models.TextField(blank=True, verbose_name="عنوان التوصيل/التفصيل")
-    
-    # Tailoring fields
-    TAILORING_STATUS_CHOICES = [
-        ('pending', 'لم يرسل بعد'),
-        ('sent', 'تم الإرسال للترزي'),
-        ('arrived', 'وصل من الترزي'),
-        ('delivered', 'تم التسليم للعميل'),
-    ]
-    is_tailoring = models.BooleanField(default=False, verbose_name="طلب تفصيل")
-    tailoring_type = models.CharField(max_length=200, blank=True, verbose_name="نوع التفصيل")
-    tailoring_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="تكلفة التفصيل")
-    tailoring_status = models.CharField(max_length=20, choices=TAILORING_STATUS_CHOICES, default='delivered', verbose_name="حالة التفصيل")
-    tailor_name = models.CharField(max_length=100, blank=True, verbose_name="اسم الترزي")
+    notes = models.TextField(blank=True, verbose_name="ملاحظات")
     
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاريخ الفاتورة")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="آخر تعديل")
@@ -401,7 +371,7 @@ class Order(models.Model):
                 'vat_number': get_policy('tax.vat_number') or ''}
 
     def service_charge_breakdown(self):
-        """Service-charge line for the receipt — dine-in only (None for takeaway/delivery,
+        """Service-charge line for the receipt — dine-in only (None for takeaway,
         same restriction compute_dine_in_service_charge already enforces when the order was
         created/edited).
 
@@ -675,7 +645,6 @@ class Draft(models.Model):
     customer = models.ForeignKey('crm.Customer', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="العميل")
     warehouse = models.ForeignKey('products.Warehouse', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="المخزن")
     cart_data = models.JSONField(default=list, verbose_name="بيانات السلة")
-    delivery_cost = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="تكلفة التوصيل")
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0.00, verbose_name="الخصم")
     discount_type = models.CharField(max_length=10, choices=Order.DISCOUNT_TYPE_CHOICES, default='fixed', verbose_name="نوع الخصم")
     notes = models.TextField(blank=True, verbose_name="ملاحظات")
@@ -702,7 +671,7 @@ class Draft(models.Model):
         else:
             applied_discount = self.discount
             
-        total = self.subtotal_amount - applied_discount + self.delivery_cost
+        total = self.subtotal_amount - applied_discount
         if total < 0:
             return Decimal('0')
         return total
@@ -728,7 +697,6 @@ class Draft(models.Model):
             'customer_name': f"{self.customer.first_name} {self.customer.last_name}" if self.customer else 'عميل نقدي',
             'warehouse_id': self.warehouse.id if self.warehouse else None,
             'cart_data': self.cart_data or [],
-            'delivery_cost': float(self.delivery_cost),
             'discount': float(self.discount),
             'discount_type': self.discount_type,
             'notes': self.notes or '',
@@ -741,66 +709,6 @@ class Draft(models.Model):
             'created_at': self.created_at.isoformat(),
         }
 
-class Quotation(models.Model):
-    """Customer price quotation / عرض سعر (Phase 6.2).
-
-    A non-committal document (no stock or financial impact). It has its own number
-    (QUO-YYYY-NNNNN), line items, a validity date, and a status the seller advances
-    manually. When accepted, the cashier rings it up in the POS.
-    """
-    STATUS_DRAFT = 'draft'
-    STATUS_SENT = 'sent'
-    STATUS_ACCEPTED = 'accepted'
-    STATUS_REJECTED = 'rejected'
-    STATUS_CONVERTED = 'converted'
-    STATUS_CHOICES = [
-        (STATUS_DRAFT, 'مسودة'), (STATUS_SENT, 'مُرسل'),
-        (STATUS_ACCEPTED, 'مقبول'), (STATUS_REJECTED, 'مرفوض'),
-        (STATUS_CONVERTED, 'تحوّل لفاتورة'),
-    ]
-    number = models.CharField(max_length=30, unique=True, null=True, blank=True, db_index=True, verbose_name="رقم العرض")
-    customer = models.ForeignKey('crm.Customer', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="العميل")
-    customer_name = models.CharField(max_length=200, blank=True, default='', verbose_name="اسم العميل (نصي)")
-    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_DRAFT, verbose_name="الحالة")
-    valid_until = models.DateField(null=True, blank=True, verbose_name="صالح حتى")
-    notes = models.TextField(blank=True, default='', verbose_name="ملاحظات")
-    converted_order = models.ForeignKey('Order', on_delete=models.SET_NULL, null=True, blank=True, related_name='from_quotation', verbose_name="الفاتورة الناتجة")
-    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, verbose_name="أنشأها")
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاريخ الإنشاء")
-
-    class Meta:
-        ordering = ['-created_at']
-        verbose_name = "عرض سعر"
-        verbose_name_plural = "عروض الأسعار"
-
-    @property
-    def display_number(self):
-        return self.number or f"QUO#{self.id}"
-
-    @property
-    def total(self):
-        return sum((i.line_total for i in self.items.all()), Decimal('0.00'))
-
-    @property
-    def display_customer(self):
-        if self.customer:
-            return f"{self.customer.first_name} {self.customer.last_name}"
-        return self.customer_name or 'عميل غير محدد'
-
-    def __str__(self):
-        return self.display_number
-
-
-class QuotationItem(models.Model):
-    quotation = models.ForeignKey(Quotation, on_delete=models.CASCADE, related_name='items')
-    product = models.ForeignKey('products.Product', on_delete=models.SET_NULL, null=True, verbose_name="الصنف")
-    description = models.CharField(max_length=200, blank=True, default='', verbose_name="وصف")
-    quantity = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('1'))
-    unit_price = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0'))
-
-    @property
-    def line_total(self):
-        return (self.quantity or Decimal('0')) * (self.unit_price or Decimal('0'))
 
 
 class Expense(models.Model):
@@ -952,86 +860,4 @@ class SavedOrderItem(models.Model):
     def __str__(self):
         return f"{self.product_id} x{self.quantity}"
 
-
-class Reservation(models.Model):
-    """A stock reservation / sale order for a customer (Phase 6.3).
-
-    Holds stock (without deducting it) until converted to an invoice. While OPEN, the
-    reserved quantities reduce the available stock shown/enforced in the POS. An optional
-    deposit (عربون) is recorded as a customer credit. Converting creates a normal Order
-    and marks the reservation CONVERTED; cancelling releases the hold.
-    """
-    STATUS_OPEN = 'OPEN'
-    STATUS_CONVERTED = 'CONVERTED'
-    STATUS_CANCELLED = 'CANCELLED'
-    STATUS_CHOICES = [
-        (STATUS_OPEN, 'محجوز (مفتوح)'),
-        (STATUS_CONVERTED, 'تم التحويل لفاتورة'),
-        (STATUS_CANCELLED, 'ملغي'),
-    ]
-
-    reservation_number = models.CharField(max_length=30, unique=True, null=True, blank=True,
-                                          db_index=True, verbose_name="رقم الحجز")
-    customer = models.ForeignKey('crm.Customer', on_delete=models.PROTECT,
-                                 related_name='reservations', verbose_name="العميل")
-    warehouse = models.ForeignKey('products.Warehouse', on_delete=models.PROTECT,
-                                  related_name='reservations', verbose_name="المخزن")
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=STATUS_OPEN,
-                              db_index=True, verbose_name="الحالة")
-    deposit_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'),
-                                         verbose_name="العربون")
-    notes = models.TextField(blank=True, verbose_name="ملاحظات")
-    expiry_date = models.DateField(null=True, blank=True, verbose_name="تاريخ انتهاء الحجز")
-    converted_order = models.ForeignKey('Order', on_delete=models.SET_NULL, null=True, blank=True,
-                                        related_name='from_reservation', verbose_name="الفاتورة الناتجة")
-    created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, verbose_name="أنشأه")
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاريخ الحجز")
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-created_at']
-        verbose_name = "حجز"
-        verbose_name_plural = "الحجوزات"
-
-    def __str__(self):
-        return f"{self.reservation_number or self.id} - {self.customer}"
-
-    @property
-    def total_amount(self):
-        return sum((i.quantity * i.unit_price for i in self.items.all()), Decimal('0.00'))
-
-    @property
-    def display_number(self):
-        return self.reservation_number or f"#{self.id}"
-
-
-class ReservationItem(models.Model):
-    reservation = models.ForeignKey(Reservation, on_delete=models.CASCADE,
-                                    related_name='items', verbose_name="الحجز")
-    product = models.ForeignKey('products.Product', on_delete=models.PROTECT, verbose_name="المنتج")
-    quantity = models.DecimalField(max_digits=10, decimal_places=2, default=1, verbose_name="الكمية")
-    unit_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'), verbose_name="سعر الوحدة")
-
-    @property
-    def line_total(self):
-        return self.quantity * self.unit_price
-
-    def __str__(self):
-        return f"{self.product_id} x{self.quantity}"
-
-
-def reserved_quantities(warehouse_id, exclude_reservation_id=None):
-    """Map {product_id: reserved_qty} of OPEN reservations in a warehouse (Phase 6.3).
-
-    Used by the POS to compute available stock = on-hand − reserved. `exclude_reservation_id`
-    drops one reservation from the total (so converting it can consume its own held stock).
-    """
-    from django.db.models import Sum as _Sum
-    qs = ReservationItem.objects.filter(
-        reservation__warehouse_id=warehouse_id,
-        reservation__status=Reservation.STATUS_OPEN,
-    )
-    if exclude_reservation_id:
-        qs = qs.exclude(reservation_id=exclude_reservation_id)
-    rows = qs.values('product_id').annotate(q=_Sum('quantity'))
-    return {r['product_id']: (r['q'] or Decimal('0.00')) for r in rows}
+

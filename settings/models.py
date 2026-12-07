@@ -3,7 +3,7 @@ from django.db import models
 from .market_profiles import MARKET_TYPE_CHOICES as _MARKET_TYPE_CHOICES
 
 class SystemSetting(models.Model):
-    # Single source of truth lives in settings/market_profiles.py (the MarketProfile engine).
+    # One fixed profile (workspace + cafe) — see settings/market_profiles.py.
     MARKET_TYPE_CHOICES = _MARKET_TYPE_CHOICES
 
     shop_name = models.CharField(max_length=200, default="DigiFlow", verbose_name="اسم المحل")
@@ -13,11 +13,12 @@ class SystemSetting(models.Model):
     address = models.TextField(blank=True, default="", verbose_name="العنوان")
     phone = models.CharField(max_length=50, blank=True, default="01000000000", verbose_name="أرقام الهاتف")
     
-    # Market Type (NEW)
+    # Kept as a column for older data/scripts; it always holds 'workspace' and no longer
+    # changes how the system behaves.
     market_type = models.CharField(
         max_length=20,
         choices=MARKET_TYPE_CHOICES,
-        default='clothes',
+        default='workspace',
         verbose_name="نوع المتجر / السوق"
     )
     is_market_type_locked = models.BooleanField(

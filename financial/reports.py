@@ -227,8 +227,8 @@ def vat_report(date_from=None, date_to=None):
     Touches no checkout logic; if the configured rate is 0 the report simply shows zeros.
 
     Only orders that have actually been paid (Order.is_completed=True) count — a
-    waiter's open dine-in tab (sent to the kitchen but not yet closed/paid) or an
-    unsettled cash-on-delivery order must not show up as sales/VAT before any money
+    waiter's open dine-in tab (sent to the kitchen but not yet closed/paid) must
+    not show up as sales/VAT before any money
     has actually changed hands.
     """
     from settings.policies import get_policy

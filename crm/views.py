@@ -408,26 +408,11 @@ def customer_detail(request, pk):
         })
     # Running balance per row (positive = customer owes; negative = credit), oldest→newest,
     # starting from the opening balance. Each row moves the balance by (total − paid).
-    #
-    # Cash-on-delivery orders are unpaid at sale time by design (the driver collects at
-    # the door) — until the driver settles up, any still-outstanding shortfall on one is
-    # the driver's liability, not credit extended to this customer, so it must not move
-    # the running balance. Only the unpaid *shortfall* is suppressed though — a delivery
-    # order that's already fully (or over-) paid (e.g. paid up front, driver_settled_at
-    # just never got stamped) must still move the balance normally, or a real payment on
-    # it would vanish from the running total entirely. Same rule as Customer.get_balance()
-    # /order_invoice_debt(), so this ledger's running total reconciles with the balance
-    # figure shown elsewhere on the page instead of drifting past it.
     opening = Decimal(str(customer.opening_balance or '0.00'))
-    unsettled_cod_ids = {
-        o.id for o in real_orders if o.is_online_order and not o.driver_settled_at
-    }
     ledger.sort(key=lambda x: x['date'])
     _run = opening
     for e in ledger:
         diff = e['total'] - e['paid']
-        if e['type'] == 'order' and e['id'] in unsettled_cod_ids and diff > 0:
-            diff = Decimal('0.00')
         _run += diff
         e['running'] = _run
     ledger.sort(key=lambda x: x['date'], reverse=True)
@@ -728,7 +713,7 @@ def customer_delete(request, pk):
 
 
 # ─────────────────────────────────────────────
-#  POS delivery-screen quick client lookup/create (phone-first flow)
+#  Quick client lookup/create by phone (used by the open-bill screen)
 # ─────────────────────────────────────────────
 
 
@@ -744,14 +729,14 @@ def _require_crm_or_pos(request, action):
 
 
 @login_required
-# Reachable from the CRM screens and from the POS/waiter phone-first delivery flow, so the
+# Reachable from the CRM screens and from the waiter phone-first flow, so the
 # test is a plain OR of the two, not require_granular_action. That decorator stops
 # consulting its fallback as soon as the module appears in direct_permissions -- and the
 # per-user page writes an entry for every module on every save, so a cashier whose sidebar
 # had ever been saved would silently lose this again.
 def customer_lookup_by_phone(request):
     _require_crm_or_pos(request, 'view')
-    """Used by the POS delivery screen: enter a phone number, get back the matching
+    """Used by the open-bill screen: enter a phone number, get back the matching
     customer (name/address/phone2) if one already exists, so the cashier never has to
     retype anything already on file."""
     phone = (request.GET.get('phone') or '').strip()
@@ -779,7 +764,7 @@ def customer_lookup_by_phone(request):
 @require_POST
 def customer_quick_create(request):
     _require_crm_or_pos(request, 'create')
-    """Creates a customer from the delivery-screen "no existing client" form. The phone
+    """Creates a customer from the "no existing client" form. The phone
     number was already entered on the lookup screen, so it's taken as-is here rather than
     asked for again."""
     try:
@@ -821,7 +806,7 @@ def customer_quick_create(request):
 @require_POST
 def customer_quick_update(request, pk):
     _require_crm_or_pos(request, 'edit')
-    """Inline "تعديل" from the delivery-screen lookup result — edits name/address/phone2
+    """Inline "تعديل" from the phone lookup result — edits name/address/phone2
     without leaving the POS screen."""
     customer = get_object_or_404(Customer, pk=pk)
     try:

@@ -18,10 +18,9 @@ from django.template.loader import render_to_string
 from products.models import Product, Category, StockTransaction, Warehouse, WarehouseStock
 from crm.models import Customer
 from settings.models import SystemSetting
-from .models import Order, OrderItem, Expense, ReturnInvoice, ReturnItem, OtherIncome, CashSettlement, Draft, SavedOrder, SavedOrderItem, Reservation, ReservationItem, DocumentSequence
+from .models import Order, OrderItem, Expense, ReturnInvoice, ReturnItem, OtherIncome, CashSettlement, Draft, SavedOrder, SavedOrderItem, DocumentSequence
 from .services import cart_product_id  # one definition of a cart line's product
 from .forms import ExpenseForm, OtherIncomeForm, CashSettlementForm
-from shipping.models import Shipment 
 
 # --- Financial Integration Imports ---
 from .utils import record_sale_transaction, get_active_shift, get_or_create_active_shift
@@ -203,31 +202,23 @@ def pos_view(request):
                        .order_by('number') if active_warehouse else Table.objects.none())
 
     # Build customer balance map for POS display. Calls each customer's own
-    # get_balance() directly instead of a hand-rolled reimplementation of its formula —
-    # a prior duplicate here had drifted out of sync (it predated the COD-shortfall
-    # exclusion added to get_balance(), so a customer with only pending
-    # cash-on-delivery orders showed a large debt in this POS dropdown while their CRM
-    # profile page — which does call get_balance() — correctly showed them settled).
+    # get_balance() directly instead of a hand-rolled reimplementation of its formula,
+    # so this dropdown can never drift from the balance the CRM profile page shows.
     customer_balances = {c.id: round(float(c.get_balance()), 2) for c in customers}
 
     products_data = []
     if active_warehouse:
         # Fetch products and annotate with stock from the SELECTED warehouse
         active_products = Product.objects.filter(is_active=True, is_raw_material=False).prefetch_related('price_breaks')
-        # Phase 6.3: stock held by OPEN reservations is not available for normal sale.
-        # When converting a reservation (?reservation=ID), exclude its hold so its items
-        # show as available for this very conversion.
-        from .models import reserved_quantities
-        _reserved = reserved_quantities(active_warehouse.id, exclude_reservation_id=request.GET.get('reservation'))
         for p in active_products:
             # Get stock for this specific warehouse
             ws = WarehouseStock.objects.filter(product=p, warehouse=active_warehouse).first()
-            qty = (ws.quantity if ws else 0) - _reserved.get(p.id, 0)  # available = on-hand − reserved
+            qty = ws.quantity if ws else 0
 
             # Always show the product (searchable/findable) — the "نفد" badge already
             # renders when stock_quantity <= 0. Whether it can actually be ADDED to the cart
             # is a separate check (POS_POLICIES.negativeStockAllowed / blockWhenOutOfStock).
-            p.stock_quantity = qty # OVERRIDE the global stock with available (local − reserved)
+            p.stock_quantity = qty  # OVERRIDE the global stock with this warehouse's stock
             products_data.append(p)
     else:
         # Fallback if no warehouse set up yet
@@ -259,7 +250,6 @@ def pos_view(request):
                 'customer_name': f"{order.customer.first_name} {order.customer.last_name}" if order.customer else "عميل نقدي",
                 'discount': float(order.discount),
                 'discount_type': order.discount_type,
-                'delivery_cost': float(order.delivery_cost),
                 'notes': order.notes,
                 'warehouse_id': order.warehouse.id if order.warehouse else (active_warehouse.id if active_warehouse else None),
                 # --- FIX #1: Include payment split so frontend can pre-fill the payment modal ---
@@ -269,7 +259,6 @@ def pos_view(request):
                 'instapay_paid': float(order.instapay_paid),
                 'visa_paid': float(order.visa_paid),
                 'received_amount': float(order.received_amount),
-                'driver_id': order.driver_id,
                 'table_id': order.table_id,
                 'order_type': order.order_type,
                 # ----------------------------------------------------------------------------------
@@ -309,13 +298,6 @@ def pos_view(request):
                 {'t': b.customer_type, 'q': float(b.min_quantity), 'p': float(b.unit_price)}
                 for b in brs
             ]
-
-    # Active delivery drivers for this branch — POS lets the cashier assign one directly
-    # at order-creation time instead of the old 2-step "create order, then separately go
-    # to the delivery dashboard to assign a driver" flow.
-    from restaurant.models import Driver
-    drivers = (Driver.objects.filter(branch=active_warehouse, is_active=True).order_by('name')
-               if active_warehouse else Driver.objects.none())
 
     # Fixed-choice modifier groups (مستوى السكر، إضافات...) per product — same picker
     # the waiter cart already uses, now shared with the cashier POS too.
@@ -372,7 +354,6 @@ def pos_view(request):
         'can_open_shift': cashier_can_open_shift(request.user),
         'can_close_shift': cashier_can_close_shift(request.user),
         'suggested_start_balance': (_suggested_shift_start_balance() if current_shift is None else None),
-        'drivers': drivers,
         'modifier_map_json': modifier_map_json,
         # Product ids with an active recipe — lets the POS page skip the recipe-stock
         # check entirely for products that have no recipe at all (most of the catalog),
@@ -380,10 +361,10 @@ def pos_view(request):
         'recipe_product_ids_json': json.dumps(list(_recipe_product_ids())),
         'allowed_order_types': (request.user.profile.allowed_order_types_list()
                                  if getattr(request.user, 'profile', None) else
-                                 ['dine_in', 'takeaway', 'delivery']),
+                                 ['dine_in', 'takeaway']),
         # "تحويل" and "تعديل كمية" in the POS toolbar's "المزيد" menu are warehouse/stock
         # management tools, not order-taking — hide them for a cashier with no products
-        # access at all (e.g. a delivery-only role) instead of showing buttons that just
+        # access at all instead of showing buttons that just
         # 403 when clicked. Mirrors the exact permission each button's own endpoint
         # enforces (products/views.py: pos_bulk_transfer_api / bulk_transaction_create).
         'can_pos_transfer': has_granular_action(request.user, 'pos', 'transfer', 'products', 'view'),
@@ -398,21 +379,6 @@ def pos_view(request):
         'dine_in_tables': dine_in_tables,
     }
     context['allowed_order_types_json'] = json.dumps(context['allowed_order_types'])
-    def _parse_delivery_price_options(raw):
-        options = []
-        for token in (raw or '').split(','):
-            token = token.strip()
-            if not token:
-                continue
-            try:
-                value = float(token)
-            except ValueError:
-                continue
-            if value > 0:
-                options.append(value)
-        return options
-    context['delivery_price_options_json'] = json.dumps(
-        _parse_delivery_price_options(get_policy('sales.delivery_price_options')))
     context['dine_in_tables_json'] = json.dumps([
         {'id': t.id, 'number': t.number, 'status': t.status, 'occupied': t.status != 'free'}
         for t in dine_in_tables
@@ -520,192 +486,6 @@ def delete_saved_order(request, pk):
     return JsonResponse({'status': 'success'})
 
 
-# ── Phase 6.3: stock reservations / sale orders ─────────────────────────────────────
-
-@login_required
-@require_permission('pos', 'create')
-def create_reservation(request):
-    """Create a stock reservation from the POS cart for a customer.
-
-    Holds the items (they reduce available stock while OPEN). An optional deposit (عربون)
-    is recorded as a customer credit so it can be applied when the reservation is converted.
-    """
-    if request.method != 'POST':
-        return JsonResponse({'status': 'error', 'message': 'Invalid method'}, status=405)
-    data = json.loads(request.body)
-    customer_id = data.get('customer_id')
-    warehouse_id = data.get('warehouse_id')
-    items = data.get('items', [])
-    deposit = Decimal(str(data.get('deposit', 0) or 0))
-    notes = (data.get('notes') or '').strip()
-
-    if not customer_id:
-        return JsonResponse({'status': 'error', 'message': 'يجب اختيار عميل للحجز.'})
-    if not warehouse_id:
-        return JsonResponse({'status': 'error', 'message': 'لم يتم تحديد المخزن.'})
-    if not items:
-        return JsonResponse({'status': 'error', 'message': 'السلة فارغة.'})
-    customer = Customer.objects.filter(id=customer_id).first()
-    warehouse = Warehouse.objects.filter(id=warehouse_id, is_active=True).first()
-    if not customer or not warehouse:
-        return JsonResponse({'status': 'error', 'message': 'العميل أو المخزن غير موجود.'})
-
-    # A deposit (عربون) can't exceed the reservation total (deposit == total = fully prepaid).
-    res_total = Decimal('0')
-    for it in items:
-        res_total += Decimal(str(it.get('quantity') or it.get('qty', 1))) * Decimal(str(it.get('price', 0) or 0))
-    if deposit < 0:
-        return JsonResponse({'status': 'error', 'message': 'العربون لا يمكن أن يكون سالباً.'})
-    if deposit > res_total:
-        return JsonResponse({'status': 'error', 'message': f'العربون ({deposit:.2f}) أكبر من إجمالي الحجز ({res_total:.2f}).'})
-
-    with transaction.atomic():
-        res = Reservation.objects.create(
-            customer=customer, warehouse=warehouse,
-            deposit_amount=deposit, notes=notes, created_by=request.user,
-            reservation_number=DocumentSequence.next_number('SO'),
-        )
-        for it in items:
-            pid = cart_product_id(it)
-            if not pid:
-                continue
-            ReservationItem.objects.create(
-                reservation=res, product_id=pid,
-                quantity=Decimal(str(it.get('quantity') or it.get('qty', 1))),
-                unit_price=Decimal(str(it.get('price', 0) or 0)),
-            )
-        # Deposit (عربون) → customer ledger credit, usable at conversion (Phase 6.3).
-        if deposit > 0:
-            from crm.models import CustomerPayment
-            CustomerPayment.objects.create(
-                customer=customer, user=request.user, amount=deposit,
-                transaction_type='payment', payment_method='cash',
-                notes=f'عربون حجز {res.reservation_number}',
-                voucher_number=DocumentSequence.next_number('RV'),
-            )
-    return JsonResponse({'status': 'success', 'id': res.id, 'number': res.reservation_number})
-
-
-@login_required
-@require_permission('pos', 'view')
-def get_reservation(request, pk):
-    """Return a reservation's items for POS prefill (convert-to-invoice)."""
-    res = Reservation.objects.filter(pk=pk).first()
-    if not res:
-        return JsonResponse({'status': 'error', 'message': 'الحجز غير موجود.'}, status=404)
-    items = [{
-        'product_id': i.product_id,
-        'name': i.product.name if i.product else '',
-        'quantity': float(i.quantity),
-        'unit_price': float(i.unit_price),
-    } for i in res.items.select_related('product').all()]
-    return JsonResponse({
-        'status': 'ok', 'id': res.id, 'number': res.reservation_number,
-        'customer_id': res.customer_id, 'status_val': res.status, 'items': items,
-    })
-
-
-@login_required
-@require_permission('pos', 'create')
-def cancel_reservation(request, pk):
-    """Cancel an open reservation (releases the held stock automatically)."""
-    if request.method != 'POST':
-        return JsonResponse({'status': 'error', 'message': 'Invalid method'}, status=405)
-    res = Reservation.objects.filter(pk=pk).first()
-    if res and res.status == Reservation.STATUS_OPEN:
-        res.status = Reservation.STATUS_CANCELLED
-        res.save(update_fields=['status'])
-    return JsonResponse({'status': 'success'})
-
-
-@login_required
-@require_granular_action('sales', 'reservations', 'pos', 'view')
-def reservation_list(request):
-    """List reservations (newest first), filterable by status."""
-    status = request.GET.get('status', '')
-    qs = Reservation.objects.select_related('customer', 'warehouse').all()
-    if status:
-        qs = qs.filter(status=status)
-    return render(request, 'sales/reservation_list.html', {
-        'reservations': qs, 'status': status, 'title': 'الحجوزات',
-    })
-
-
-@login_required
-@require_permission('pos', 'view')
-def reservation_detail(request, pk):
-    res = get_object_or_404(Reservation, pk=pk)
-    return render(request, 'sales/reservation_detail.html', {
-        'res': res, 'items': res.items.select_related('product').all(),
-        'title': f'حجز {res.display_number}',
-    })
-
-@login_required
-@require_granular_action('pos', 'mobile', 'pos', 'view')
-def pos_mobile(request):
-    """
-    Mobile-Specific POS View.
-    Allows selecting a specific warehouse via 'warehouse_id' GET parameter.
-    """
-    categories = Category.objects.all()
-    customers = Customer.objects.all()
-    sys_settings = SystemSetting.objects.first()
-    
-    # --- WAREHOUSE SELECTION LOGIC ---
-    warehouses = Warehouse.objects.filter(is_active=True, is_sales_point=True)
-    
-    if not request.user.is_superuser:
-        profile = request.user.profile
-        if profile.allowed_warehouses.exists():
-            warehouses = warehouses.filter(id__in=profile.allowed_warehouses.all())
-    
-    active_warehouse = None
-    warehouse_id = request.GET.get('warehouse_id')
-    
-    if warehouse_id:
-        active_warehouse = warehouses.filter(id=warehouse_id).first()
-    
-    if not active_warehouse and warehouses.exists():
-        active_warehouse = warehouses.first()
-
-    products_data = []
-    if active_warehouse:
-        active_products = Product.objects.filter(is_active=True)
-        for p in active_products:
-            ws = WarehouseStock.objects.filter(product=p, warehouse=active_warehouse).first()
-            qty = ws.quantity if ws else 0
-            # Always show the product — the "نفد" badge already renders when stock <= 0.
-            p.stock_quantity = qty
-            products_data.append(p)
-    else:
-        products_data = Product.objects.filter(is_active=True)
-    # ----------------------------------
-
-    # Simple Shift Check — GLOBAL
-    current_shift = get_active_shift()
-    
-    # ALL active products for transfer/movement modals (not filtered by warehouse stock)
-    all_active_products = Product.objects.filter(is_active=True).order_by('name')
-    all_warehouses = Warehouse.objects.filter(is_active=True)
-
-    context = {
-        'categories': categories,
-        'products': products_data,
-        'all_products': all_active_products,
-        'customers': customers,
-        'title': 'موبايل كاشير',
-        'sys_settings': sys_settings,
-        'current_shift': current_shift,
-        'warehouses': warehouses,
-        'all_warehouses': all_warehouses,
-        'active_warehouse': active_warehouse,
-        'require_open_shift': get_policy('shifts.require_open_shift_before_sales'),
-        'can_open_shift': cashier_can_open_shift(request.user),
-        'can_close_shift': cashier_can_close_shift(request.user),
-    }
-    return render(request, 'sales/pos_mobile.html', context)
-
-
 def _serialize_cart_items(raw_items):
     serialized_items = []
     for item in raw_items or []:
@@ -757,7 +537,6 @@ def save_draft_ajax(request):
 
         discount = Decimal(str(data.get('discount', 0) or 0))
         discount_type = data.get('discount_type', 'fixed')
-        delivery_cost = Decimal(str(data.get('delivery_cost', 0) or 0))
         notes = data.get('notes', '')
 
         if draft_id:
@@ -772,7 +551,6 @@ def save_draft_ajax(request):
         draft.cart_data = cart_data
         draft.discount = discount
         draft.discount_type = discount_type
-        draft.delivery_cost = delivery_cost
         draft.notes = notes
         
         # Save split payment state to draft
@@ -894,7 +672,6 @@ def submit_order_ajax(request):
                 return JsonResponse({'status': 'error', 'message': 'لا يمكن إتمام البيع بدون فتح وردية أولاً. يرجى فتح وردية من لوحة التحكم أو الخزنة.'})
             discount = Decimal(str(data.get('discount', 0)))
             discount_type = data.get('discount_type', 'fixed')
-            delivery_cost = Decimal(str(data.get('delivery_cost', 0)))
             notes = data.get('notes', '')
             applied_deal_id = data.get('applied_deal_id')
             # POS "تسجيل سريع" button: a walk-in sale the cashier wants recorded (stock
@@ -932,39 +709,20 @@ def submit_order_ajax(request):
             elif cash_paid == 0 and wallet_paid == 0 and instapay_paid == 0 and visa_paid > 0:
                 payment_method = 'visa'
             
-            # Online Order Flag
-            is_online = data.get('is_online', False)
             linked_draft_id = data.get('linked_draft_id')
-            reservation_id = data.get('reservation_id')  # Phase 6.3: converting a reservation
-            driver_id = data.get('driver_id') or None
 
             # Customer handling
             customer = None
             if customer_id:
                 customer = Customer.objects.filter(id=customer_id).first()
 
-            # Any order with a delivery cost is a shipping order too, even if the cashier
-            # forgot to flip the "طلب أونلاين" toggle — both need a named customer with a
-            # real phone + address so the shipment/invoice/dashboard have somewhere to go.
-            requires_shipping = bool(is_online) or delivery_cost > 0
-            if requires_shipping:
-                if not customer:
-                    return JsonResponse({'status': 'error', 'message': 'يجب اختيار عميل مسجل لطلبات الأونلاين/الشحن.'})
-                if not (customer.phone or '').strip():
-                    return JsonResponse({'status': 'error', 'message': 'رقم هاتف العميل مطلوب لطلبات الأونلاين/الشحن.'})
-                if not (customer.address or '').strip():
-                    return JsonResponse({'status': 'error', 'message': 'عنوان العميل مطلوب لطلبات الأونلاين/الشحن.'})
-
             # A cashier restricted to a subset of order types (see UserProfile.
             # allowed_order_types) can't create the others even by forging the payload —
             # the POS UI already hides the buttons for the disallowed ones, this is the
-            # server-side half of that same restriction. `driver_id` alone (without the
-            # "طلب أونلاين" toggle or a delivery cost) also forces delivery — same as the
-            # order_type resolution at Order() creation below — so it's checked here too.
-            _resolved_order_type = (Order.ORDER_TYPE_DELIVERY if (requires_shipping or driver_id)
-                                     else (data.get('order_type') if data.get('order_type') in
-                                           (Order.ORDER_TYPE_DINE_IN, Order.ORDER_TYPE_TAKEAWAY)
-                                           else Order.ORDER_TYPE_DINE_IN))
+            # server-side half of that same restriction.
+            _resolved_order_type = (data.get('order_type') if data.get('order_type') in
+                                    (Order.ORDER_TYPE_DINE_IN, Order.ORDER_TYPE_TAKEAWAY)
+                                    else Order.ORDER_TYPE_DINE_IN)
             _profile = getattr(request.user, 'profile', None)
             if _profile is not None and _resolved_order_type not in _profile.allowed_order_types_list():
                 return JsonResponse({'status': 'error',
@@ -1145,10 +903,6 @@ def submit_order_ajax(request):
                 # --- 0. PRE-CHECK STOCK ---
                 # This ensures we don't start creating the order if any item is out of stock
                 # improving consistency and UX.
-                # Phase 6.3: stock held by OPEN reservations is unavailable, except the one
-                # being converted (its held stock is what this very sale consumes).
-                from .models import reserved_quantities
-                _reserved = reserved_quantities(warehouse.id, exclude_reservation_id=reservation_id)
                 _neg_ok = _policy('sales.allow_negative_stock') or (profile and profile.allows_below_zero_stock())
                 _recipe_ids = set(_recipe_product_ids())
                 for item in cart_items:
@@ -1187,7 +941,7 @@ def submit_order_ajax(request):
                         deduction_qty = qty / Decimal(str(strips_per_box))
 
                     wh_stock, created = WarehouseStock.objects.get_or_create(warehouse=warehouse, product=product)
-                    available = wh_stock.quantity - _reserved.get(product.id, Decimal('0'))
+                    available = wh_stock.quantity
                     # Layer 2: 'block_sale_when_out_of_stock' blocks zero-stock items even if
                     # negative stock is otherwise allowed; 'allow_negative_stock' lets a sale
                     # exceed the available quantity. Defaults preserve the original behavior.
@@ -1195,14 +949,6 @@ def submit_order_ajax(request):
                         raise Exception(f"الصنف نفد من المخزون في {warehouse.name}: {product.name}")
                     if available < deduction_qty and not _neg_ok:
                         raise Exception(f"الكمية غير متوفرة في {warehouse.name} للصنف: {product.name} (المتاح: {available})")
-
-                # A driver picked in the POS at creation time makes this a delivery order —
-                # only accept one that actually belongs to this branch (a driver dropdown is
-                # scoped to active_warehouse, but the POST body isn't trusted blindly).
-                driver = None
-                if driver_id:
-                    from restaurant.models import Driver
-                    driver = Driver.objects.filter(id=driver_id, branch=warehouse, is_active=True).first()
 
                 # Dine-in table picked directly at the cashier (Order.table — already used
                 # by the waiter table-map flow, just settable here too now). Scoped to this
@@ -1229,7 +975,6 @@ def submit_order_ajax(request):
                     warehouse=warehouse,  # FIX #1.7: persist the sale's warehouse
                     discount=discount,
                     discount_type=discount_type,
-                    delivery_cost=delivery_cost,
                     notes=notes,
                     salesman_name=(data.get('salesman_name') or '').strip()[:100],  # Phase 6.8
                     # Payment info
@@ -1241,44 +986,14 @@ def submit_order_ajax(request):
                     visa_paid=visa_paid,
                     credit_paid=credit_paid,
                     close_type=close_type,
-                    is_online_order=requires_shipping,
-                    # A driver assigned at POS time (or the online/delivery-cost flag) always
-                    # wins and routes this straight to the restaurant app's delivery dashboard
-                    # (driver cash-custody flow) — otherwise the cashier's own صالة/تيك أواي
-                    # pick from the POS is used.
-                    order_type=(Order.ORDER_TYPE_DELIVERY if (driver or requires_shipping)
-                                else (data.get('order_type') if data.get('order_type') in
-                                      (Order.ORDER_TYPE_DINE_IN, Order.ORDER_TYPE_TAKEAWAY)
-                                      else Order.ORDER_TYPE_DINE_IN)),
-                    # Only a dine-in order is ever tied to a physical table — a takeaway/
-                    # delivery order with a stray table_id in the payload just ignores it.
-                    table=(table if not (driver or requires_shipping)
-                           and data.get('order_type') == Order.ORDER_TYPE_DINE_IN else None),
-                    table_seats_snapshot=(table.seats if table and not (driver or requires_shipping)
-                                          and data.get('order_type') == Order.ORDER_TYPE_DINE_IN else None),
-                    driver=driver,
-                    # Tailoring (if any)
-                    is_tailoring=data.get('is_tailoring', False),
-                    tailoring_type=data.get('tailoring_type', ''),
-                    tailoring_cost=Decimal(str(data.get('tailoring_cost', 0))),
-                    tailoring_status='pending' if data.get('is_tailoring') else 'delivered'
+                    order_type=_resolved_order_type,
+                    # Only a dine-in order is ever tied to a physical table — a takeaway
+                    # order with a stray table_id in the payload just ignores it.
+                    table=(table if _resolved_order_type == Order.ORDER_TYPE_DINE_IN else None),
+                    table_seats_snapshot=(table.seats if table and _resolved_order_type == Order.ORDER_TYPE_DINE_IN
+                                          else None),
                 )
                 order.save()
-
-                if driver:
-                    # on_commit, NOT inline: push_event goes through async_to_sync, which
-                    # BLOCKS this thread until the event loop picks it up. Running it here
-                    # (inside the open transaction) meant a checkout held its row locks —
-                    # including the one every other sale needs on the درج الكاشير Account —
-                    # for however long a network-ish call took, which is exactly how a busy
-                    # till went from "slow" to "completely frozen". Deferring it also means
-                    # a failed broadcast can no longer roll back a sale that already went
-                    # through. Same reasoning for every other push_event in this view.
-                    from restaurant.consumers import push_event
-                    _order_id, _driver_id = order.id, driver.id
-                    transaction.on_commit(lambda: push_event('delivery', warehouse.id, {
-                        'event': 'order_assigned', 'order_id': _order_id, 'driver_id': _driver_id,
-                    }))
 
                 # The number is assigned by Order.save() the moment the row is created,
                 # in one running sequence shared with the waiter screen — assigning a
@@ -1302,8 +1017,7 @@ def submit_order_ajax(request):
                 result = compute_discount_and_total(
                     subtotal, qualified_subtotal,
                     discount=discount, discount_type=discount_type,
-                    applied_deal=applied_deal, delivery_cost=delivery_cost,
-                    tailoring_cost=order.tailoring_cost,
+                    applied_deal=applied_deal,
                     order_type=order.order_type,
                     vat_rate=order.vat_rate_snapshot, vat_included=order.vat_included_snapshot,
                     cart_items=cart_items,
@@ -1319,13 +1033,6 @@ def submit_order_ajax(request):
                 # Completion Status
                 if order.remaining_amount <= 0:
                     order.is_completed = True
-                elif requires_shipping:
-                    # Cash-on-delivery: unpaid at sale time by design — the driver collects
-                    # this from the customer at the door and settles it back at the shop
-                    # (driver_return_settle), it's never real store credit extended to the
-                    # customer. Skip the "بيع آجل" gates (blacklist/credit-limit) entirely;
-                    # a registered customer with phone/address was already required above.
-                    order.is_completed = False
                 else:
                     # Layer 2: 'sales.require_customer_on_credit' — the store decides whether a
                     # credit/deferred sale (paid < total) needs a named customer. This is the
@@ -1362,7 +1069,7 @@ def submit_order_ajax(request):
                     # is_completed=True for its own آجل close, so mirror that here; otherwise
                     # dashboard/views.py's _exclude_unpaid_orders_q() (which gates on
                     # is_completed) permanently drops these from "القطع المباعة"/revenue,
-                    # unlike a genuinely unfinished dine-in tab or an unsettled COD delivery.
+                    # unlike a genuinely unfinished dine-in tab.
                     order.is_completed = True
 
                 # POS آجل button: fold the unpaid remainder into credit_paid AFTER the
@@ -1375,18 +1082,6 @@ def submit_order_ajax(request):
 
                 order.save()
 
-                # If it's an online/shipping order, automatically create a Shipment record
-                # so it shows up on لوحة متابعة الشحن والأونلاين regardless of whether the
-                # cashier used the toggle or just added a delivery cost.
-                if requires_shipping:
-                    Shipment.objects.get_or_create(
-                        order=order,
-                        defaults={
-                            'status': 'new',
-                            'delivery_type': 'shipping',
-                            'shipping_address': customer.address if customer and customer.address else (order.shipping_address or 'عنوان غير مسجل')
-                        }
-                    )
                 
                 # --- Financial Integration: Record Sale Transaction ---
                 record_sale_transaction(order, request.user)
@@ -1455,13 +1150,6 @@ def submit_order_ajax(request):
                         user=request.user,
                         status=Draft.STATUS_OPEN
                     ).update(status=Draft.STATUS_CLOSED)
-
-                # Phase 6.3: if this sale converts a reservation, close it and link the order.
-                if reservation_id:
-                    from .models import Reservation
-                    Reservation.objects.filter(
-                        id=reservation_id, status=Reservation.STATUS_OPEN
-                    ).update(status=Reservation.STATUS_CONVERTED, converted_order=order)
 
             # Get updated balance if a customer was selected
             updated_balance = 0
@@ -1533,47 +1221,6 @@ def create_customer_ajax(request):
     
     return JsonResponse({'status': 'error', 'message': 'Invalid request method'})
 
-@login_required
-@require_granular_action_open('sales', 'factory')
-def update_tailoring_status_ajax(request):
-    """
-    AJAX view to update tailoring status.
-    """
-    if request.method == 'POST':
-        try:
-            data = json.loads(request.body)
-            order_id = data.get('order_id')
-            new_status = data.get('status')
-            new_tailor_name = data.get('tailor_name')
-            new_tailoring_cost = data.get('tailoring_cost')
-
-            order = Order.objects.get(id=order_id)
-            order.tailoring_status = new_status
-            if new_tailor_name is not None:
-                order.tailor_name = new_tailor_name
-            if new_tailoring_cost not in (None, ''):
-                try:
-                    order.tailoring_cost = Decimal(str(new_tailoring_cost))
-                    if order.is_tailoring:
-                        order.subtotal_amount = order.tailoring_cost
-                        order.total_amount = order.tailoring_cost
-                except Exception:
-                    pass
-            order.save(update_fields=['tailoring_status', 'tailor_name', 'tailoring_cost',
-                                       'subtotal_amount', 'total_amount'])
-
-            # On delivery ("استلام"), auto-collect whatever's still owed on a work order.
-            if order.is_tailoring and new_status == 'delivered':
-                from .services import collect_tailoring_payment
-                remaining = order.total_amount - order.received_amount
-                if remaining > 0:
-                    collect_tailoring_payment(order, remaining, request.user,
-                                               note=f"تحصيل المتبقي عند الاستلام - أمر شغل #{order.id}")
-
-            return JsonResponse({'status': 'success'})
-        except Exception as e:
-            return JsonResponse({'status': 'error', 'message': str(e)})
-    return JsonResponse({'status': 'error', 'message': 'Invalid Method'})
 
 @login_required
 @require_granular_action_open('sales', 'orders')
@@ -1731,7 +1378,7 @@ def order_report(request):
     return render(request, 'sales/order_report.html', context)
 
 # Anyone who deals with orders may open and print one. Deliberately broad — a cashier
-# holds 'pos', a waiter holds 'waiter', a driver holds 'delivery', and each of them has a
+# holds 'pos', a waiter holds 'waiter', and each of them has a
 # legitimate reason to reach a receipt — but not unlimited: with only @login_required, an
 # account granted nothing at all could still read any invoice in the shop by typing its
 # URL, which is exactly what "show each user only what was selected for them" rules out.
@@ -1741,7 +1388,7 @@ def order_report(request):
 # 'kitchen' is not here either: the KDS never links to a priced sales invoice, it works
 # from the kitchen ticket, which has its own check. Leaving kitchen in let a kitchen
 # login walk /sales/orders/<id>/invoice/ by id and read every total in the shop.
-ORDER_FACING_MODULES = ('pos', 'sales', 'cashier', 'waiter', 'delivery')
+ORDER_FACING_MODULES = ('pos', 'sales', 'cashier', 'waiter')
 
 
 def _may_see_orders(user):
@@ -1804,167 +1451,10 @@ def order_invoice(request, pk):
         # Default/Thermal
         return render(request, 'sales/invoice.html', context)
 
-@login_required
-@require_granular_action_open('sales', 'factory')
-def factory_list(request):
-    orders = Order.objects.filter(is_tailoring=True).order_by('-created_at')
 
-    status = request.GET.get('status')
-    if status:
-        orders = orders.filter(tailoring_status=status)
 
-    context = {
-        'orders': orders,
-        'status_choices': Order.TAILORING_STATUS_CHOICES
-    }
-    return render(request, 'sales/factory_list.html', context)
 
-@login_required
-@require_granular_action_open('sales', 'factory_create')
-def factory_order_create(request):
-    """Standalone creation of a tailoring/work order (أمر شغل), independent of a POS checkout.
 
-    Used for jobs taken in without a full sale yet (e.g. measurements taken at the counter) —
-    total_amount stays 0 so it never inflates revenue reports; tailoring_cost just tracks the
-    job's value on the factory page itself.
-    """
-    from crm.models import Customer
-
-    if request.method == 'POST':
-        customer_id = request.POST.get('customer_id')
-        customer = Customer.objects.filter(pk=customer_id).first() if customer_id else None
-        tailoring_type = (request.POST.get('tailoring_type') or '').strip()
-        tailor_name = (request.POST.get('tailor_name') or '').strip()
-        notes = (request.POST.get('notes') or '').strip()
-        try:
-            tailoring_cost = Decimal(str(request.POST.get('tailoring_cost') or '0'))
-        except Exception:
-            tailoring_cost = Decimal('0')
-        try:
-            deposit_now = Decimal(str(request.POST.get('deposit_now') or '0'))
-        except Exception:
-            deposit_now = Decimal('0')
-
-        if not tailoring_type:
-            messages.error(request, 'يرجى إدخال نوع التفصيل.')
-        else:
-            from .services import collect_tailoring_payment
-            order = Order.objects.create(
-                user=request.user,
-                customer=customer,
-                is_tailoring=True,
-                tailoring_type=tailoring_type,
-                tailoring_cost=tailoring_cost,
-                tailoring_status='pending',
-                tailor_name=tailor_name,
-                notes=notes,
-                is_completed=False,
-                subtotal_amount=tailoring_cost,
-                total_amount=tailoring_cost,
-            )
-            if deposit_now > 0:
-                collect_tailoring_payment(order, deposit_now, request.user,
-                                           note=f"دفعة مقدمة أمر شغل #{order.id}")
-            messages.success(request, f'تم إنشاء أمر الشغل #{order.id} بنجاح.')
-            return redirect('factory_list')
-
-    customers = Customer.objects.order_by('first_name', 'last_name')[:500]
-    return render(request, 'sales/factory_order_create.html', {'customers': customers})
-
-@login_required
-@require_granular_action_open('sales', 'factory')
-def factory_order_edit(request, pk):
-    """Edit an existing tailoring/work order's details (type, cost, tailor, customer, notes, status)."""
-    from crm.models import Customer
-
-    order = get_object_or_404(Order, pk=pk, is_tailoring=True)
-
-    if request.method == 'POST':
-        customer_id = request.POST.get('customer_id')
-        tailoring_type = (request.POST.get('tailoring_type') or '').strip()
-        tailor_name = (request.POST.get('tailor_name') or '').strip()
-        notes = (request.POST.get('notes') or '').strip()
-        tailoring_status = request.POST.get('tailoring_status') or order.tailoring_status
-        try:
-            tailoring_cost = Decimal(str(request.POST.get('tailoring_cost') or '0'))
-        except Exception:
-            tailoring_cost = Decimal('0')
-        try:
-            deposit_now = Decimal(str(request.POST.get('deposit_now') or '0'))
-        except Exception:
-            deposit_now = Decimal('0')
-
-        if not tailoring_type:
-            messages.error(request, 'يرجى إدخال نوع التفصيل.')
-        else:
-            from .services import collect_tailoring_payment
-            order.customer = Customer.objects.filter(pk=customer_id).first() if customer_id else None
-            order.tailoring_type = tailoring_type
-            order.tailoring_cost = tailoring_cost
-            order.subtotal_amount = tailoring_cost
-            order.total_amount = tailoring_cost
-            order.tailor_name = tailor_name
-            order.notes = notes
-            order.tailoring_status = tailoring_status
-            order.save(update_fields=['customer', 'tailoring_type', 'tailoring_cost', 'subtotal_amount',
-                                       'total_amount', 'tailor_name', 'notes', 'tailoring_status'])
-
-            # Collect whatever the user is depositing right now.
-            if deposit_now > 0:
-                collect_tailoring_payment(order, deposit_now, request.user,
-                                           note=f"دفعة أمر شغل #{order.id}")
-            # On delivery ("استلام"), auto-collect whatever's still owed.
-            if tailoring_status == 'delivered':
-                remaining = order.total_amount - order.received_amount
-                if remaining > 0:
-                    collect_tailoring_payment(order, remaining, request.user,
-                                               note=f"تحصيل المتبقي عند الاستلام - أمر شغل #{order.id}")
-
-            messages.success(request, f'تم تعديل أمر الشغل #{order.id} بنجاح.')
-            return redirect('factory_list')
-
-    customers = Customer.objects.order_by('first_name', 'last_name')[:500]
-    return render(request, 'sales/factory_order_create.html', {
-        'customers': customers,
-        'order': order,
-        'status_choices': Order.TAILORING_STATUS_CHOICES,
-    })
-
-@login_required
-@require_granular_action_open('sales', 'factory')
-def factory_order_delete(request, pk):
-    """Delete a standalone work order. If it has any deposit/payment collected, the user
-    chooses whether to return that deposit to the customer:
-      - return_deposit='yes': the linked cash-drawer Transaction(s) are deleted too, which
-        reverses the account balance (Transaction.delete() handles that) — money leaves the
-        drawer, since it's going back to the customer.
-      - otherwise: the Transaction(s) stay as-is (shop keeps the deposit), only their order
-        FK is cleared by the DB (SET_NULL) when the order itself is deleted.
-    Either way the order disappears from أوامر الشغل and from the revenue dashboard total.
-    """
-    order = get_object_or_404(Order, pk=pk, is_tailoring=True)
-
-    if order.items.exists():
-        messages.error(request, 'لا يمكن حذف هذا الأمر لأنه مرتبط بفاتورة بيع فعلية (يحتوي على أصناف). استخدم المرتجعات بدلاً من ذلك.')
-        return redirect('factory_list')
-
-    if request.method == 'POST':
-        return_deposit = request.POST.get('return_deposit') == 'yes'
-        if return_deposit:
-            for tx in order.financial_transactions.all():
-                tx.delete()  # reverses the cash-drawer balance
-        order_id = order.id
-        order.delete()
-        messages.success(request, f'تم حذف أمر الشغل #{order_id} بنجاح.')
-
-    return redirect('factory_list')
-
-@login_required
-@require_granular_action_open('sales', 'factory')
-def factory_invoice(request, pk):
-    order = get_object_or_404(Order, pk=pk)
-    sys_settings = SystemSetting.objects.first()
-    return render(request, 'sales/factory_invoice.html', {'order': order, 'sys_settings': sys_settings})
 
 # --- NEW: AJAX Endpoint to fetch Order Details for Refund ---
 @login_required
@@ -2961,24 +2451,6 @@ def edit_order_ajax(request):
             if PeriodLock.is_locked(order.created_at) and not has_permission(request.user, 'financial', 'manage'):
                 return JsonResponse({'status': 'error', 'message': 'الفترة المحاسبية لهذه الفاتورة مغلقة، لا يمكن التعديل'}, status=403)
 
-            # Any order with a delivery cost is a shipping order too, even if the cashier forgot
-            # to flip the "طلب أونلاين" toggle — both need a named customer with a real phone +
-            # address. Validated here, BEFORE the stock-reversal/item-deletion steps below run,
-            # since this whole view is one @transaction.atomic block but its own try/except
-            # catches exceptions internally — an error raised after those destructive steps
-            # would still silently commit them.
-            _edit_customer_id = data.get('customer_id')
-            _edit_delivery_cost = Decimal(str(data.get('delivery_cost', 0) or 0))
-            requires_shipping = bool(data.get('is_online', False)) or _edit_delivery_cost > 0
-            if requires_shipping:
-                _edit_customer = Customer.objects.filter(id=_edit_customer_id).first() if _edit_customer_id else None
-                if not _edit_customer:
-                    return JsonResponse({'status': 'error', 'message': 'يجب اختيار عميل مسجل لطلبات الأونلاين/الشحن.'})
-                if not (_edit_customer.phone or '').strip():
-                    return JsonResponse({'status': 'error', 'message': 'رقم هاتف العميل مطلوب لطلبات الأونلاين/الشحن.'})
-                if not (_edit_customer.address or '').strip():
-                    return JsonResponse({'status': 'error', 'message': 'عنوان العميل مطلوب لطلبات الأونلاين/الشحن.'})
-
             # Phase 1.10: snapshot the invoice BEFORE editing so history is never lost.
             from .models import OrderRevision
             OrderRevision.objects.create(
@@ -2989,7 +2461,6 @@ def edit_order_ajax(request):
                 before_data={
                     'total': float(order.total_amount),
                     'discount': float(order.discount),
-                    'delivery_cost': float(order.delivery_cost),
                     'customer_id': order.customer_id,
                     'warehouse_id': order.warehouse_id,
                     'cash_paid': float(order.cash_paid),
@@ -3061,11 +2532,7 @@ def edit_order_ajax(request):
             
             order.discount = Decimal(str(data.get('discount', 0)))
             order.discount_type = data.get('discount_type', 'fixed')
-            order.delivery_cost = Decimal(str(data.get('delivery_cost', 0)))
             order.notes = data.get('notes', '')
-            # (Also fixes a bug: this used to set the nonexistent `order.is_online` attribute
-            # instead of the real field `is_online_order`, so it was never persisted.)
-            order.is_online_order = requires_shipping
             applied_deal_id = data.get('applied_deal_id')
             applied_deal = None
             if applied_deal_id:
@@ -3104,14 +2571,7 @@ def edit_order_ajax(request):
             # Resolved BEFORE compute_discount_and_total (not after, like the old code did)
             # so the dine-in service charge is computed against the order type this save
             # is actually landing on, not the stale one from before the edit.
-            _edit_driver_id = data.get('driver_id') or None
-            _edit_driver = None
-            if _edit_driver_id:
-                from restaurant.models import Driver
-                _edit_driver = Driver.objects.filter(id=_edit_driver_id, branch=new_wh, is_active=True).first()
-            if _edit_driver or requires_shipping:
-                new_order_type = Order.ORDER_TYPE_DELIVERY
-            elif data.get('order_type') in (Order.ORDER_TYPE_DINE_IN, Order.ORDER_TYPE_TAKEAWAY):
+            if data.get('order_type') in (Order.ORDER_TYPE_DINE_IN, Order.ORDER_TYPE_TAKEAWAY):
                 new_order_type = data.get('order_type')
             else:
                 new_order_type = order.order_type
@@ -3121,7 +2581,7 @@ def edit_order_ajax(request):
             profile = getattr(request.user, 'profile', None)
             # Same order-type restriction as submit_order_ajax — only enforced when the
             # edit is actually CHANGING the order type, so a restricted cashier can still
-            # save unrelated edits on an order that was already created as e.g. delivery
+            # save unrelated edits on an order that was already created as another type
             # by someone else (or by themselves before the restriction was set).
             if (profile is not None and new_order_type != order.order_type
                     and new_order_type not in profile.allowed_order_types_list()):
@@ -3153,8 +2613,7 @@ def edit_order_ajax(request):
             result = compute_discount_and_total(
                 total_amount, qualified_subtotal,
                 discount=order.discount, discount_type=order.discount_type,
-                applied_deal=applied_deal, delivery_cost=order.delivery_cost,
-                tailoring_cost=order.tailoring_cost,
+                applied_deal=applied_deal,
                 order_type=new_order_type,
                 vat_rate=order.vat_rate_snapshot, vat_included=order.vat_included_snapshot,
                 cart_items=new_items,
@@ -3177,10 +2636,6 @@ def edit_order_ajax(request):
                      raise Exception("لا يمكن تسجيل مديونية لعميل نقدي عام. يرجى اختيار عميل مسجل.")
                 order.is_completed = False
 
-            # A driver picked in the POS edit screen — same treatment as submit_order_ajax:
-            # only accept one that actually belongs to the order's (possibly just-changed)
-            # warehouse. Both already resolved above, before the service charge calc.
-            order.driver = _edit_driver
             order.order_type = new_order_type
 
             # Same table handling as submit_order_ajax's create path: only meaningful for
@@ -3195,26 +2650,6 @@ def edit_order_ajax(request):
 
             order.save()
 
-            if order.driver_id:
-                # Deferred to commit for the same reason as submit_order_ajax's own
-                # push_event calls — see the comment there.
-                from restaurant.consumers import push_event
-                _oid, _wid, _did = order.id, order.warehouse_id, order.driver_id
-                transaction.on_commit(lambda: push_event('delivery', _wid, {
-                    'event': 'order_assigned', 'order_id': _oid, 'driver_id': _did,
-                }))
-
-            # If it's an online/shipping order, ensure a Shipment record exists so it shows up
-            # on لوحة متابعة الشحن والأونلاين (mirrors submit_order_ajax's create-path behavior).
-            if requires_shipping:
-                Shipment.objects.get_or_create(
-                    order=order,
-                    defaults={
-                        'status': 'new',
-                        'delivery_type': 'shipping',
-                        'shipping_address': order.customer.address if order.customer and order.customer.address else (order.shipping_address or 'عنوان غير مسجل')
-                    }
-                )
 
             linked_draft_id = data.get('linked_draft_id')
             if linked_draft_id:
@@ -3486,106 +2921,6 @@ def oversold_register(request):
         'today_shifts': today_shifts,
         'selected_shift': int(shift_id) if shift_id else None,
     })
-
-
-# ──────────────────────────────────────────────
-#  QUOTATIONS (Phase 6.2) — standalone, no stock/financial impact
-# ──────────────────────────────────────────────
-@login_required
-@require_granular_action('sales', 'quotations', 'pos', 'view')
-def quotation_list(request):
-    from .models import Quotation
-    from crm.models import Customer
-    quotes = Quotation.objects.select_related('customer', 'created_by').all()
-    return render(request, 'sales/quotation_list.html', {
-        'title': 'عروض الأسعار', 'quotes': quotes,
-        'customers': Customer.objects.all(),
-    })
-
-
-@login_required
-@require_permission('pos', 'create')
-@require_POST
-def quotation_create(request):
-    from .models import Quotation, DocumentSequence
-    from crm.models import Customer
-    cust = None
-    cid = request.POST.get('customer_id')
-    if cid:
-        cust = Customer.objects.filter(id=cid).first()
-    q = Quotation.objects.create(
-        number=DocumentSequence.next_number('QUO'),
-        customer=cust,
-        customer_name=request.POST.get('customer_name', ''),
-        valid_until=_parse_date_or_none(request.POST.get('valid_until')),
-        notes=request.POST.get('notes', ''),
-        created_by=request.user,
-    )
-    messages.success(request, f"تم إنشاء عرض السعر {q.display_number}.")
-    return redirect('quotation_detail', pk=q.id)
-
-
-@login_required
-@require_permission('pos', 'view')
-def quotation_detail(request, pk):
-    from .models import Quotation
-    from products.models import Product
-    q = get_object_or_404(Quotation.objects.select_related('customer'), pk=pk)
-    return render(request, 'sales/quotation_detail.html', {
-        'title': q.display_number, 'q': q,
-        'products': Product.objects.filter(is_active=True).order_by('name'),
-        'print_mode': request.GET.get('print') == '1',
-    })
-
-
-@login_required
-@require_permission('pos', 'create')
-@require_POST
-def quotation_add_item(request, pk):
-    from .models import Quotation, QuotationItem
-    from products.models import Product
-    q = get_object_or_404(Quotation, pk=pk)
-    if q.status == Quotation.STATUS_CONVERTED:
-        messages.error(request, "لا يمكن تعديل عرض تحوّل لفاتورة.")
-        return redirect('quotation_detail', pk=pk)
-    product = Product.objects.filter(id=request.POST.get('product_id')).first()
-    try:
-        qty = Decimal(str(request.POST.get('quantity', '1')))
-        price = Decimal(str(request.POST.get('unit_price', '0')))
-    except (InvalidOperation, TypeError):
-        messages.error(request, "قيم غير صحيحة.")
-        return redirect('quotation_detail', pk=pk)
-    QuotationItem.objects.create(
-        quotation=q, product=product,
-        description=request.POST.get('description', '') or (product.name if product else ''),
-        quantity=qty, unit_price=price,
-    )
-    return redirect('quotation_detail', pk=pk)
-
-
-@login_required
-@require_permission('pos', 'create')
-@require_POST
-def quotation_delete_item(request, pk):
-    from .models import QuotationItem
-    item = get_object_or_404(QuotationItem, pk=pk)
-    qid = item.quotation_id
-    item.delete()
-    return redirect('quotation_detail', pk=qid)
-
-
-@login_required
-@require_permission('pos', 'create')
-@require_POST
-def quotation_set_status(request, pk):
-    from .models import Quotation
-    q = get_object_or_404(Quotation, pk=pk)
-    new_status = request.POST.get('status')
-    if new_status in dict(Quotation.STATUS_CHOICES) and new_status != Quotation.STATUS_CONVERTED:
-        q.status = new_status
-        q.save(update_fields=['status'])
-        messages.success(request, "تم تحديث حالة العرض.")
-    return redirect('quotation_detail', pk=pk)
 
 
 def _parse_date_or_none(s):

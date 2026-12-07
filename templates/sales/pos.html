@@ -241,11 +241,7 @@
             <!-- Color change: neutral gray chip style (was colored bg per market type) — colored icon keeps market-type identity without competing with the primary pay button -->
             <button onclick="openModal()" title="إضافة عميل (F6)" class="h-11 px-2 xl:px-3 flex items-center gap-1.5 rounded-xl border-2 border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition text-xs font-bold whitespace-nowrap shadow-sm active:scale-95">
                 <i class="fa-solid fa-user-plus
-                    {% if sys_settings.market_type == 'pharmacy' %}text-teal-500
-                    {% elif sys_settings.market_type == 'electronics' %}text-blue-500
-                    {% elif sys_settings.market_type == 'grocery' %}text-green-500
-                    {% elif sys_settings.market_type == 'clothes' %}text-indigo-500
-                    {% else %}text-gray-400{% endif %}"></i>
+                    text-gray-400"></i>
                 <span class="hidden xl:inline">عميل</span>
                 <kbd
                     class="hidden xl:inline text-[9px] opacity-50 bg-gray-50 border border-gray-200 rounded px-1 ml-0.5">F6</kbd>
@@ -265,15 +261,14 @@
             <!-- Divider -->
             <div class="h-6 w-px bg-gray-200 mx-0.5"></div>
 
-            <!-- Order mode: صالة / تيك أواي / أونلاين — was buried in the "المزيد" dropdown,
-                 now a direct segmented control since this is picked on almost every order.
-                 relative wrapper lets driverPickerWrap drop down directly below it. -->
+            <!-- Order mode: صالة / تيك أواي — a direct segmented control since this is
+                 picked on almost every order. -->
             <div class="relative" id="orderModeOuter">
                 <div class="h-11 flex items-center bg-gray-50 border-2 border-gray-200 rounded-xl p-1 gap-1" id="orderModeGroup">
                     <!-- Each button only renders if this cashier's UserProfile.allowed_order_types
                          permits it (صلاحيات → المستخدم → أنواع الطلبات المسموحة) — a role
-                         restricted to takeaway+dine-in never sees "دليفري" at all, not just
-                         a disabled version of it. See allowed_order_types in context. -->
+                         restricted to one type never sees the other at all, not just a
+                         disabled version of it. See allowed_order_types in context. -->
                     {% if 'dine_in' in allowed_order_types %}
                     <button type="button" id="orderModeDineInBtn" onclick="setOrderMode('dine_in')" title="صالة"
                             class="h-full px-2 xl:px-2.5 flex items-center gap-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors">
@@ -286,12 +281,6 @@
                         <i class="fa-solid fa-bag-shopping text-[11px]"></i> <span class="hidden xl:inline">تيك أواي</span>
                     </button>
                     {% endif %}
-                    {% if 'delivery' in allowed_order_types %}
-                    <button type="button" id="orderModeOnlineBtn" onclick="setOrderMode('online')" title="دليفري"
-                            class="h-full px-2 xl:px-2.5 flex items-center gap-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors">
-                        <i class="fa-solid fa-motorcycle text-[11px]"></i> <span class="hidden xl:inline">دليفري</span>
-                    </button>
-                    {% endif %}
                 </div>
             </div>
 
@@ -299,7 +288,7 @@
             <!-- Which physical table a صالة order is for — Order.table already existed
                  (used by the waiter table-map flow) but was never settable from the
                  cashier's own POS screen. Shown only in صالة mode; toggled by
-                 setOrderMode()/toggleOnlineMode() same as the driver picker used to be. -->
+                 setOrderMode(). -->
             <div class="hidden" id="dineInTableWrap">
                 <button type="button" id="dineInTableBtn" onclick="toggleTablePicker(event)"
                         class="h-11 px-2 xl:px-3 flex items-center gap-1.5 bg-gray-50 border-2 border-gray-200 hover:bg-gray-100 rounded-xl text-xs font-bold text-gray-700 whitespace-nowrap transition-colors">
@@ -339,21 +328,19 @@
             <!-- Divider -->
             <div class="h-6 w-px bg-gray-200 mx-0.5"></div>
 
-            <!-- Overflow "More" menu: online toggle + price type -->
+            <!-- Overflow "More" menu: inventory shortcuts + price type -->
             <div class="relative" id="posMoreWrap">
                 <button type="button" onclick="togglePosMore(event)" title="المزيد" id="posMoreBtn"
                     class="h-11 px-2 xl:px-3 flex items-center gap-1.5 bg-gray-50 text-gray-600 border-2 border-gray-200 hover:bg-gray-100 rounded-xl transition text-xs font-bold whitespace-nowrap shadow-sm active:scale-95">
                     <i class="fa-solid fa-ellipsis text-base"></i>
                     <span class="hidden xl:inline">المزيد</span>
-                    <!-- Online active indicator dot -->
-                    <span id="posMoreOnlineDot" class="hidden w-1.5 h-1.5 rounded-full bg-blue-500"></span>
                 </button>
                 <div id="posMoreMenu"
                     class="hidden absolute left-0 top-full mt-1.5 z-50 w-60 bg-white border border-gray-200 rounded-xl shadow-2xl p-2.5 space-y-2">
                     <!-- Inventory shortcuts — moved in here to keep the main toolbar clean
-                         now that it also carries the order-mode buttons + driver picker.
+                         now that it also carries the order-mode buttons.
                          Hidden per-user for whoever can't actually use them (e.g. a
-                         delivery-only cashier with no products access at all) — matches
+                         cashier with no products access at all) — matches
                          the exact permission each button's own endpoint enforces, so this
                          isn't just cosmetic, it's not shown when it would 403 anyway. -->
                     {% if can_pos_transfer or can_bulk_movement or request.user|can_access:"sales:expenses" or request.user.is_superuser %}
@@ -392,32 +379,15 @@
                         <input type="text" id="salesmanInput" placeholder="اسم البائع (اختياري)"
                             class="w-full h-9 px-2.5 text-[12px] font-bold text-slate-800 border border-gray-200 focus:border-amber-500 rounded-lg outline-none">
                     </div>
-                    <!-- نوع الطلب (صالة/تيك أواي/أونلاين) now lives directly in the toolbar
-                         (#orderModeGroup) instead of here — this checkbox just keeps every
-                         existing onchange/toggleOnlineMode()/updateDriverPickerVisibility()
-                         hookup working unchanged; setOrderMode() drives it programmatically. -->
-                    <input type="checkbox" id="isOnlineOrder" class="hidden" onchange="toggleOnlineMode()">
-                    <!-- السائق/الطيار select now lives inline in the toolbar (#driverPickerWrap,
-                         shown next to the order-mode buttons the moment أونلاين is picked)
-                         instead of here — this is just the "no drivers configured" hint. -->
-                    {% if not drivers %}
-                    <p class="text-[10px] text-gray-400 px-1">لا يوجد طيارين مُضافين لهذا الفرع — أضفهم من شاشة الدليفري.</p>
-                    {% endif %}
                     <!-- Price Type -->
                     <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border
-                        {% if sys_settings.market_type == 'pharmacy' %}bg-teal-50 border-teal-200
-                        {% elif sys_settings.market_type == 'electronics' %}bg-blue-50 border-blue-200
-                        {% elif sys_settings.market_type == 'grocery' %}bg-green-50 border-green-200
-                        {% else %}bg-gray-50 border-gray-200{% endif %}">
+                        bg-gray-50 border-gray-200">
                         <span class="text-[11px] font-bold text-gray-500 flex items-center gap-1.5">
                             <i class="fa-solid fa-tag text-gray-400"></i> نوع السعر
                         </span>
                         <span id="currentPriceType" class="font-black text-[11px] leading-none
-                            {% if sys_settings.market_type == 'pharmacy' %}text-teal-700
-                            {% elif sys_settings.market_type == 'electronics' %}text-blue-700
-                            {% elif sys_settings.market_type == 'grocery' %}text-green-700
-                            {% else %}text-teal-600{% endif %}">
-                            {% if sys_settings.market_type == 'pharmacy' or sys_settings.market_type == 'grocery' or sys_settings.market_type == 'electronics' or sys_settings.market_type == 'general' %}سعر البيع{% else %}سعر قطاعي{% endif %}
+                            text-teal-600">
+                            سعر قطاعي
                         </span>
                     </div>
                 </div>
@@ -547,17 +517,7 @@
                         {% else %}
                         <div
                             class="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-100 to-blue-100 flex items-center justify-center">
-                            {% if sys_settings.market_type == 'pharmacy' %}
-                            <i class="fa-solid fa-pills text-xl text-teal-400"></i>
-                            {% elif sys_settings.market_type == 'electronics' %}
-                            <i class="fa-solid fa-microchip text-xl text-blue-400"></i>
-                            {% elif sys_settings.market_type == 'grocery' %}
-                            <i class="fa-solid fa-apple-whole text-xl text-green-400"></i>
-                            {% elif sys_settings.market_type == 'clothes' %}
-                            <i class="fa-solid fa-shirt text-xl text-indigo-400"></i>
-                            {% else %}
                             <i class="fa-solid fa-tag text-xl text-teal-300"></i>
-                            {% endif %}
                         </div>
                         {% endif %}
                     </div>
@@ -692,7 +652,7 @@
 
                 <!-- PAID BAR -->
                 <div class="relative z-10 flex justify-between items-center bg-black/40 backdrop-blur-xl rounded-lg px-3 py-1 border border-white/10 shadow-inner">
-                    <span class="text-[10px] font-bold text-slate-400">سيتم دفع (كاش/أونلاين)</span>
+                    <span class="text-[10px] font-bold text-slate-400">سيتم دفع (كاش/إلكتروني)</span>
                     <span id="headerPaidAmount" class="font-bold text-emerald-300 font-mono text-sm tracking-tight">0.00</span>
                 </div>
             </div>
@@ -727,10 +687,10 @@
                 <!-- Invoice summary group label -->
                 <div class="text-[10px] font-black text-slate-400 uppercase tracking-wider px-1">ملخص الفاتورة</div>
 
-                <!-- Adjustments: discount + delivery + coupon (one calm card) -->
+                <!-- Adjustments: discount + coupon (one calm card) -->
                 <div class="bg-white rounded-2xl border border-gray-200 p-3 space-y-2.5 shadow-sm">
                     <!-- Fix: min-w-0 on grid cells + inputs so the number fields can shrink below their intrinsic width instead of overflowing the column to the right -->
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 gap-3">
                         <!-- Discount — stays visible even when the store's discount policy is off
                              or this cashier's own cap is 0: attempting a discount now routes
                              through the manager-approval flow (بيع آجل-style admin login) instead
@@ -754,20 +714,6 @@
                                 <span class="text-[11px] font-black text-teal-600 shrink-0 text-center whitespace-nowrap">−<span
                                         id="discountDisplaySummary">0</span></span>
                             </div>
-                        </div>
-                        <!-- Delivery -->
-                        <div class="min-w-0">
-                            <label class="text-[11px] font-bold text-slate-600 flex items-center gap-1 mb-1.5 whitespace-nowrap"><i
-                                    class="fa-solid fa-truck text-blue-500"></i> التوصيل</label>
-                            <div class="flex items-center gap-1.5">
-                                <input type="number" id="inlineDeliveryInput" min="0" step="0.5" placeholder="0"
-                                    oninput="applyInlineDelivery()" onclick="this.select()"
-                                    class="flex-1 min-w-0 w-full h-10 px-2.5 text-sm font-black text-slate-800 border-2 border-gray-200 focus:border-blue-500 rounded-xl outline-none"
-                                    dir="ltr">
-                                <span class="text-[11px] font-black text-blue-600 shrink-0 text-center whitespace-nowrap">+<span
-                                        id="deliveryDisplaySummary">0</span></span>
-                            </div>
-                            <div id="deliveryPresetsWrap" class="hidden flex flex-wrap gap-1 mt-1.5"></div>
                         </div>
                     </div>
 
@@ -808,10 +754,6 @@
                     <div id="manualDiscountRow" class="hidden flex justify-between items-center text-xs">
                         <span class="text-teal-600 flex items-center gap-1 font-medium"><i class="fa-solid fa-tag text-[10px]"></i> خصم يدوي</span>
                         <span id="manualDiscountAmount" class="font-bold text-teal-600 font-mono">-0.00</span>
-                    </div>
-                    <div class="flex justify-between items-center text-xs">
-                        <span class="text-blue-600 flex items-center gap-1 font-medium"><i class="fa-solid fa-truck text-[10px]"></i> توصيل</span>
-                        <span id="deliveryBreakdownAmount" class="font-bold text-blue-600 font-mono">+0.00</span>
                     </div>
                     <div class="border-t border-dashed border-gray-200 pt-1.5 flex justify-between items-center">
                         <span class="font-black text-slate-800 text-sm">الإجمالي</span>
@@ -1030,19 +972,13 @@
                 <input type="text" id="newPhone" placeholder="رقم الهاتف" class="w-full p-2 border rounded text-sm">
 
                 <!-- Address Field -->
-                <input type="text" id="newAddress" placeholder="العنوان (مطلوب للأونلاين)"
+                <input type="text" id="newAddress" placeholder="العنوان (اختياري)"
                     class="w-full p-2 border rounded text-sm">
 
                 <select id="newCustomerType" class="w-full p-2 border rounded text-sm bg-white">
-                    {% if sys_settings.market_type == 'pharmacy' %}
-                    <option value="retail">مريض (عادي)</option>
-                    <option value="semi_wholesale">نقابة / جهة تعاقد</option>
-                    <option value="wholesale">صيدلية (جملة)</option>
-                    {% else %}
                     <option value="retail">قطاعي</option>
                     <option value="semi_wholesale">نص جملة</option>
                     <option value="wholesale">جملة</option>
-                    {% endif %}
                 </select>
 
                 <button onclick="saveCustomer()"
@@ -1053,61 +989,6 @@
 
     <!-- Payment modal replaced by inline payment section in sidebar — stub kept for JS ID compat -->
     <div id="paymentModal" class="hidden"></div>
-
-    <!-- ══ DELIVERY CLIENT LOOKUP MODAL ══ -->
-    <div id="deliveryClientModal" class="hidden fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
-            <div class="bg-gradient-to-l from-indigo-600 to-indigo-500 px-5 py-4 text-white flex items-center gap-2">
-                <i class="fa-solid fa-motorcycle"></i>
-                <span class="font-bold">طلب دليفري</span>
-            </div>
-            <div class="p-5">
-                <!-- Step 1: phone lookup -->
-                <div id="dcmStepPhone">
-                    <label class="text-xs font-bold text-gray-500 mb-1 block">رقم هاتف العميل</label>
-                    <div class="flex gap-2">
-                        <input type="tel" id="dcmPhoneInput" placeholder="01xxxxxxxxx"
-                               class="flex-1 h-11 px-3 border-2 border-gray-200 rounded-xl outline-none focus:border-indigo-500"
-                               onkeydown="if(event.key==='Enter'){event.preventDefault();dcmLookupPhone();}">
-                        <button type="button" onclick="dcmLookupPhone()"
-                                class="px-4 h-11 bg-indigo-600 text-white rounded-xl font-bold">بحث</button>
-                    </div>
-                    <p id="dcmNotFoundMsg" class="hidden text-sm text-red-600 mt-2 font-bold">لا يوجد عميل بهذا الرقم</p>
-                </div>
-
-                <!-- Step 2a: existing client found -->
-                <div id="dcmStepFound" class="hidden mt-3 space-y-2">
-                    <div class="bg-gray-50 rounded-xl p-3 space-y-2">
-                        <div class="flex justify-between items-center">
-                            <span class="text-xs font-bold text-gray-500">الاسم</span>
-                            <button type="button" onclick="dcmToggleEdit()" class="text-xs text-indigo-600 font-bold">تعديل</button>
-                        </div>
-                        <input type="text" id="dcmFoundName" disabled class="w-full h-9 px-2 border rounded-lg bg-white disabled:bg-gray-100">
-                        <span class="text-xs font-bold text-gray-500">العنوان</span>
-                        <textarea id="dcmFoundAddress" disabled rows="2" class="w-full px-2 py-1 border rounded-lg bg-white disabled:bg-gray-100"></textarea>
-                        <button type="button" id="dcmSaveEditBtn" onclick="dcmSaveEdit()"
-                                class="hidden w-full h-9 bg-amber-500 text-white rounded-lg font-bold text-sm">حفظ التعديل</button>
-                    </div>
-                    <button type="button" onclick="dcmStartOrder()"
-                            class="w-full h-11 bg-emerald-600 text-white rounded-xl font-bold">بدء الطلب</button>
-                </div>
-
-                <!-- Step 2b: new client form -->
-                <div id="dcmStepNew" class="hidden mt-3 space-y-2">
-                    <label class="text-xs font-bold text-gray-500 block">الاسم</label>
-                    <input type="text" id="dcmNewName" placeholder="اسم العميل" class="w-full h-10 px-2 border-2 border-gray-200 rounded-lg outline-none focus:border-indigo-500">
-                    <label class="text-xs font-bold text-gray-500 block">العنوان</label>
-                    <textarea id="dcmNewAddress" rows="2" placeholder="العنوان بالتفصيل" class="w-full px-2 py-1 border-2 border-gray-200 rounded-lg outline-none focus:border-indigo-500"></textarea>
-                    <label class="text-xs font-bold text-gray-500 block">رقم هاتف إضافي (اختياري)</label>
-                    <input type="tel" id="dcmNewPhone2" class="w-full h-10 px-2 border-2 border-gray-200 rounded-lg outline-none focus:border-indigo-500">
-                    <button type="button" onclick="dcmCreateClient()"
-                            class="w-full h-11 bg-emerald-600 text-white rounded-xl font-bold mt-1">حفظ وبدء الطلب</button>
-                </div>
-
-                <button type="button" onclick="closeDeliveryClientModal()" class="w-full h-9 text-gray-500 text-sm font-bold mt-3">إلغاء</button>
-            </div>
-        </div>
-    </div>
 
     <!-- ══ DINE-IN TABLE PICKER MODAL ══ -->
     <div id="dineInTablePanel" class="hidden fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onclick="if(event.target===this) toggleTablePicker()">
@@ -1419,67 +1300,7 @@
                             </ol>
                         </div>
 
-                        <!-- Script 2 -->
-                        <div
-                            class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm hover:border-indigo-300 transition">
-                            <h5 class="font-bold text-indigo-700 mb-2 flex items-center gap-2"><i
-                                    class="fa-solid fa-truck-fast"></i> 2. طلبات الأونلاين والشحن</h5>
-                            <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
-                                <li>قم بتفعيل زر <strong>أونلاين / شحن</strong> من الشريط العلوي.</li>
-                                <li>ابحث عن العميل أو أضفه (تأكد من إدخال <strong>العنوان</strong> للعميل).</li>
-                                <li>أضف المنتجات المطلوبة.</li>
-                                <li>انقر على المجموع لفتح تفاصيل الطلب، وأضف <strong>قيمة الشحن (التوصيل)</strong>.</li>
-                                <li>اضغط دفع، ثم احفظ الفاتورة كـ "آجل/عند الاستلام" إذا لم يدفع بعد.</li>
-                            </ol>
-                        </div>
-
                         <!-- Script 3: context-aware -->
-                        {% if sys_settings.market_type == 'pharmacy' %}
-                        <div
-                            class="bg-white p-4 rounded-xl border border-teal-200 shadow-sm hover:border-teal-400 transition">
-                            <h5 class="font-bold text-teal-700 mb-2 flex items-center gap-2"><i
-                                    class="fa-solid fa-pills"></i> 3. بيع بالعلبة أو الشريط</h5>
-                            <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
-                                <li>اضغط على المنتج — ستظهر نافذة تسألك عن وحدة البيع (علبة / شريط).</li>
-                                <li>اختر الوحدة المناسبة وسيُحسب السعر تلقائياً.</li>
-                                <li>يمكن بيع علب وشرائط متعددة من نفس الدواء في نفس الفاتورة.</li>
-                            </ol>
-                        </div>
-                        {% elif sys_settings.market_type == 'clothes' %}
-                        <div
-                            class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm hover:border-indigo-300 transition">
-                            <h5 class="font-bold text-indigo-700 mb-2 flex items-center gap-2"><i
-                                    class="fa-solid fa-boxes-stacked"></i> 3. بيع الجملة ونص الجملة</h5>
-                            <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
-                                <li>اختر العميل (سيتم تطبيق سعر الجملة أو نص الجملة تلقائياً حسب نوع العميل).</li>
-                                <li>استخدم <strong>أزرار الكميات السريعة (6, 12, 48)</strong> الموجودة على بطاقة المنتج
-                                    لإضافتها دفعة واحدة.</li>
-                                <li>قم بإنهاء الدفع أو حفظ الفاتورة مسودة.</li>
-                            </ol>
-                        </div>
-                        {% elif sys_settings.market_type == 'electronics' %}
-                        <div
-                            class="bg-white p-4 rounded-xl border border-blue-200 shadow-sm hover:border-blue-400 transition">
-                            <h5 class="font-bold text-blue-700 mb-2 flex items-center gap-2"><i
-                                    class="fa-solid fa-microchip"></i> 3. بيع الأجهزة مع الضمان</h5>
-                            <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
-                                <li>أضف الجهاز للسلة واضغط على اسمه في السلة لتعديل ملاحظات الضمان.</li>
-                                <li>استخدم حقل الملاحظات لتسجيل رقم السيريال أو شروط الضمان.</li>
-                                <li>احفظ الفاتورة واطبعها كإثبات للضمان.</li>
-                            </ol>
-                        </div>
-                        {% elif sys_settings.market_type == 'grocery' %}
-                        <div
-                            class="bg-white p-4 rounded-xl border border-green-200 shadow-sm hover:border-green-400 transition">
-                            <h5 class="font-bold text-green-700 mb-2 flex items-center gap-2"><i
-                                    class="fa-solid fa-apple-whole"></i> 3. بيع بالكميات الكبيرة</h5>
-                            <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
-                                <li>اضغط على المنتج وعدّل الكمية مباشرةً في السلة.</li>
-                                <li>يمكن تطبيق خصم مباشر من حقل الخصم في لوحة الدفع.</li>
-                                <li>احفظ وطباعة الفاتورة عند الانتهاء.</li>
-                            </ol>
-                        </div>
-                        {% else %}
                         <div
                             class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm hover:border-indigo-300 transition">
                             <h5 class="font-bold text-indigo-700 mb-2 flex items-center gap-2"><i
@@ -1490,7 +1311,6 @@
                                 <li>احفظ الفاتورة أو اطبعها عند الانتهاء.</li>
                             </ol>
                         </div>
-                        {% endif %}
 
                         <!-- Script 4 -->
                         <div
@@ -1664,7 +1484,6 @@
     <script id="active-deals-json" type="application/json">{{ active_deals_json|default:"[]"|safe }}</script>
     <script id="price-breaks-json" type="application/json">{{ price_breaks_json|default:"{}"|safe }}</script>
     <script id="modifier-map-json" type="application/json">{{ modifier_map_json|default:"{}"|safe }}</script>
-    <script id="market-type-data" type="text/plain">{{ sys_settings.market_type|default:"general" }}</script>
     <script id="all-products-db-json" type="application/json">
     [{% for p in all_products %}{"id":"{{p.id}}","name":"{{p.name|escapejs}}","sku":"{{p.sku|escapejs}}","display":"{{p.name|escapejs}} ({{p.sku|escapejs}})"}{% if not forloop.last %},{% endif %}{% endfor %}]
 </script>
@@ -1705,27 +1524,10 @@
         let currentPriceType = POS_POLICIES.defaultPriceTier || 'retail';
         let receivedChanged = false;
         let selectedCustomerAddress = ''; // Store address for validation
-        let selectedCustomerPhone = ''; // Store phone for online/shipping-order validation
+        let selectedCustomerPhone = '';
 
-        // Store type constants
-        const marketType = document.getElementById('market-type-data').textContent.trim() || 'general';
-        const isPharmacy = marketType === 'pharmacy';
-        const isGrocery = marketType === 'grocery';
-        const isElectronics = marketType === 'electronics';
-        const isClothes = marketType === 'clothes';
-
-        // Per-store-type labels
-        const priceTypeLabels = {
-            retail: isPharmacy || isGrocery || isElectronics ? 'سعر البيع' : 'سعر قطاعي',
-            semi_wholesale: isPharmacy || isGrocery || isElectronics ? 'سعر خاص' : 'سعر نص جملة',
-            wholesale: isPharmacy ? 'سعر المستشفيات' : isGrocery ? 'سعر الجملة' : 'سعر جملة'
-        };
-
-        // Default cash customer label (per store type)
-        const defaultCashCustomerLabelText = isPharmacy ? 'عميل نقدي (مباشر)' :
-            isGrocery ? 'عميل نقدي (مباشر)' :
-                isElectronics ? 'عميل نقدي' :
-                    isClothes ? 'عميل نقدي (قطاعي)' : 'عميل نقدي';
+        const priceTypeLabels = { retail: 'سعر قطاعي', semi_wholesale: 'سعر نص جملة', wholesale: 'سعر جملة' };
+        const defaultCashCustomerLabelText = 'عميل نقدي';
         const defaultCashCustomerLabel = defaultCashCustomerLabelText;
 
         // ============================================================
@@ -1797,7 +1599,6 @@
         });
         let discountType = 'fixed'; // 'fixed' or 'percent'
         let discountValue = 0;
-        let deliveryCost = 0;
         let orderNotes = '';
         let linkedDraftId = null;
         let selectedDraftForPrint = null;
@@ -1835,11 +1636,9 @@
                 const counter = document.getElementById('notesCounter');
                 if (counter) counter.innerText = oNotes.value.length + '/500';
             }
-            // Also sync discount/delivery modal inputs for the live preview
+            // Also sync the discount modal input for the live preview
             const dInput = document.getElementById('discountInputModal');
-            const deInput = document.getElementById('deliveryInputModal');
             if (dInput) dInput.value = discountValue;
-            if (deInput) deInput.value = deliveryCost;
             setDiscountType(discountType);
             updateModalLivePreview();
             dropdownList.classList.add('hidden');
@@ -1880,7 +1679,6 @@
 
         function updateModalLivePreview() {
             const discountInput = parseFloat(document.getElementById('discountInputModal').value) || 0;
-            const deliveryInput = parseFloat(document.getElementById('deliveryInputModal').value) || 0;
             const subtotalText = document.getElementById('subtotalDisplay').innerText;
             const subtotal = parseFloat(subtotalText.replace(/[^\d.]/g, '')) || 0;
 
@@ -1901,19 +1699,18 @@
                 }
             }
 
-            const finalTotal = subtotal - actualDiscountValue + deliveryInput;
+            const finalTotal = subtotal - actualDiscountValue;
 
             // Update Summary displays safely if they exist
             const modalSubtotalEl = document.getElementById('modalLiveSubtotal');
             if (modalSubtotalEl) {
                 modalSubtotalEl.innerText = subtotal.toFixed(2) + ' ج.م';
                 document.getElementById('modalLiveDiscount').innerText = '- ' + actualDiscountValue.toFixed(2);
-                document.getElementById('modalLiveDelivery').innerText = '+ ' + deliveryInput.toFixed(2);
                 document.getElementById('modalLiveTotal').innerText = Math.max(0, finalTotal).toFixed(2);
             }
         }
         function applyDetails() {
-            // Modal now only manages notes — discount/delivery are inline
+            // Modal now only manages notes — the discount is inline
             orderNotes = document.getElementById('orderNotesModal').value;
             updateNotesSummary();
             calculateTotals();
@@ -1921,7 +1718,7 @@
             showToast('تم تحديث الملاحظات');
         }
 
-        // --- Inline Discount & Delivery Helpers ---
+        // --- Inline Discount Helpers ---
         function setInlineDiscountType(type) {
             discountType = type;
             // These don't exist in the DOM at all when 'cashier.allow_discount' is off.
@@ -1957,13 +1754,6 @@
         function applyInlineDiscount() {
             const input = document.getElementById('inlineDiscountInput');
             discountValue = input ? (parseFloat(input.value) || 0) : 0;
-            calculateTotals();
-        }
-
-        function applyInlineDelivery() {
-            deliveryCost = parseFloat(document.getElementById('inlineDeliveryInput').value) || 0;
-            updateDriverPickerVisibility();
-            if (typeof renderOrderModeButtons === 'function') renderOrderModeButtons();
             calculateTotals();
         }
 
@@ -2082,8 +1872,7 @@
             // Some callers (reopening a draft, editing an order, various shortcuts) don't have
             // phone/address handy and pass them empty even though the customer HAS them on file
             // — fall back to the rendered customer-option's data-* attributes (populated from
-            // the DB at page load) rather than silently losing the info and failing the
-            // online/shipping validation for a customer who actually has a phone/address.
+            // the DB at page load) rather than silently losing the info.
             if (id && (!address || !phone)) {
                 const opt = document.querySelector(`.customer-option[data-id="${id}"]`);
                 if (opt) {
@@ -2368,91 +2157,17 @@
             }).catch(() => showToast('تعذر الحفظ', true));
         }
 
-        // ── Reservations (Phase 6.3) ────────────────────────────────────────
-        let RESERVATION_ID = null;  // set when converting a reservation; sent on submit
-        function createReservationFromCart() {
-            if (!currentCustomerId) { showToast('اختر عميلاً أولاً للحجز', true); return; }
-            if (!cart.length) { showToast('السلة فارغة', true); return; }
-            const cartTotal = cart.reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseFloat(i.quantity) || 0), 0);
-            Swal.fire({
-                title: 'حجز بضاعة للعميل',
-                input: 'number', inputValue: 0,
-                inputLabel: `العربون (اختياري) — إجمالي الحجز ${cartTotal.toFixed(2)} ج.م`,
-                inputAttributes: { min: 0, max: cartTotal, step: '0.5' },
-                inputValidator: (value) => {
-                    const v = parseFloat(value) || 0;
-                    if (v < 0) return 'العربون لا يمكن أن يكون سالباً';
-                    if (v > cartTotal + 0.001) return `العربون أكبر من الإجمالي (${cartTotal.toFixed(2)})`;
-                    return null;
-                },
-                showCancelButton: true, confirmButtonText: 'تأكيد الحجز', cancelButtonText: 'إلغاء',
-                confirmButtonColor: '#0284c7',
-            }).then(result => {
-                if (!result.isConfirmed) return;
-                const deposit = parseFloat(result.value) || 0;
-                const items = cart.map(i => ({ id: i.id, quantity: i.quantity, price: i.price }));
-                fetch('{% url "create_reservation" %}', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-                    body: JSON.stringify({
-                        customer_id: currentCustomerId,
-                        warehouse_id: document.getElementById('warehouseSelect').value,
-                        items: items, deposit: deposit,
-                    })
-                }).then(r => r.json()).then(d => {
-                    if (d.status !== 'success') { showToast(d.message || 'تعذر الحجز', true); return; }
-                    // Success — guard the UI so a post-save exception can't masquerade as a failure.
-                    try { clearCart(); } catch (e) { console.warn(e); }
-                    Swal.fire({ icon: 'success', title: 'تم الحجز', text: 'رقم الحجز: ' + d.number, timer: 2200, showConfirmButton: false });
-                }, () => showToast('تعذر الاتصال بالخادم', true));
-            });
-        }
-        function loadReservation(id) {
-            fetch(`/sales/pos/reservations/${id}/json/`)
-                .then(r => r.json())
-                .then(d => {
-                    if (d.status !== 'ok') { showToast(d.message || 'تعذر تحميل الحجز', true); return; }
-                    if (d.status_val !== 'OPEN') { showToast('هذا الحجز ' + (d.status_val === 'CONVERTED' ? 'محوّل مسبقاً' : 'ملغي'), true); return; }
-                    RESERVATION_ID = d.id;
-                    d.items.forEach(it => {
-                        const card = document.querySelector(`.product-card[data-id="${it.product_id}"]`);
-                        if (card) {
-                            proceedToAddToCart(it.product_id, it.quantity, card.dataset, 'box');
-                            const ci = cart.find(i => i.id == it.product_id && i.sellUnit === 'box');
-                            if (ci) { ci.price = it.unit_price; ci.isManualPrice = true; }  // lock reserved price
-                        }
-                    });
-                    renderCart(); calculateTotals();
-                    // Auto-apply the customer's available credit (which includes the عربون
-                    // deposit) so the cashier only collects the remaining amount (Phase 6.3).
-                    if (currentCustomerBalance < -0.01) {
-                        useCustomerCredit = true;
-                        const row = document.getElementById('checkoutCustomerBalanceRow');
-                        if (row) row.classList.add('hidden');
-                        const pBtn = document.getElementById('persistentSmartPayBtn');
-                        if (pBtn) pBtn.classList.add('hidden');
-                        calculateTotals();
-                        showToast('تم خصم رصيد العميل/العربون — المتبقي للتحصيل فقط');
-                    } else {
-                        showToast('تم تحميل الحجز ' + (d.number || '') + ' للتحويل لفاتورة');
-                    }
-                }, () => showToast('تعذر تحميل الحجز', true));
-        }
-
-        // Open POS preloaded from customer page / reservation:
-        // ?customer_id=X&saved_order=Y (6.11) or ?customer_id=X&reservation=Z (6.3)
+        // Open POS preloaded from the customer page: ?customer_id=X&saved_order=Y (6.11)
         document.addEventListener('DOMContentLoaded', function () {
             setOrderMode(defaultOrderMode());
             const params = new URLSearchParams(window.location.search);
             const custId = params.get('customer_id');
             const savedId = params.get('saved_order');
-            const resId = params.get('reservation');
             if (custId) {
                 const opt = document.querySelector(`.customer-option[data-id="${custId}"]`);
                 if (opt) selectCustomerFromData(opt);
             }
             if (savedId) setTimeout(() => loadSavedOrder(savedId), 500);
-            if (resId) setTimeout(() => loadReservation(resId), 500);
         });
 
         // Fetch & show the last price this customer paid for a product (Phase 6.8).
@@ -2664,7 +2379,7 @@
             // Fields that own their Enter (search adds a product, phone does a lookup) and
             // any open dialog: none of those should complete a sale.
             const ownsEnter = tag === 'textarea' ||
-                ['productSearch', 'customerSearchInput', 'dcmPhoneInput'].includes(id);
+                ['productSearch', 'customerSearchInput'].includes(id);
             // Ask whether it is actually on screen, not whether it carries a class:
             // several ids ending in "Modal" are the INPUTS inside a modal, and those never
             // carry .hidden themselves — testing the class marked a dialog permanently
@@ -3835,71 +3550,35 @@
             if (cart[cartIdx]) cart[cartIdx].note = value;
         }
 
-        // --- Order mode: صالة / تيك أواي / أونلاين — one segmented control in the
-        // toolbar drives both currentOrderType and the isOnlineOrder checkbox that the
-        // rest of the app (driver picker, submit payload, requiresShipping) already reads. ---
-        const ALLOWED_ORDER_TYPES = ({{ allowed_order_types_json|default:'["dine_in","takeaway","delivery"]'|safe }});
-        const DELIVERY_PRICE_OPTIONS = ({{ delivery_price_options_json|default:'[]'|safe }});
-        function renderDeliveryPresets() {
-            const wrap = document.getElementById('deliveryPresetsWrap');
-            if (!wrap) return;
-            if (!DELIVERY_PRICE_OPTIONS.length) { wrap.innerHTML = ''; return; }
-            wrap.innerHTML = DELIVERY_PRICE_OPTIONS.map(price => `
-                <button type="button" onclick="pickDeliveryPreset(${price})"
-                    class="px-2 py-1 text-[11px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors">${price % 1 === 0 ? price.toFixed(0) : price} ج.م</button>
-            `).join('');
-        }
-        function pickDeliveryPreset(price) {
-            const input = document.getElementById('inlineDeliveryInput');
-            if (!input) return;
-            input.value = price;
-            applyInlineDelivery();
-        }
-        renderDeliveryPresets();
-        // This cashier's first allowed non-delivery mode — 'dine_in' is only safe to
-        // hard-code as a fallback when it's actually one of their allowed types;
-        // otherwise every reset/bail-out path needs to land somewhere they can use.
+        // --- Order mode: صالة / تيك أواي — one segmented control in the toolbar drives
+        // currentOrderType, which the totals and the submit payload read. ---
+        const ALLOWED_ORDER_TYPES = ({{ allowed_order_types_json|default:'["dine_in","takeaway"]'|safe }});
+        // This cashier's first allowed mode — every reset path needs to land somewhere
+        // they can actually use.
         function defaultOrderMode() {
             if (ALLOWED_ORDER_TYPES.includes('dine_in')) return 'dine_in';
             if (ALLOWED_ORDER_TYPES.includes('takeaway')) return 'takeaway';
-            return 'online'; // delivery-only cashier — nothing else to fall back to
+            return 'dine_in';
         }
-        let currentOrderType = defaultOrderMode() === 'online' ? 'dine_in' : defaultOrderMode();
+        let currentOrderType = defaultOrderMode();
         function setOrderMode(mode) {
-            const onlineCb = document.getElementById('isOnlineOrder');
-            const wasOnline = onlineCb.checked;
-            if (mode === 'online') {
-                onlineCb.checked = true;
-            } else {
-                onlineCb.checked = false;
-                currentOrderType = mode;
-            }
+            currentOrderType = mode === 'takeaway' ? 'takeaway' : 'dine_in';
             renderOrderModeButtons();
-            toggleOnlineMode();
             const tableWrap = document.getElementById('dineInTableWrap');
             if (tableWrap) {
-                tableWrap.classList.toggle('hidden', mode !== 'dine_in');
+                tableWrap.classList.toggle('hidden', currentOrderType !== 'dine_in');
             }
-            // Newly switching into دليفري (and no client picked yet for this order):
-            // open the phone-lookup screen instead of the old inline driver picker.
-            if (mode === 'online' && !wasOnline && !currentCustomerId) {
-                openDeliveryClientModal();
-            }
+            calculateTotals();
         }
 
         function renderOrderModeButtons() {
-            const isOnlineCb = document.getElementById('isOnlineOrder').checked;
-            const deliveryCost = parseFloat(document.getElementById('inlineDeliveryInput')?.value) || 0;
-            const isOnline = isOnlineCb || deliveryCost > 0;
             const active = 'bg-emerald-600 text-white';
             const inactive = 'bg-transparent text-gray-500 hover:bg-gray-100';
             const dineBtn = document.getElementById('orderModeDineInBtn');
             const takeBtn = document.getElementById('orderModeTakeawayBtn');
-            const onlineBtn = document.getElementById('orderModeOnlineBtn');
             const base = 'h-full px-2.5 flex items-center gap-1 rounded-lg text-xs font-bold whitespace-nowrap transition-colors';
-            if (dineBtn) dineBtn.className = `${base} ${(!isOnline && currentOrderType === 'dine_in') ? active : inactive}`;
-            if (takeBtn) takeBtn.className = `${base} ${(!isOnline && currentOrderType === 'takeaway') ? active : inactive}`;
-            if (onlineBtn) onlineBtn.className = `${base} ${isOnline ? active : inactive}`;
+            if (dineBtn) dineBtn.className = `${base} ${currentOrderType === 'dine_in' ? active : inactive}`;
+            if (takeBtn) takeBtn.className = `${base} ${currentOrderType === 'takeaway' ? active : inactive}`;
         }
 
         // --- Dine-in table picker: a big full-screen modal (not a plain <select>) showing
@@ -3957,156 +3636,7 @@
             setOrderMode(type === 'takeaway' ? 'takeaway' : 'dine_in');
         }
 
-        // --- Online Toggle Logic ---
-        function toggleOnlineMode() {
-            // deliveryInput was removed — delivery cost is now managed via the Details Modal
-            const isOnline = document.getElementById('isOnlineOrder').checked;
-            const dot = document.getElementById('posMoreOnlineDot');
-            if (dot) dot.classList.toggle('hidden', !isOnline);
-            const presetsWrap = document.getElementById('deliveryPresetsWrap');
-            if (presetsWrap) presetsWrap.classList.toggle('hidden', !isOnline || !DELIVERY_PRICE_OPTIONS.length);
-            renderOrderModeButtons();
-            updateDriverPickerVisibility();
-            calculateTotals();
-        }
-
-        // Driver assignment no longer happens at POS — flyers are assigned later on the
-        // delivery dashboard — so there's nothing left for this to toggle. Kept as a
-        // harmless no-op since toggleOnlineMode() still calls it.
-        function updateDriverPickerVisibility() {}
-
-        // --- Delivery client lookup (phone-first) modal ---
-        let dcmFoundCustomer = null;
-        // Set when this modal was opened because checkout was blocked on "no customer for
-        // a delivery order" — holds the `print` flag submitOrder() was called with, so
-        // picking/creating a client here can resume the SAME checkout instead of just
-        // attaching a customer and leaving the cashier to click "إتمام الطلب" again.
-        let dcmResumePrint = null;
-
-        function openDeliveryClientModal() {
-            document.getElementById('dcmPhoneInput').value = '';
-            document.getElementById('dcmNotFoundMsg').classList.add('hidden');
-            document.getElementById('dcmStepPhone').classList.remove('hidden');
-            document.getElementById('dcmStepFound').classList.add('hidden');
-            document.getElementById('dcmStepNew').classList.add('hidden');
-            dcmFoundCustomer = null;
-            document.getElementById('deliveryClientModal').classList.remove('hidden');
-            setTimeout(() => document.getElementById('dcmPhoneInput').focus(), 50);
-        }
-
-        function closeDeliveryClientModal() {
-            document.getElementById('deliveryClientModal').classList.add('hidden');
-            dcmResumePrint = null; // bailed out — nothing to resume
-            // If the cashier bails out without picking/creating a client, don't leave the
-            // toolbar stuck on دليفري with no customer attached.
-            // For a delivery-only cashier there's no other mode to fall back to (calling
-            // setOrderMode('online') again here would just reopen this same modal) — leave
-            // أونلاين toggled on with no customer yet; they pick one before checkout instead.
-            if (!currentCustomerId && defaultOrderMode() !== 'online') {
-                setOrderMode(defaultOrderMode());
-            }
-        }
-
-        function dcmLookupPhone() {
-            const phone = document.getElementById('dcmPhoneInput').value.trim();
-            if (!phone) return;
-            fetch(`/crm/api/customer-lookup/?phone=${encodeURIComponent(phone)}`)
-                .then(r => r.json())
-                .then(data => {
-                    if (data.found) {
-                        dcmFoundCustomer = data.customer;
-                        document.getElementById('dcmNotFoundMsg').classList.add('hidden');
-                        document.getElementById('dcmStepFound').classList.remove('hidden');
-                        document.getElementById('dcmStepNew').classList.add('hidden');
-                        document.getElementById('dcmFoundName').value = data.customer.name;
-                        document.getElementById('dcmFoundAddress').value = data.customer.address;
-                        document.getElementById('dcmFoundName').disabled = true;
-                        document.getElementById('dcmFoundAddress').disabled = true;
-                        document.getElementById('dcmSaveEditBtn').classList.add('hidden');
-                    } else {
-                        dcmFoundCustomer = null;
-                        document.getElementById('dcmNotFoundMsg').classList.remove('hidden');
-                        document.getElementById('dcmStepFound').classList.add('hidden');
-                        document.getElementById('dcmStepNew').classList.remove('hidden');
-                        document.getElementById('dcmNewName').value = '';
-                        document.getElementById('dcmNewAddress').value = '';
-                        document.getElementById('dcmNewPhone2').value = '';
-                    }
-                });
-        }
-
-        function dcmToggleEdit() {
-            const nameEl = document.getElementById('dcmFoundName');
-            const addrEl = document.getElementById('dcmFoundAddress');
-            const editing = !nameEl.disabled;
-            nameEl.disabled = editing;
-            addrEl.disabled = editing;
-            document.getElementById('dcmSaveEditBtn').classList.toggle('hidden', editing);
-        }
-
-        function dcmSaveEdit() {
-            if (!dcmFoundCustomer) return;
-            const name = document.getElementById('dcmFoundName').value.trim();
-            const address = document.getElementById('dcmFoundAddress').value.trim();
-            fetch(`/crm/api/customer/${dcmFoundCustomer.id}/quick-update/`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-                body: JSON.stringify({ name, address }),
-            })
-            .then(r => r.json())
-            .then(res => {
-                if (res.status === 'ok') {
-                    dcmFoundCustomer = res.customer;
-                    document.getElementById('dcmFoundName').disabled = true;
-                    document.getElementById('dcmFoundAddress').disabled = true;
-                    document.getElementById('dcmSaveEditBtn').classList.add('hidden');
-                } else {
-                    alert(res.message || 'حدث خطأ');
-                }
-            });
-        }
-
-        function dcmCreateClient() {
-            const phone = document.getElementById('dcmPhoneInput').value.trim();
-            const name = document.getElementById('dcmNewName').value.trim();
-            const address = document.getElementById('dcmNewAddress').value.trim();
-            const phone2 = document.getElementById('dcmNewPhone2').value.trim();
-            if (!name) { alert('من فضلك أدخل اسم العميل'); return; }
-            if (!address) { alert('من فضلك أدخل عنوان العميل'); return; }
-            fetch(`/crm/api/customer-quick-create/`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-                body: JSON.stringify({ phone, name, address, phone2 }),
-            })
-            .then(r => r.json())
-            .then(res => {
-                if (res.status === 'ok') {
-                    dcmFoundCustomer = res.customer;
-                    dcmStartOrder();
-                } else {
-                    alert(res.message || 'حدث خطأ');
-                }
-            });
-        }
-
-        function dcmStartOrder() {
-            if (!dcmFoundCustomer) return;
-            selectCustomer(dcmFoundCustomer.id, dcmFoundCustomer.customer_type, dcmFoundCustomer.name,
-                           dcmFoundCustomer.address, dcmFoundCustomer.balance, dcmFoundCustomer.credit_limit,
-                           dcmFoundCustomer.phone);
-            document.getElementById('deliveryClientModal').classList.add('hidden');
-            // If this modal was opened because "إتمام الطلب" got blocked on "no customer",
-            // finish that same checkout now instead of leaving the cashier to click it
-            // again — the customer is attached, so the exact same submitOrder() call that
-            // failed before should go through this time.
-            if (dcmResumePrint !== null) {
-                const printFlag = dcmResumePrint;
-                dcmResumePrint = null;
-                submitOrder(printFlag);
-            }
-        }
-
-        // --- Top-bar "More" overflow menu (online toggle + price type) ---
+        // --- Top-bar "More" overflow menu (inventory shortcuts + price type) ---
         function togglePosMore(event) {
             if (event) event.stopPropagation();
             const menu = document.getElementById('posMoreMenu');
@@ -4437,35 +3967,27 @@
             if (discountedSubtotal < 0) discountedSubtotal = 0;
 
             // Service charge — dine-in only, mirrors sales.services.compute_dine_in_service_charge()
-            // exactly. Online/delivery always resolves to order_type='delivery' at submit
-            // time regardless of the dine-in/takeaway toggle (see submitOrder()'s
-            // order_type payload), so it must never get a service charge here either.
+            // exactly.
             // Computed on the discounted subtotal (like VAT below), not the raw pre-offer
             // subtotal — a "buy X get Y"/"N for price" deal (or a manual discount) must
             // reduce the service charge exactly like it reduces VAT.
-            const isOnlineForTotals = document.getElementById('isOnlineOrder')?.checked || deliveryCost > 0;
             let serviceChargeAmt = 0;
-            if (!isOnlineForTotals && typeof currentOrderType !== 'undefined' && currentOrderType === 'dine_in'
+            if (typeof currentOrderType !== 'undefined' && currentOrderType === 'dine_in'
                 && TAX_SETTINGS.servicePct > 0 && !TAX_SETTINGS.serviceIncluded) {
                 serviceChargeAmt = discountedSubtotal * TAX_SETTINGS.servicePct / 100;
             }
 
-            let preExtrasTotal = discountedSubtotal + deliveryCost;
-
             // VAT and the service charge are each an independent percentage of the
-            // discounted subtotal, added side by side — not compounded on each other, and
-            // BOTH exclude deliveryCost from their base (a delivery fee is a flat
-            // pass-through charge, not part of the taxable sale). Mirrors
-            // sales.services.compute_discount_and_total() exactly.
+            // discounted subtotal, added side by side — not compounded on each other.
+            // Mirrors sales.services.compute_discount_and_total() exactly.
             let vatAmt = 0;
             if (TAX_SETTINGS.vatRate > 0 && !TAX_SETTINGS.vatIncluded) {
                 vatAmt = discountedSubtotal * TAX_SETTINGS.vatRate / 100;
             }
-            let total = preExtrasTotal + serviceChargeAmt + vatAmt;
+            let total = discountedSubtotal + serviceChargeAmt + vatAmt;
 
             const discountDisplayEl = document.getElementById('discountDisplaySummary');
             if (discountDisplayEl) discountDisplayEl.innerText = appliedDiscount.toFixed(2);
-            document.getElementById('deliveryDisplaySummary').innerText = deliveryCost.toFixed(2);
             document.getElementById('grandTotalDisplay').innerText = total.toFixed(2);
 
             // Update detailed breakdown
@@ -4474,7 +3996,6 @@
             const dealDiscountAmountEl = document.getElementById('dealDiscountAmount');
             const manualDiscountRow = document.getElementById('manualDiscountRow');
             const manualDiscountAmountEl = document.getElementById('manualDiscountAmount');
-            const deliveryBreakdownEl = document.getElementById('deliveryBreakdownAmount');
             const breakdownGrandTotalEl = document.getElementById('breakdownGrandTotal');
 
             if (originalSubtotalEl) originalSubtotalEl.innerText = subtotal.toFixed(2);
@@ -4495,10 +4016,6 @@
                 } else {
                     manualDiscountRow.classList.add('hidden');
                 }
-            }
-
-            if (deliveryBreakdownEl) {
-                deliveryBreakdownEl.innerText = `+${deliveryCost.toFixed(2)}`;
             }
 
             if (breakdownGrandTotalEl) {
@@ -4540,20 +4057,6 @@
             }
             let paymentRequired = total;
             let deductAmount = 0;
-
-            // Delivery/COD orders aren't paid at the register — the flyer collects the
-            // cash at the door and it's recorded later on the delivery dashboard
-            // (driver_return_settle). Auto-filling "cash paid = total" here would mark
-            // the order fully paid before any money has actually changed hands, hiding
-            // it from the delivery dashboard's outstanding-balance tracking entirely.
-            const isDeliveryOrderCOD = document.getElementById('isOnlineOrder')?.checked
-                && !(useCustomerCredit && currentCustomerBalance < -0.01);
-            if (isDeliveryOrderCOD) {
-                cash.value = ''; wallet.value = ''; insta.value = ''; visa.value = '';
-                if (received) { received.value = ''; received.style.color = ''; }
-                if (hintEl) { hintEl.classList.add('hidden'); hintEl.classList.remove('flex'); }
-                return;
-            }
 
             if (useCustomerCredit && currentCustomerBalance < -0.01) {
                 const creditAvailable = Math.abs(currentCustomerBalance);
@@ -4815,7 +4318,7 @@
         // the kitchen/incoming-orders screens at all. For orders taken quickly (e.g. over
         // the phone/verbally) that would otherwise force a receipt to print for every
         // single one, when the shop only wants to settle/hand them over later in bulk.
-        // Forcing full cash payment first reuses submitOrder's own stock/online/credit-
+        // Forcing full cash payment first reuses submitOrder's own stock/credit-
         // limit checks for free and skips the "paid < total" debt-confirmation modal,
         // which would otherwise pop up for no reason on a sale that's always fully paid.
         function submitOrderQuick() {
@@ -4879,11 +4382,6 @@
 
             // Validation
             const customerId = document.getElementById('customerSelect').value;
-            // Online status is driven by the "طلب أونلاين" toggle OR a delivery cost being
-            // entered — either one means this needs to actually ship somewhere.
-            const onlineEl = document.getElementById('isOnlineOrder');
-            const isOnline = !!(onlineEl && onlineEl.checked);
-            const requiresShipping = isOnline || deliveryCost > 0;
             const warehouseId = document.getElementById('warehouseSelect').value; // Get Warehouse
 
             if (!warehouseId) {
@@ -4891,30 +4389,6 @@
                 return;
             }
 
-            // Online/shipping orders need a registered customer with a real phone + address —
-            // that's what gets printed on the invoice and used on لوحة متابعة الشحن والأونلاين.
-            if (requiresShipping) {
-                if (!customerId) {
-                    // No blocking error message — open the phone-first client modal
-                    // (looks up an existing customer by phone and autofills their
-                    // name/address, or registers a brand-new one via
-                    // /crm/api/customer-quick-create/) and resume this exact checkout
-                    // once a customer is attached — see dcmResumePrint/dcmStartOrder().
-                    dcmResumePrint = print;
-                    openDeliveryClientModal();
-                    return;
-                }
-                if (!selectedCustomerPhone || selectedCustomerPhone.trim() === '') {
-                    alert('العميل المختار ليس لديه رقم هاتف مسجل. يرجى إضافة رقم الهاتف من ملف العميل.');
-                    return;
-                }
-                if (!selectedCustomerAddress || selectedCustomerAddress.trim() === '') {
-                    alert('العميل المختار ليس لديه عنوان مسجل. يرجى إضافة عنوان من ملف العميل.');
-                    return;
-                }
-            }
-
-            // If Online or COD, ensure we have a customer
             const total = parseFloat(document.getElementById('grandTotalDisplay').innerText);
             const cash = parseFloat(document.getElementById('payCash').value) || 0;
             const wallet = parseFloat(document.getElementById('payWallet').value) || 0;
@@ -4975,11 +4449,7 @@
             // ────────────────────────────────────────────────────────────
 
             // If customer selected and paid < total → show debt confirmation modal.
-            // Skipped for delivery/COD orders: paid=0 there is the normal, expected state
-            // (the flyer collects cash at the door — see driver_return_settle), not the
-            // store voluntarily extending credit, so the "أضف للمديونية" wording doesn't
-            // apply and would just be confusing/redundant on every single delivery order.
-            if (customerId && paid < total && !window._skipDebtCheck && !isOnline) {
+            if (customerId && paid < total && !window._skipDebtCheck) {
                 const customerName = document.getElementById('customerSearchInput').value || 'العميل';
                 const debtAmount = (total - paid).toFixed(2);
                 document.getElementById('debtModalCustomerName').textContent = customerName;
@@ -5015,7 +4485,6 @@
                 })),
                 discount: discountValue,
                 discount_type: discountType,
-                delivery_cost: deliveryCost,
                 notes: orderNotes,
 
                 // Payment info from modal
@@ -5027,21 +4496,18 @@
                 close_type: activePayMethod === 'cl' ? 'cl' : '',
 
                 // Flags
-                is_online: isOnline,
                 // "تسجيل سريع" — see submitOrderQuick(): registers a real, fully-paid
                 // sale but keeps it away from the kitchen/incoming-orders screens
                 // entirely (no ticket, no queue entry) for orders taken verbally and
                 // settled/handed over later without a per-order receipt.
                 skip_kitchen: !!skipKitchen,
-                driver_id: document.getElementById('driverSelect')?.value || null,
-                table_id: (!isOnline && currentOrderType === 'dine_in')
+                table_id: (currentOrderType === 'dine_in')
                     ? (document.getElementById('dineInTableSelect')?.value || null) : null,
-                order_type: isOnline ? 'delivery' : currentOrderType,
+                order_type: currentOrderType,
                 applied_deal_id: appliedDealId,
                 order_id: (editingOrderData && editingOrderData.id) ? editingOrderData.id : null,
                 linked_draft_id: linkedDraftId,
                 salesman_name: (document.getElementById('salesmanInput')?.value || '').trim(),
-                reservation_id: RESERVATION_ID,
                 // Phase 3.3: manager authorization for over-limit overrides (set by the
                 // approval modal, consumed once per submit attempt).
                 approver_username: window._approverUser || '',
@@ -5051,7 +4517,7 @@
             const url = (editingOrderData && editingOrderData.id) ? '{% url "edit_order_ajax" %}' : '{% url "submit_order_ajax" %}';
 
             // Layer 2: 'cashier.confirm_before_checkout' — show a final review before saving.
-            const doSubmit = () => submitOrderRequest(url, data, print, isOnline, customerId);
+            const doSubmit = () => submitOrderRequest(url, data, print, customerId);
             {% if policies.cashier.confirm_before_checkout %}
             Swal.fire({
                 icon: 'question',
@@ -5112,7 +4578,7 @@
             return `${origin}/sales/invoice/${orderId}/?style=${style}&autoprint=1&then=${encodeURIComponent(chain)}`;
         }
 
-        function submitOrderRequest(url, data, print, isOnline, customerId) {
+        function submitOrderRequest(url, data, print, customerId) {
             // Use the determined URL
             fetch(url, {
                 method: 'POST',
@@ -5299,15 +4765,12 @@
             // Reset order detail state variables
             discountValue = 0;
             discountType = 'fixed';
-            deliveryCost = 0;
             orderNotes = '';
             linkedDraftId = null;
 
-            // Reset inline discount/delivery inputs
+            // Reset the inline discount input
             const inlineDisc = document.getElementById('inlineDiscountInput');
-            const inlineDel = document.getElementById('inlineDeliveryInput');
             if (inlineDisc) inlineDisc.value = '';
-            if (inlineDel) inlineDel.value = '';
             setInlineDiscountType('fixed');
 
             // Reset inline payment inputs
@@ -5334,19 +4797,13 @@
             if (rl) { rl.className = 'text-[10px] font-bold text-green-700'; rl.innerText = '✅ مدفوع بالكامل'; }
             if (rp) { rp.className = 'font-black text-sm font-mono text-green-700'; rp.innerText = '0.00'; }
 
-            // Reset online toggle
-            document.getElementById('isOnlineOrder').checked = false;
-            const driverSelectReset = document.getElementById('driverSelect');
-            if (driverSelectReset) driverSelectReset.value = '';
             if (document.getElementById('dineInTableSelect')) selectDineInTable('', 'بدون ترابيزة');
-            updateDriverPickerVisibility();
 
             // Reset totals display
             document.getElementById('grandTotalDisplay').innerText = '0.00';
             document.getElementById('subtotalDisplay').innerText = '0.00';
             const resetDiscountDisplayEl = document.getElementById('discountDisplaySummary');
             if (resetDiscountDisplayEl) resetDiscountDisplayEl.innerText = '0.00';
-            document.getElementById('deliveryDisplaySummary').innerText = '0.00';
             const discountTypeLabelEl = document.getElementById('discountTypeLabelSummary');
             if (discountTypeLabelEl) discountTypeLabelEl.innerText = 'خصم ثابت';
 
@@ -5358,10 +4815,7 @@
             // Reset Customer
             selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي (قطاعي)', '', 0);
 
-            // Now that currentCustomerId is actually cleared, switching back into the
-            // default order mode can correctly detect "no customer yet" — for a
-            // delivery-only cashier this reopens the phone-lookup modal for the very
-            // next order, instead of needing a manual page refresh to get it back.
+            // Back to this cashier's default order mode for the next order.
             setOrderMode(defaultOrderMode());
         }
 
@@ -5371,7 +4825,6 @@
                 draft_id: linkedDraftId,
                 customer_id: document.getElementById('customerSelect').value || null,
                 warehouse_id: document.getElementById('warehouseSelect').value,
-                delivery_cost: deliveryCost,
                 discount: discountValue,
                 notes: orderNotes,
                 items: cart.map(i => ({
@@ -5518,14 +4971,11 @@
                         priceTier: item.price_tier || 'retail'
                     })).filter(item => item.id && item.quantity > 0);
                     discountValue = parseFloat(draft.discount) || 0;
-                    deliveryCost = parseFloat(draft.delivery_cost) || 0;
                     orderNotes = draft.notes || '';
 
                     // Populate inline inputs
                     const inlineDisc = document.getElementById('inlineDiscountInput');
-                    const inlineDel = document.getElementById('inlineDeliveryInput');
                     if (inlineDisc) inlineDisc.value = discountValue || '';
-                    if (inlineDel) inlineDel.value = deliveryCost || '';
                     setInlineDiscountType('fixed');
                     updateNotesSummary();
 
@@ -5609,14 +5059,6 @@
             const phone = document.getElementById('newPhone').value;
             const type = document.getElementById('newCustomerType').value;
             const address = document.getElementById('newAddress').value; // New Address Field
-
-            // Validation for Online/Shipping Orders logic in Modal
-            const isOnline = document.getElementById('isOnlineOrder').checked;
-            if ((isOnline || deliveryCost > 0) && !address) {
-                document.getElementById('modalError').innerText = 'العنوان مطلوب لطلبات الأونلاين/الشحن';
-                document.getElementById('modalError').classList.remove('hidden');
-                return;
-            }
 
             if (!firstName || !phone) {
                 document.getElementById('modalError').innerText = 'الاسم ورقم الهاتف مطلوبان';
@@ -6168,23 +5610,17 @@
             // 3. Load Extra Costs & Notes
             discountValue = editingOrderData.discount || 0;
             discountType = editingOrderData.discount_type || 'fixed';
-            deliveryCost = editingOrderData.delivery_cost || 0;
             orderNotes = editingOrderData.notes || '';
-            const driverSelectEdit = document.getElementById('driverSelect');
-            if (driverSelectEdit) driverSelectEdit.value = editingOrderData.driver_id || '';
             setOrderType(editingOrderData.order_type === 'takeaway' ? 'takeaway' : 'dine_in');
             if (document.getElementById('dineInTableSelect')) {
                 const editTable = (typeof DINE_IN_TABLES !== 'undefined' ? DINE_IN_TABLES : [])
                     .find(t => String(t.id) === String(editingOrderData.table_id));
                 selectDineInTable(editingOrderData.table_id || '', editTable ? ('ترابيزة ' + editTable.number) : 'بدون ترابيزة');
             }
-            updateDriverPickerVisibility();
 
             // Populate inline inputs
             const inlineDisc = document.getElementById('inlineDiscountInput');
-            const inlineDel = document.getElementById('inlineDeliveryInput');
             if (inlineDisc) inlineDisc.value = discountValue || '';
-            if (inlineDel) inlineDel.value = deliveryCost || '';
             setInlineDiscountType(discountType);
             updateNotesSummary();
 
@@ -6287,7 +5723,7 @@
     </style>
     {% endif %}
 
-    <!-- Order Details Modal — Notes Only (discount/delivery are now inline in sidebar) -->
+    <!-- Order Details Modal — Notes Only (the discount is now inline in the sidebar) -->
     <div id="detailsModal"
         class="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-[65] hidden flex items-center justify-center p-4"
         dir="rtl" onclick="if(event.target === this) closeDetailsModal()">
@@ -6307,7 +5743,6 @@
             <div class="p-5 space-y-4 text-right overflow-y-auto flex-1">
                 <!-- Hidden inputs for JS backward compat -->
                 <input type="hidden" id="discountInputModal">
-                <input type="hidden" id="deliveryInputModal">
                 <button type="button" id="discountTypeFixed" class="hidden"></button>
                 <button type="button" id="discountTypePercent" class="hidden"></button>
                 <span id="discountSuffix" class="hidden"></span>
@@ -6334,10 +5769,6 @@
                     <div class="flex justify-between font-bold text-teal-600">
                         <span>الخصم:</span>
                         <span dir="ltr"><span id="modalLiveDiscount">- 0.00</span> ج.م</span>
-                    </div>
-                    <div class="flex justify-between font-bold text-blue-600">
-                        <span>التوصيل:</span>
-                        <span dir="ltr"><span id="modalLiveDelivery">+ 0.00</span> ج.م</span>
                     </div>
                     <div class="pt-2 border-t border-gray-200/60 flex justify-between">
                         <span class="font-black text-gray-800">الإجمالي النهائي:</span>

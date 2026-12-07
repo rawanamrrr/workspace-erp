@@ -9,7 +9,7 @@ from sales.models import Order
 # Modules that make someone an order-facing user. Kept in step with
 # sales.views.ORDER_FACING_MODULES: CRM is deliberately absent, since a customer-service
 # account manages customer records and has no claim on the sales ledger.
-_ORDER_MODULES = ('pos', 'sales', 'cashier', 'waiter', 'kitchen', 'delivery')
+_ORDER_MODULES = ('pos', 'sales', 'cashier', 'waiter', 'kitchen')
 
 
 @login_required

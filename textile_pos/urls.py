@@ -33,11 +33,6 @@ urlpatterns = [
     # Search System
     path('search/', include('search_system.urls')),
     
-    # camera live
-    path('camera/', include('camera_view.urls')),
-    
-    path('shipping/', include('shipping.urls')),
-    
     path('financial/', include('financial.urls', namespace='financial')),
     path('notifications/', include('notifications.urls')),
     path('restaurant/', include('restaurant.urls', namespace='restaurant')),

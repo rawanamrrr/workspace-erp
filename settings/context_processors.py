@@ -1,34 +1,5 @@
 from .models import SystemSetting
-from .market_profiles import get_market_profile, DEFAULT_MARKET
-
-
-def _canonical_market_type(settings_obj):
-    """Single source of truth for the active market type (Phase ③).
-
-    The dev token (CHANGE_STORE_TYPE) writes SystemLicense.store_type and locks the market.
-    When the market is locked, the license is canonical and SystemSetting.market_type is
-    self-healed to match — this fixes the desync where a customer's settings choice could
-    override the dev token. When NOT locked (fresh onboarding), the customer's setting wins.
-    """
-    setting_mt = getattr(settings_obj, 'market_type', None) or DEFAULT_MARKET
-    locked = bool(getattr(settings_obj, 'is_market_type_locked', False))
-    if not locked:
-        return setting_mt
-    try:
-        from licensing.models import SystemLicense
-        lic = SystemLicense.objects.first()
-        store_type = getattr(lic, 'store_type', None) if lic else None
-    except Exception:
-        store_type = None
-    if store_type and store_type != setting_mt:
-        # Self-heal the divergence so every direct read of market_type also agrees.
-        try:
-            SystemSetting.objects.filter(pk=getattr(settings_obj, 'pk', 1)).update(market_type=store_type)
-            settings_obj.market_type = store_type
-        except Exception:
-            pass
-        return store_type
-    return store_type or setting_mt
+from .market_profiles import WORKSPACE_KEY, WORKSPACE_PROFILE
 
 
 def system_settings(request):
@@ -127,20 +98,12 @@ def user_capabilities(request):
 
 
 def market_profile(request):
-    """Expose the active market profile (Phase ③) to every template.
+    """Expose the fixed store profile to every template.
 
-    `mp`          -> the profile dict (terms/show/features) — templates read mp.terms.cost_label etc.
-    `market_type` -> the canonical market-type key (single source of truth).
+    `mp`          -> the profile dict (terms/show/features), e.g. mp.terms.cost_label.
+    `market_type` -> always 'workspace' (kept for older templates/scripts).
     """
-    try:
-        settings_obj = SystemSetting.objects.first()
-    except Exception:
-        settings_obj = None
-    market_type = _canonical_market_type(settings_obj)
-    return {
-        'mp': get_market_profile(market_type),
-        'market_type': market_type,
-    }
+    return {'mp': WORKSPACE_PROFILE, 'market_type': WORKSPACE_KEY}
 
 
 def business_date(request):

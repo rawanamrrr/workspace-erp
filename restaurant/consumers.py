@@ -38,10 +38,6 @@ class WaiterConsumer(_BranchGroupConsumer):
     group_prefix = 'waiter'
 
 
-class DeliveryConsumer(_BranchGroupConsumer):
-    group_prefix = 'delivery'
-
-
 class CashierConsumer(_BranchGroupConsumer):
     group_prefix = 'cashier'
 
@@ -58,7 +54,7 @@ _SCREEN_POLICY = {
 
 def screen_enabled(prefix):
     """Is this realtime screen switched on in ثوابت النظام? Screens with no policy of
-    their own (waiter/delivery) are always on."""
+    their own (waiter) are always on."""
     policy_key = _SCREEN_POLICY.get(prefix)
     if not policy_key:
         return True

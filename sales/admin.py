@@ -29,8 +29,8 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ('id', 'get_customer', 'total_amount', 'get_payment_method', 'created_at', 'is_completed', 'is_online_order')
-    list_filter = ('created_at', 'payment_method', 'is_completed', 'is_online_order', 'user')
+    list_display = ('id', 'get_customer', 'total_amount', 'get_payment_method', 'created_at', 'is_completed')
+    list_filter = ('created_at', 'payment_method', 'is_completed', 'user')
     search_fields = ('id', 'customer__first_name', 'customer__last_name', 'customer__phone', 'notes')
     
     # Use autocomplete for customer to handle large lists easily
@@ -50,12 +50,12 @@ class OrderAdmin(admin.ModelAdmin):
             'fields': (
                 ('id', 'created_at'),
                 ('user', 'customer'),
-                ('is_online_order', 'is_completed'),
+                'is_completed',
             )
         }),
         ('التفاصيل المالية (يمكن التعديل)', {
             'fields': (
-                ('subtotal_amount', 'discount', 'delivery_cost'),
+                ('subtotal_amount', 'discount'),
                 ('total_amount', 'received_amount'),
                 'payment_method',
             ),
@@ -65,13 +65,8 @@ class OrderAdmin(admin.ModelAdmin):
              'fields': (('cash_paid', 'wallet_paid', 'instapay_paid', 'visa_paid'),),
              'classes': ('collapse',),
         }),
-        ('الشحن والملاحظات', {
-            'fields': ('shipping_address', 'notes')
-        }),
-        # Collapsed section for legacy/less used tailoring fields
-        ('بيانات التفصيل (اختياري)', {
-            'fields': ('is_tailoring', 'tailoring_type', 'tailoring_cost', 'tailoring_status', 'tailor_name'),
-            'classes': ('collapse',),
+        ('الملاحظات', {
+            'fields': ('notes',)
         }),
     )
 

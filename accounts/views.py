@@ -38,7 +38,7 @@ class CustomLoginView(LoginView):
 
     def get_success_url(self):
         # NOT `next=`, even when present. This machine is shared across a shift — a
-        # waiter, a cashier, kitchen staff and a delivery rider all sign in and out of
+        # waiter, a cashier and kitchen staff all sign in and out of
         # the SAME browser through the day. `?next=` on the login page is set by
         # Django's own login_required the moment ANYONE (including a session that has
         # since expired) hits a page while logged out, and it has nothing to do with
@@ -440,7 +440,6 @@ def role_create(request):
             t for t, field in (
                 ('dine_in', 'role_allowed_order_type_dine_in'),
                 ('takeaway', 'role_allowed_order_type_takeaway'),
-                ('delivery', 'role_allowed_order_type_delivery'),
             ) if request.POST.get(field) == 'on'
         ]
         role = Role.objects.create(name=name, description=description, permissions=permissions,
@@ -475,7 +474,6 @@ def role_edit(request, pk):
             t for t, field in (
                 ('dine_in', 'role_allowed_order_type_dine_in'),
                 ('takeaway', 'role_allowed_order_type_takeaway'),
-                ('delivery', 'role_allowed_order_type_delivery'),
             ) if request.POST.get(field) == 'on'
         ]
 
@@ -684,7 +682,7 @@ def user_sidebar_permissions(request, pk):
                  'fb': 'financial:manage'},
                 {'id': 'pos:transfer', 'name': 'تحويل مخزون (من الكاشير)', 'icon': 'fas fa-exchange-alt'},
                 {'id': 'pos:cashier_inbound', 'name': 'الطلبات الواردة (الكاشير)', 'icon': 'fas fa-cash-register'},
-                {'id': 'pos:custody', 'name': 'الجرد والودائع (تقارير الويتر/الطيارين)', 'icon': 'fas fa-mug-saucer'},
+                {'id': 'pos:custody', 'name': 'تقارير المبيعات والأصناف', 'icon': 'fas fa-mug-saucer'},
                 # Stored under 'sales' but it is a POS action: saving an edit to an
                 # order the cashier already rang up. It used to ride on pos:edit
                 # through require_granular_action's fallback, which stops applying
@@ -693,8 +691,8 @@ def user_sidebar_permissions(request, pk):
                  'icon': 'fas fa-pen-to-square', 'fb': 'pos:edit'},
             ]
         },
-        # Waiter/kitchen/delivery are now their own permission modules (restaurant/views.py
-        # checks 'waiter'/'kitchen'/'delivery' directly) instead of being lumped under 'pos'
+        # Waiter/kitchen are their own permission modules (restaurant/views.py
+        # checks 'waiter'/'kitchen' directly) instead of being lumped under 'pos'
         # — each needs its own sidebar toggle to match, same as it needs its own role
         # checkbox in role_form.html.
         {
@@ -703,10 +701,6 @@ def user_sidebar_permissions(request, pk):
         },
         {
             'id': 'kitchen', 'name': 'شاشة المطبخ', 'icon': 'fas fa-kitchen-set',
-            'sub_links': []
-        },
-        {
-            'id': 'delivery', 'name': 'شاشة الدليفري', 'icon': 'fas fa-motorcycle',
             'sub_links': []
         },
         {
@@ -748,10 +742,6 @@ def user_sidebar_permissions(request, pk):
             'sub_links': [
                 {'id': 'sales:orders', 'name': 'سجل الفواتير', 'icon': 'fas fa-file-invoice-dollar'},
                 {'id': 'sales:voided', 'name': 'الفواتير الملغاة', 'icon': 'fas fa-ban'},
-                {'id': 'sales:quotations', 'name': 'عروض الأسعار', 'icon': 'fas fa-file-lines'},
-                {'id': 'sales:reservations', 'name': 'الحجوزات', 'icon': 'fas fa-calendar-check'},
-                {'id': 'sales:factory', 'name': 'التصنيع / الورشة', 'icon': 'fas fa-industry'},
-                {'id': 'sales:factory_create', 'name': 'أمر شغل جديد', 'icon': 'fas fa-plus'},
                 {'id': 'sales:sold_items', 'name': 'مبيعات وتقارير الأصناف', 'icon': 'fas fa-boxes-stacked'},
                 {'id': 'sales:refunds', 'name': 'تسجيل مرتجع', 'icon': 'fas fa-reply-all'},
                 {'id': 'sales:returns_register', 'name': 'سجل المرتجعات', 'icon': 'fas fa-clock-rotate-left'},
@@ -767,18 +757,10 @@ def user_sidebar_permissions(request, pk):
             ]
         },
         {
-            'id': 'shipping', 'name': 'الشحن والأونلاين', 'icon': 'fas fa-truck-fast',
-            'sub_links': [
-                {'id': 'shipping:dashboard', 'name': 'متابعة الشحن', 'icon': 'fas fa-box-open'},
-                {'id': 'shipping:companies', 'name': 'شركات الشحن', 'icon': 'fas fa-shipping-fast'},
-            ]
-        },
-        {
             'id': 'products', 'name': 'إدارة المنتجات', 'icon': 'fas fa-box-open',
             'sub_links': [
                 {'id': 'products:list', 'name': 'قائمة المنتجات', 'icon': 'fas fa-barcode'},
                 {'id': 'products:create', 'name': 'إضافة صنف', 'icon': 'fas fa-plus'},
-                {'id': 'products:bulk_add', 'name': 'إضافة منتجات (Bulk)', 'icon': 'fas fa-plus-circle'},
                 {'id': 'products:import', 'name': 'استيراد أصناف', 'icon': 'fas fa-file-import'},
                 {'id': 'products:costing', 'name': 'أداة التكليف', 'icon': 'fas fa-calculator'},
                 {'id': 'products:alerts', 'name': 'تنبيهات النواقص', 'icon': 'fas fa-bell'},

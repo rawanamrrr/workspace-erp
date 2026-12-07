@@ -120,7 +120,7 @@
         </div>
 
         <!-- Sizes Chips — only for clothes market -->
-        <div class="mt-4" id="sizeChipsBlock" {% if not mp.show.sizes %}style="display:none"{% endif %}>
+        <div class="mt-4" id="sizeChipsBlock" style="display:none">
           <label class="block text-sm font-bold text-gray-700 mb-3">
             المقاسات <span class="text-gray-400 font-normal text-xs">(اختياري — اضغط للتحديد)</span>
           </label>
@@ -178,7 +178,7 @@
         </h3>
 
         <!-- ── Clothes / Textile Fields ── -->
-        <div id="clothesSpecsBlock" class="{% if not mp.show.clothes_specs %}hidden{% endif %}">
+        <div id="clothesSpecsBlock" class="hidden">
           <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div>
               <label class="block text-sm font-semibold text-gray-600 mb-2">الخامة</label>
@@ -200,7 +200,7 @@
         </div>
 
         <!-- ── Pharmacy Fields ── -->
-        <div id="pharmacySpecsBlock" class="{% if not mp.show.pharmacy_specs %}hidden{% endif %}">
+        <div id="pharmacySpecsBlock" class="hidden">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label class="block text-sm font-semibold text-gray-600 mb-2">الاسم العلمي</label>
@@ -220,7 +220,7 @@
         </div>
 
         <!-- ── Electronics Fields ── -->
-        <div id="electronicsSpecsBlock" class="{% if not mp.show.electronics_specs %}hidden{% endif %}">
+        <div id="electronicsSpecsBlock" class="hidden">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div>
               <label class="block text-sm font-semibold text-gray-600 mb-2">الماركة / العلامة التجارية</label>
@@ -262,7 +262,7 @@
         </div>
 
         <!-- ── Cafe / Restaurant Fields ── -->
-        <div id="cafeSpecsBlock" class="{% if not mp.show.cafe_specs %}hidden{% endif %}">
+        <div id="cafeSpecsBlock" class="">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label class="block text-sm font-semibold text-gray-600 mb-2">السعرات الحرارية</label>
@@ -287,7 +287,7 @@
         </div>
 
         <!-- ── Grocery / General Fields ── -->
-        <div id="grocerySpecsBlock" class="{% if not mp.show.grocery_specs %}hidden{% endif %}">
+        <div id="grocerySpecsBlock" class="hidden">
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
             <div>
               <label class="block text-sm font-semibold text-gray-600 mb-2">نوع التعبئة (اختياري)</label>
@@ -304,74 +304,6 @@
           </div>
           
           <!-- Grocery-specific section: Weight & Variants -->
-          {% if mp.show.weighted %}
-          <div class="mt-5 pt-4 border-t border-indigo-100/30">
-            <h4 class="text-sm font-bold text-gray-700 mb-4 flex items-center gap-2">
-              <i class="fa-solid fa-weight-scale text-green-600"></i> خيارات البقالة (وزن/حجم/أنواع)
-            </h4>
-            
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-              <div class="bg-green-50/50 p-4 rounded-xl border border-green-200">
-                <div class="flex items-center gap-3 mb-3">
-                  {{ form.is_weighted }}
-                  <div>
-                    <label class="font-bold text-gray-800 block text-sm">منتج موزون</label>
-                    <p class="text-xs text-gray-500">مثل: اللحم، الخضار — يُباع بالكيلو/غرام</p>
-                  </div>
-                </div>
-              </div>
-              
-              <div class="bg-blue-50/50 p-4 rounded-xl border border-blue-200">
-                <div class="flex items-center gap-3 mb-3">
-                  {{ form.has_variants }}
-                  <div>
-                    <label class="font-bold text-gray-800 block text-sm">له أنواع/خيارات</label>
-                    <p class="text-xs text-gray-500">مثل: حليب 1لتر، حليب 500مل — المنتجات ذات الأحجام المختلفة</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-            
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label class="block text-sm font-semibold text-gray-600 mb-2">الوزن/الحجم الصافي</label>
-                {{ form.net_weight }}
-              </div>
-              <div>
-                <label class="block text-sm font-semibold text-gray-600 mb-2">وحدة الوزن/الحجم</label>
-                {{ form.weight_unit }}
-              </div>
-              <div>
-                <label class="block text-sm font-semibold text-gray-600 mb-2">مدة الصلاحية (أيام)</label>
-                {{ form.shelf_life_days }}
-              </div>
-            </div>
-            
-            <div class="mt-4">
-              <div class="flex items-center gap-3">
-                {{ form.requires_refrigeration }}
-                <div>
-                  <label class="font-bold text-gray-800 block text-sm">يحتاج تبريد</label>
-                  <p class="text-xs text-gray-500">للمنتجات المُجمدة أو التي تحتاج درجة حرارة منخفضة</p>
-                </div>
-              </div>
-            </div>
-            
-            <div class="mt-4" id="variantParentBlock" style="display:none">
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label class="block text-sm font-semibold text-gray-600 mb-2">المنتج الأصل (للخيار)</label>
-                  {{ form.variant_parent }}
-                </div>
-                <div>
-                  <label class="block text-sm font-semibold text-gray-600 mb-2">اسم الخيار</label>
-                  {{ form.variant_name }}
-                  <p class="text-xs text-gray-400 mt-1">مثال: 1 لتر، صغير، كبير</p>
-                </div>
-              </div>
-            </div>
-          </div>
-          {% endif %}
         </div>
       </div>
 
@@ -451,18 +383,6 @@
               <span class="text-[9px] bg-gray-200 text-gray-500 px-1.5 py-0.5 rounded-full font-bold">اختياري</span>
             </label>
             {{ form.cost_price }}
-            {% if mp.key != 'cafe' %}
-              {% if form.cost_price.field.widget.attrs.readonly %}
-                <p class="text-[10px] text-teal-600 font-bold mt-1.5 leading-relaxed flex items-center gap-1 font-arabic">
-                  <i class="fa-solid fa-circle-info text-teal-500"></i>
-                  سعر التكلفة يُحسب تلقائياً بناءً على متوسط أسعار فواتير الشراء للحفاظ على دقة الحسابات.
-                </p>
-              {% else %}
-                <p class="text-[10px] text-gray-400 mt-1.5 leading-relaxed font-arabic">
-                  يُحسب تلقائياً من متوسط أسعار فواتير الشراء — اتركه فارغاً الآن
-                </p>
-              {% endif %}
-            {% endif %}
           </div>
           <div class="bg-teal-50 p-4 rounded-xl border border-teal-200 shadow-sm" id="retailPriceBlock">
             <label class="block text-xs font-bold text-teal-700 mb-2 uppercase tracking-wider">
@@ -470,27 +390,11 @@
             </label>
             {{ form.price_retail }}
             <p class="text-xs text-teal-500 mt-1">هامش: <span id="retailMargin" class="font-bold">—</span>%</p>
-            <!-- Pharmacy Strip Price Display -->
-            <div id="stripPriceDisplayBlock" class="mt-2 p-2 bg-white rounded border border-teal-100 hidden">
-              <span class="text-[10px] text-gray-400 block mb-0.5">سعر الشريط:</span>
-              <span id="stripPriceValue" class="text-xs font-black text-teal-700">—</span> <span class="text-[9px] text-teal-600">ج.م</span>
-            </div>
           </div>
-          {% if mp.show.wholesale_price %}
-          <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-            <label class="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">{{ mp.terms.wholesale_label }}</label>
-            {{ form.price_semi_wholesale }}
-          </div>
-          <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
-            <label class="block text-xs font-bold text-gray-500 mb-2 uppercase tracking-wider">جملة</label>
-            {{ form.price_wholesale }}
-          </div>
-          {% else %}
           <div class="hidden">
             {{ form.price_semi_wholesale }}
             {{ form.price_wholesale }}
           </div>
-          {% endif %}
         </div>
         
         <!-- Generalized Multi-Unit Pricing Block -->
@@ -534,16 +438,13 @@
             <button type="button" onclick="openQuickUnitModal()" class="text-teal-600 hover:text-teal-800 text-xs mt-1.5 font-bold flex items-center gap-1 select-none">
               <i class="fa-solid fa-circle-plus"></i> إضافة وحدة جديدة
             </button>
-            {% if mp.show.pharmacy_specs %}
-            <p class="text-[10px] text-gray-400 mt-1">مثال: قطعة، علبة، شريط — اختر PCS للأغلب</p>
-            {% endif %}
           </div>
           <div>
             <label class="block text-sm font-bold text-gray-700 mb-2">حد التنبيه (النواقص)</label>
             {{ form.low_stock_threshold }}
             <p class="text-[10px] text-gray-400 mt-1">تحذير عند انخفاض الرصيد لهذه الكمية</p>
           </div>
-          <div class="bg-amber-50 p-4 rounded-xl border border-amber-200" id="piecesPerPackageBlock" {% if not mp.show.pieces_per_package %}style="display:none"{% endif %}>
+          <div class="bg-amber-50 p-4 rounded-xl border border-amber-200" id="piecesPerPackageBlock" style="display:none">
             <label class="block text-sm font-bold text-amber-800 mb-2 flex items-center gap-1">
               <i class="fa-solid fa-box-archive text-amber-600"></i>
               {{ mp.terms.pieces_label }}
@@ -829,83 +730,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       renderPreviews();
     } catch(e) {}
   }
-
-  // Pharmacy Price Logic
-  const priceRetailInput = document.getElementById('id_price_retail');
-  const stripsPerBoxInput = document.getElementById('id_strips_per_box');
-  const stripPriceBlock = document.getElementById('stripPriceDisplayBlock');
-  const stripPriceValue = document.getElementById('stripPriceValue');
-  const marketType = '{{ market_type }}';
-
-  function updateStripPrice() {
-    if (marketType !== 'pharmacy') return;
-    const price = parseFloat(priceRetailInput.value) || 0;
-    const strips = parseInt(stripsPerBoxInput.value) || 1;
-    
-    if (strips > 1 && price > 0) {
-      stripPriceBlock.classList.remove('hidden');
-      stripPriceValue.textContent = (price / strips).toFixed(2);
-    } else {
-      stripPriceBlock.classList.add('hidden');
-    }
-  }
-
-  if (priceRetailInput && stripsPerBoxInput) {
-    priceRetailInput.addEventListener('input', updateStripPrice);
-    stripsPerBoxInput.addEventListener('input', updateStripPrice);
-    updateStripPrice();
-  }
-
-    // Aggressive Unit Filtering for pharmacies
-    if (marketType === 'pharmacy') {
-      const unitSel = document.querySelector('[name="unit_measure"]');
-      if (unitSel) {
-        const irrelevant = ['MTR', 'YRD', 'ROLL'];
-        [...unitSel.options].forEach(opt => {
-          if (irrelevant.includes(opt.value) || opt.text.includes('متر') || opt.text.includes('ياردة') || opt.text.includes('رول')) {
-            opt.remove();
-          }
-        });
-      }
-
-      // Auto-sync retail price to hidden wholesale fields
-      const retailInput = document.getElementById('id_price_retail');
-      const semiInput = document.querySelector('[name="price_semi_wholesale"]');
-      const wholesaleInput = document.querySelector('[name="price_wholesale"]');
-      
-      if (retailInput && semiInput && wholesaleInput) {
-        retailInput.addEventListener('input', () => {
-          semiInput.value = retailInput.value;
-          wholesaleInput.value = retailInput.value;
-        });
-      }
-    }
-
-    // Grocery-specific logic
-    if (marketType === 'grocery') {
-      const unitSel = document.querySelector('[name="unit_measure"]');
-      if (unitSel) {
-        // Keep only relevant grocery units
-        const irrelevant = ['MTR', 'YRD', 'ROLL'];
-        [...unitSel.options].forEach(opt => {
-          if (irrelevant.includes(opt.value) || opt.text.includes('متر') || opt.text.includes('ياردة') || opt.text.includes('رول')) {
-            opt.remove();
-          }
-        });
-      }
-
-      // Show/hide variant parent block based on has_variants checkbox
-      const hasVariantsCheckbox = document.querySelector('[name="has_variants"]');
-      const variantParentBlock = document.getElementById('variantParentBlock');
-      
-      if (hasVariantsCheckbox && variantParentBlock) {
-        function toggleVariantBlock() {
-          variantParentBlock.style.display = hasVariantsCheckbox.checked ? 'block' : 'none';
-        }
-        hasVariantsCheckbox.addEventListener('change', toggleVariantBlock);
-        toggleVariantBlock(); // Initial state
-      }
-    }
 
     // Focus name
     const nameInput = document.querySelector('[name="name"]');

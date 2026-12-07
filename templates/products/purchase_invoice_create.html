@@ -350,108 +350,12 @@
             </div>
             
             <!-- Pharmacy-specific fields -->
-            {% if sys_settings.market_type == 'pharmacy' %}
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">الاسم العلمي</label>
-                        <input type="text" id="qpScientificName"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="الاسم العلمي">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">نوع التعبئة <span class="text-red-500">*</span></label>
-                        <select id="qpPackagingType" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm">
-                            <option value="">اختر نوع التعبئة</option>
-                            <option value="علبة">علبة</option>
-                            <option value="شريط">شريط</option>
-                            <option value="أمبول">أمبول</option>
-                            <option value="كرتون">كرتون</option>
-                            <option value="زجاجة">زجاجة</option>
-                            <option value="كيس">كيس</option>
-                            <option value="وحدة">وحدة</option>
-                        </select>
-                    </div>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-gray-500 mb-1">عدد الأشرطة في العلبة</label>
-                    <input type="number" id="qpStripsPerBox" value="1" min="1"
-                           class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                           placeholder="1">
-                </div>
-            {% endif %}
 
             <!-- Clothes-specific fields -->
-            {% if sys_settings.market_type == 'clothes' %}
-                <div class="grid grid-cols-3 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">الخامة</label>
-                        <input type="text" id="qpMaterial"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="مثال: قطن">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">النقشة / التصميم</label>
-                        <input type="text" id="qpPattern"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="مثال: كاروهات">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">اللون</label>
-                        <input type="text" id="qpColor"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="اللون">
-                    </div>
-                </div>
-            {% endif %}
 
             <!-- Electronics-specific fields -->
-            {% if sys_settings.market_type == 'electronics' %}
-                <div class="grid grid-cols-2 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">اللون / الموديل</label>
-                        <input type="text" id="qpColor"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="اللون">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">المواصفات / المميزات</label>
-                        <input type="text" id="qpPattern"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="المميزات">
-                    </div>
-                </div>
-            {% endif %}
 
             <!-- Grocery/general fields -->
-            {% if sys_settings.market_type == 'grocery' or sys_settings.market_type == 'general' %}
-                <div class="grid grid-cols-3 gap-3">
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">نوع التعبئة</label>
-                        <select id="qpPackagingType" class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm">
-                            <option value="">اختر نوع التعبئة</option>
-                            <option value="علبة">علبة</option>
-                            <option value="شريط">شريط</option>
-                            <option value="أمبول">أمبول</option>
-                            <option value="كرتون">كرتون</option>
-                            <option value="زجاجة">زجاجة</option>
-                            <option value="كيس">كيس</option>
-                            <option value="وحدة">وحدة</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">اللون / الحجم</label>
-                        <input type="text" id="qpColor"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="اللون">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold text-gray-500 mb-1">وصف المواصفات</label>
-                        <input type="text" id="qpPattern"
-                               class="w-full bg-gray-50 border border-gray-200 rounded-xl py-2.5 px-3 outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-semibold text-sm"
-                               placeholder="الوصف">
-                    </div>
-                </div>
-            {% endif %}
 
             <div class="grid grid-cols-2 gap-3">
                 <div>
@@ -528,7 +432,6 @@
     let isPaidAmountManuallyEdited = false;
     const INVOICE_ID  = {% if invoice %}{{ invoice.id }}{% else %}null{% endif %};
     const PO_ID       = {% if po_id %}{{ po_id }}{% else %}null{% endif %};
-    const MARKET_TYPE = '{{ sys_settings.market_type|default:"general" }}';
 
     const COLUMN_VISIBILITY_KEY = 'purchaseInvoiceColumnVisibility';
     let columnVisibility = {
@@ -841,16 +744,9 @@
                     <div class="text-[9px] text-gray-400">SKU: ${item.sku}</div>
                 </td>
                 <td class="px-1.5 py-1.5 text-center col-quantity ${getHiddenClass('quantity')}">
-                    ${(MARKET_TYPE === 'clothes' && item.sizes && item.sizes.length > 0) ? `
-                        <button type="button" onclick="openSizeBreakdownModal(${idx})"
-                                class="w-16 bg-rose-50 border border-rose-200 hover:border-rose-400 rounded-lg py-1 px-1 text-center font-extrabold text-xs text-rose-700 transition-colors">
-                            ${qty} <i class="fa-solid fa-ruler-combined text-[9px]"></i>
-                        </button>
-                    ` : `
                         <input type="number" step="0.01" value="${qty}"
                                onchange="updateItem(${idx},'quantity',parseFloat(this.value)||0)"
                                class="w-14 bg-gray-50 border border-gray-200 hover:border-indigo-300 rounded-lg py-1 px-1 text-center focus:ring-2 focus:ring-indigo-400 outline-none font-extrabold text-xs transition-colors">
-                    `}
                 </td>
                 <td class="px-1.5 py-1.5 text-center col-bonus ${getHiddenClass('bonus')}">
                     <input type="number" step="0.01" value="${item.bonus_quantity}"

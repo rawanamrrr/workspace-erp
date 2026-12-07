@@ -20,30 +20,23 @@ class ComputeTotalTests(TestCase):
     def test_fixed_discount(self):
         r = compute_discount_and_total(Decimal('100'), Decimal('0'),
                                        discount=Decimal('15'), discount_type='fixed',
-                                       applied_deal=None, delivery_cost=Decimal('10'))
+                                       applied_deal=None)
         self.assertEqual(r['applied_discount'], Decimal('15'))
-        self.assertEqual(r['total'], Decimal('95'))  # 100 - 15 + 10
+        self.assertEqual(r['total'], Decimal('85'))  # 100 - 15
         self.assertEqual(r['discount_type'], 'fixed')
 
     def test_percent_discount(self):
         r = compute_discount_and_total(Decimal('200'), Decimal('0'),
                                        discount=Decimal('10'), discount_type='percent',
-                                       applied_deal=None, delivery_cost=Decimal('0'))
+                                       applied_deal=None)
         self.assertEqual(r['applied_discount'], Decimal('20'))
         self.assertEqual(r['total'], Decimal('180'))
 
     def test_discount_never_makes_total_negative(self):
         r = compute_discount_and_total(Decimal('50'), Decimal('0'),
                                        discount=Decimal('999'), discount_type='fixed',
-                                       applied_deal=None, delivery_cost=Decimal('0'))
+                                       applied_deal=None)
         self.assertEqual(r['total'], Decimal('0'))
-
-    def test_tailoring_cost_added(self):
-        r = compute_discount_and_total(Decimal('100'), Decimal('0'),
-                                       discount=Decimal('0'), discount_type='fixed',
-                                       applied_deal=None, delivery_cost=Decimal('0'),
-                                       tailoring_cost=Decimal('40'))
-        self.assertEqual(r['total'], Decimal('140'))
 
     def _deal(self, dtype='PERCENTAGE', value='10', minimum='0'):
         now = timezone.now()
@@ -57,7 +50,7 @@ class ComputeTotalTests(TestCase):
         deal = self._deal('PERCENTAGE', '10')
         r = compute_discount_and_total(Decimal('300'), Decimal('200'),
                                        discount=Decimal('0'), discount_type='fixed',
-                                       applied_deal=deal, delivery_cost=Decimal('0'))
+                                       applied_deal=deal)
         self.assertEqual(r['applied_discount'], Decimal('20'))  # 10% of qualified 200
         self.assertEqual(r['total'], Decimal('280'))
         self.assertEqual(r['discount_type'], 'fixed')
@@ -68,4 +61,4 @@ class ComputeTotalTests(TestCase):
         with self.assertRaises(ValueError):
             compute_discount_and_total(Decimal('100'), Decimal('100'),
                                        discount=Decimal('0'), discount_type='fixed',
-                                       applied_deal=deal, delivery_cost=Decimal('0'))
+                                       applied_deal=deal)

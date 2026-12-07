@@ -3,8 +3,7 @@ sales/services.py — shared order logic (Phase 2.2).
 
 Both POS checkout (submit_order_ajax) and invoice edit (edit_order_ajax) used to carry
 their own near-identical copies of "issue stock for each line" and "compute discount +
-total". They had already drifted apart (e.g. edit clamped totals to zero, checkout added
-tailoring cost). Centralising them here gives ONE validated path, so create and edit can
+total". They had already drifted apart (e.g. edit clamped totals to zero). Centralising them here gives ONE validated path, so create and edit can
 never disagree again, and the future REST/mobile layer reuses the same code.
 
 These functions assume they run inside an open transaction.atomic() block (the callers
@@ -443,7 +442,7 @@ def compute_dine_in_service_charge(subtotal, order_type):
 
 
 def compute_discount_and_total(subtotal, qualified_subtotal, *, discount, discount_type,
-                               applied_deal, delivery_cost, tailoring_cost=Decimal('0'),
+                               applied_deal,
                                order_type=None, vat_rate=None, vat_included=None,
                                cart_items=None):
     """Resolve the discount amount and final total for an order.
@@ -454,7 +453,7 @@ def compute_discount_and_total(subtotal, qualified_subtotal, *, discount, discou
     on the Order. Raises ValueError if a deal's minimum-order-value isn't met.
 
     `order_type` drives the dine-in service charge (compute_dine_in_service_charge — 0
-    for takeaway/delivery, or when the store's rate is configured as "included in
+    for takeaway, or when the store's rate is configured as "included in
     price"). Like VAT, it's computed on the subtotal AFTER any discount/offer — the
     caller used to pass in a ready-made service_charge amount computed on the raw
     pre-discount subtotal, which meant a "buy X get Y" or "N for price" deal reduced the
@@ -466,8 +465,6 @@ def compute_discount_and_total(subtotal, qualified_subtotal, *, discount, discou
     subtotal = _to_decimal(subtotal)
     qualified_subtotal = _to_decimal(qualified_subtotal)
     discount = _to_decimal(discount)
-    delivery_cost = _to_decimal(delivery_cost)
-    tailoring_cost = _to_decimal(tailoring_cost)
 
     if applied_deal:
         if subtotal < applied_deal.minimum_order_value:
@@ -489,18 +486,14 @@ def compute_discount_and_total(subtotal, qualified_subtotal, *, discount, discou
     # Never let the discount drive the line subtotal below zero.
     applied_discount = min(applied_discount, subtotal)
     discounted_subtotal = max(Decimal('0'), subtotal - applied_discount)
-    pre_extras_total = discounted_subtotal + delivery_cost + tailoring_cost
 
     # VAT and the service charge are each an independent percentage of the same
     # post-discount subtotal, added side by side — NOT compounded (VAT must not also
     # apply to the service charge amount, or vice versa). E.g. 100 + 12% service + 14%
     # VAT = 126, not 100 * 1.12 * 1.14. Both are 0 when configured as "included in price".
-    # Both service charge AND VAT deliberately exclude delivery_cost from their base —
-    # the delivery fee is a flat pass-through charge, not part of the taxable sale, so
-    # picking a 30 ج.م delivery preset must add exactly 30, never 30 + VAT on top.
     service_charge = compute_dine_in_service_charge(discounted_subtotal, order_type)
-    vat_amount = compute_vat_amount(discounted_subtotal + tailoring_cost, vat_rate, vat_included)
-    total = pre_extras_total + service_charge + vat_amount
+    vat_amount = compute_vat_amount(discounted_subtotal, vat_rate, vat_included)
+    total = discounted_subtotal + service_charge + vat_amount
 
     return {
         'applied_discount': applied_discount,
@@ -511,41 +504,6 @@ def compute_discount_and_total(subtotal, qualified_subtotal, *, discount, discou
         'service_charge': service_charge,
         'vat_amount': vat_amount,
     }
-
-
-def collect_tailoring_payment(order, amount, user, *, note=''):
-    """Record cash collected against a standalone work order (deposit, or remaining
-    balance on delivery) into the main cash drawer + a linked Transaction, and update
-    the order's own payment fields so `remaining_amount` stays accurate.
-
-    `amount` is the amount being collected RIGHT NOW (not a running total). No-op for
-    amount <= 0.
-    """
-    from financial.models import Account, Transaction
-    from .utils import get_active_shift
-
-    amount = _to_decimal(amount)
-    if amount <= 0:
-        return
-
-    order.received_amount = (order.received_amount or Decimal('0')) + amount
-    order.cash_paid = (order.cash_paid or Decimal('0')) + amount
-    order.is_completed = order.received_amount >= order.total_amount
-    order.save(update_fields=['received_amount', 'cash_paid', 'is_completed'])
-
-    account, _ = Account.objects.get_or_create(
-        account_type='CASH_DRAWER',
-        defaults={'name': 'درج الكاشير', 'balance': 0},
-    )
-    Transaction.objects.create(
-        shift=get_active_shift(),
-        account=account,
-        transaction_type='DEPOSIT',
-        amount=amount,
-        description=note or f"دفعة أمر شغل #{order.id}",
-        created_by=user,
-        order=order,
-    )
 
 
 def _split_order_item(item, qty):
@@ -611,8 +569,7 @@ def split_order_and_pay(order, item_quantities, payments, user):
     normalized from a promo at checkout — compute_discount_and_total always reduces a
     deal to a plain currency amount on Order.discount) is divided between the two sides
     PROPORTIONALLY by each side's share of the subtotal — a 10 ج.م discount on a 40/60
-    item split becomes 4/6 ج.م. Same treatment for delivery_cost/tailoring_cost, even
-    though both are normally 0 for a dine-in split.
+    item split becomes 4/6 ج.م.
 
     `item_quantities` = {item_id: qty} — qty may be the item's FULL quantity (moves
     the whole row, same as before) or LESS than it ("pay for 2 of the 6") — a partial
@@ -690,22 +647,15 @@ def split_order_and_pay(order, item_quantities, payments, user):
     split_discount = (applied_discount * share).quantize(Decimal('0.01'))
     remaining_discount = (applied_discount - split_discount).quantize(Decimal('0.01'))
 
-    split_delivery = ((order.delivery_cost or Decimal('0')) * share).quantize(Decimal('0.01'))
-    remaining_delivery = (order.delivery_cost or Decimal('0')) - split_delivery
-    split_tailoring = ((order.tailoring_cost or Decimal('0')) * share).quantize(Decimal('0.01'))
-    remaining_tailoring = (order.tailoring_cost or Decimal('0')) - split_tailoring
-
     split_result = compute_discount_and_total(
         split_subtotal, split_subtotal,
         discount=split_discount, discount_type='fixed', applied_deal=None,
-        delivery_cost=split_delivery, tailoring_cost=split_tailoring,
         order_type=order.order_type,
         vat_rate=order.vat_rate_snapshot, vat_included=order.vat_included_snapshot,
     )
     remaining_result = compute_discount_and_total(
         remaining_subtotal, remaining_subtotal,
         discount=remaining_discount, discount_type='fixed', applied_deal=None,
-        delivery_cost=remaining_delivery, tailoring_cost=remaining_tailoring,
         order_type=order.order_type,
         vat_rate=order.vat_rate_snapshot, vat_included=order.vat_included_snapshot,
     )
@@ -740,7 +690,6 @@ def split_order_and_pay(order, item_quantities, payments, user):
         split_from=order,
         subtotal_amount=split_subtotal,
         discount=split_discount, discount_type='fixed',
-        delivery_cost=split_delivery, tailoring_cost=split_tailoring,
         service_charge=split_result['service_charge'],
         vat_amount=split_result['vat_amount'],
         total_amount=split_total,
@@ -802,13 +751,11 @@ def split_order_and_pay(order, item_quantities, payments, user):
     order.discount = remaining_discount
     order.discount_type = 'fixed'
     order.applied_deal = None
-    order.delivery_cost = remaining_delivery
-    order.tailoring_cost = remaining_tailoring
     order.service_charge = remaining_result['service_charge']
     order.vat_amount = remaining_result['vat_amount']
     order.total_amount = remaining_result['total']
     update_fields = ['subtotal_amount', 'discount', 'discount_type', 'applied_deal',
-                     'delivery_cost', 'tailoring_cost', 'service_charge', 'vat_amount', 'total_amount']
+                     'service_charge', 'vat_amount', 'total_amount']
 
     table_freed = False
     if not remaining_items:

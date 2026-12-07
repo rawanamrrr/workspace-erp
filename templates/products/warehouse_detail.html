@@ -116,19 +116,11 @@
             <div class="flex gap-3 flex-wrap items-center">
                 <!-- Unit Toggle -->
                 <div class="ut-wrap" onclick="toggleUnit()">
-                    {% if sys_settings.market_type == 'pharmacy' %}
-                    <span id="lbl-pcs">علبة</span>
-                    <div class="ut-track" id="ut-track">
-                        <div class="ut-thumb"></div>
-                    </div>
-                    <span id="lbl-pkg">📦 شريط</span>
-                    {% else %}
                     <span id="lbl-pcs">قطعة</span>
                     <div class="ut-track" id="ut-track">
                         <div class="ut-thumb"></div>
                     </div>
                     <span id="lbl-pkg">📦 شيكارة</span>
-                    {% endif %}
                 </div>
 
                 <div class="flex gap-2">
@@ -277,7 +269,7 @@
                                 <th scope="col" class="px-6 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider">
                                     الكمية
                                     <span id="unit-col-label" class="mr-1 text-teal-600 font-bold block mt-0.5">
-                                        ({% if sys_settings.market_type == 'pharmacy' %}علبة{% else %}قطعة{% endif %})
+                                        (قطعة)
                                     </span>
                                 </th>
                             </tr>
@@ -303,13 +295,9 @@
                                     <div class="flex flex-col items-center">
                                         <span class="qty-cell px-3 py-1.5 inline-flex text-sm leading-none font-bold rounded-lg 
                                             {% if stock.quantity <= stock.product.low_stock_threshold %}bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20{% else %}bg-green-50 text-green-700 ring-1 ring-inset ring-green-600/20{% endif %}">
-                                            {% if sys_settings.market_type == 'pharmacy' and stock.product.strips_per_box > 1 %}
-                                                {{ stock.product.box_count }} ع-{{ stock.product.remaining_strips }} ش
-                                            {% else %}
                                                 {{ stock.quantity|floatformat:1 }}
-                                            {% endif %}
                                         </span>
-                                        <span class="text-[10px] text-gray-400 mt-1" dir="ltr">{% if sys_settings.market_type == 'pharmacy' %}{{ stock.product.strips_per_box }} strips / box{% else %}{{ stock.product.pieces_per_package }} / pkg{% endif %}</span>
+                                        <span class="text-[10px] text-gray-400 mt-1" dir="ltr">{{ stock.product.pieces_per_package }} / pkg</span>
                                     </div>
                                 </td>
                             </tr>
@@ -401,9 +389,8 @@
 
 <script>
     let pkgMode = false;
-    const isPharmacy = {% if sys_settings.market_type == 'pharmacy' %}true{% else %}false{% endif %};
-    const unitPcs = isPharmacy ? 'علبة' : 'قطعة';
-    const unitPkg = isPharmacy ? 'شريط' : 'شيكارة';
+    const unitPcs = 'قطعة';
+    const unitPkg = 'شيكارة';
 
     function toggleUnit() {
         pkgMode = !pkgMode;
@@ -419,7 +406,7 @@
             if (colLabel) { colLabel.textContent = `(${unitPkg})`; colLabel.classList.replace('text-teal-600', 'text-amber-600'); }
         } else {
             track.classList.remove('active');
-            lblPcs.style.color = isPharmacy ? '#0d9488' : '#0d9488'; // Keep same emerald
+            lblPcs.style.color = '#0d9488';
             lblPkg.style.color = '#9ca3af';
             if (colLabel) { colLabel.textContent = `(${unitPcs})`; colLabel.classList.replace('text-amber-600', 'text-teal-600'); }
         }
@@ -429,25 +416,12 @@
             const ppp = parseInt(row.dataset.ppp) || 1;
             const cell = row.querySelector('.qty-cell');
             
-            if (isPharmacy) {
-                if (pkgMode) {
-                    // Show total strips
-                    const totalStrips = Math.round(qty * ppp);
-                    cell.textContent = `${totalStrips}`;
-                } else {
-                    // Show Box-Strip format
-                    const boxes = Math.floor(qty);
-                    const remStrips = Math.round((qty % 1) * ppp);
-                    cell.textContent = `${boxes} ع-${remStrips} ش`;
-                }
-            } else {
-                if (pkgMode) {
+            if (pkgMode) {
                     const pkgs = Math.floor(qty / ppp);
                     const rem = Math.round((qty % ppp) * 100) / 100;
                     cell.textContent = rem > 0 ? `${pkgs}+${rem}ق` : `${pkgs}`;
-                } else {
+            } else {
                     cell.textContent = qty % 1 === 0 ? qty : qty.toFixed(2);
-                }
             }
         });
         try { localStorage.setItem('stockUnitDisplayMode', pkgMode ? 'pkg' : 'pcs'); } catch (e) {}

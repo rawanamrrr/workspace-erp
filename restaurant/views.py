@@ -21,7 +21,7 @@ from sales.utils import get_active_shift
 
 from .consumers import push_event
 from .models import (
-    CashCustody, Driver, MenuModifier, MenuModifierGroup, Recipe, RecipeItem, Section,
+    MenuModifier, MenuModifierGroup, Recipe, RecipeItem, Section,
     SubRecipe, SubRecipeItem, Table, compatible_units,
 )
 
@@ -45,14 +45,11 @@ def _recompute_order_totals(order):
     # amount while VAT correctly used the discounted base.
     discounted_subtotal = max(Decimal('0'), order.subtotal_amount - Decimal(str(order.discount)))
     order.service_charge = compute_dine_in_service_charge(discounted_subtotal, order.order_type)
-    pre_extras_total = discounted_subtotal + Decimal(str(order.delivery_cost))
     # Pinned to the rate this order was actually opened under (vat_rate_snapshot), not
     # whatever the store's live VAT setting happens to be right now — otherwise a rate
     # change would silently re-price an already-open table's VAT on every add-item/void.
-    # Excludes delivery_cost from the base, same as compute_discount_and_total() — the
-    # delivery fee is a flat pass-through charge, not part of the taxable sale.
     order.vat_amount = compute_vat_amount(discounted_subtotal, order.vat_rate_snapshot, order.vat_included_snapshot)
-    order.total_amount = pre_extras_total + order.service_charge + order.vat_amount
+    order.total_amount = discounted_subtotal + order.service_charge + order.vat_amount
 
 
 def _active_branch(request):
@@ -75,7 +72,7 @@ def _active_branch(request):
 
 
 # ─────────────────────────────────────────────
-#  SETUP — sections/tables/drivers (manager-facing, no Django admin needed)
+#  SETUP — sections/tables (manager-facing, no Django admin needed)
 # ─────────────────────────────────────────────
 
 @login_required
@@ -117,12 +114,6 @@ def restaurant_setup(request):
                         pass
                     table.save(update_fields=['is_active', 'section', 'seats'])
                 messages.success(request, f"تمت إضافة الترابيزة: {number}")
-        elif action == 'add_driver':
-            name = request.POST.get('name', '').strip()
-            phone = request.POST.get('phone', '').strip()
-            if name:
-                Driver.objects.create(branch=branch, name=name, phone=phone)
-                messages.success(request, f"تمت إضافة الطيار: {name}")
         elif action == 'edit_section':
             section = get_object_or_404(Section, id=request.POST.get('id'), branch=branch)
             name = request.POST.get('name', '').strip()
@@ -160,21 +151,6 @@ def restaurant_setup(request):
             table.is_active = False
             table.save(update_fields=['is_active'])
             messages.success(request, "تم حذف الترابيزة.")
-        elif action == 'edit_driver':
-            driver = get_object_or_404(Driver, id=request.POST.get('id'), branch=branch)
-            name = request.POST.get('name', '').strip()
-            phone = request.POST.get('phone', '').strip()
-            if name:
-                driver.name = name
-                driver.phone = phone
-                driver.save(update_fields=['name', 'phone'])
-                messages.success(request, "تم تعديل بيانات الطيار.")
-        elif action == 'delete_driver':
-            # Soft-delete — historical orders/custodies keep a FK to this driver.
-            driver = get_object_or_404(Driver, id=request.POST.get('id'), branch=branch)
-            driver.is_active = False
-            driver.save(update_fields=['is_active'])
-            messages.success(request, "تم حذف الطيار.")
         return redirect(f"{request.path}?branch_id={branch.id}")
 
     # Same is_active filter on the prefetch as waiter_table_map — see the comment there.
@@ -187,11 +163,10 @@ def restaurant_setup(request):
     )
     tables = (Table.objects.filter(branch=branch, is_active=True).select_related('section')
               .annotate(_number_len=_Length('number')).order_by('section', '_number_len', 'number'))
-    drivers = Driver.objects.filter(branch=branch, is_active=True)
 
     return render(request, 'restaurant/setup.html', {
         'branch': branch, 'warehouses': warehouses,
-        'sections': sections, 'tables': tables, 'drivers': drivers,
+        'sections': sections, 'tables': tables,
         'tables_free': tables.filter(status=Table.STATUS_FREE).count(),
         'tables_busy': tables.filter(status=Table.STATUS_BUSY).count(),
         'tables_reserved': tables.filter(status=Table.STATUS_RESERVED).count(),
@@ -802,7 +777,7 @@ def waiter_set_order_customer(request, order_id):
     "إضافة عميل جديد") since not every waiter role should be able to register new
     customers; a role without it simply never sees the button (see waiter_order.html).
     The customer itself is created/looked-up via the same crm quick-create/lookup
-    endpoints the cashier's phone-first delivery-client modal already uses — this view
+    phone-first client endpoints in crm.views — this view
     just does the last step of linking whichever customer id the waiter ended up with
     onto the current order.
     """
@@ -1521,7 +1496,7 @@ def kitchen_ticket_preview(request, order_id):
     at all, which is why it looked fine in testing.
     """
     if not any(has_permission(request.user, module, 'view')
-               for module in ('kitchen', 'pos', 'sales', 'waiter', 'cashier', 'delivery')):
+               for module in ('kitchen', 'pos', 'sales', 'waiter', 'cashier')):
         raise PermissionDenied('لا تمتلك صلاحية عرض تذكرة المطبخ.')
 
     order = get_object_or_404(Order, pk=order_id)
@@ -1715,334 +1690,12 @@ def kds_ack_void(request, order_id):
     return JsonResponse({'status': 'ok', 'updated': updated})
 
 
-# ─────────────────────────────────────────────
-#  DELIVERY
-# ─────────────────────────────────────────────
-
-def _delivery_orders_payload(branch):
-    """Today's delivery orders for the branch, serialized for the tabbed dashboard
-    (All/Assigned/Unassigned) and its websocket-driven incremental refresh."""
-    from django.utils import timezone
-    from financial.models import get_business_date
-
-    orders = (Order.objects
-              .filter(warehouse=branch, order_type=Order.ORDER_TYPE_DELIVERY,
-                      created_at__date__gte=get_business_date())
-              .exclude(status='void')
-              .select_related('driver', 'customer')
-              .order_by('-created_at'))
-
-    payload = []
-    for o in orders:
-        payload.append({
-            'id': o.id,
-            'display_number': o.display_number,
-            'customer_name': str(o.customer) if o.customer_id else '—',
-            'address': o.shipping_address or (o.customer.address if o.customer_id else '') or '',
-            'total_amount': float(o.total_amount),
-            'delivery_cost': float(o.delivery_cost or 0),
-            'outstanding': float(max(Decimal('0'), Decimal(str(o.total_amount)) - Decimal(str(o.received_amount or 0)))),
-            'driver_id': o.driver_id,
-            'driver_name': o.driver.name if o.driver_id else None,
-            'driver_assigned_at': o.driver_assigned_at.isoformat() if o.driver_assigned_at else None,
-            'is_completed': bool(o.driver_settled_at),
-        })
-    return payload
-
-
-def _delivery_drivers_payload(branch):
-    drivers = Driver.objects.filter(branch=branch, is_active=True)
-    return [{'id': d.id, 'name': d.name, 'phone': d.phone, 'owed': float(d.owed_today())} for d in drivers]
-
-
-@login_required
-@require_permission('delivery', 'view')
-def delivery_dashboard(request):
-    branch, _ = _active_branch(request)
-    if not branch:
-        messages.error(request, "لا يوجد فرع نشط متاح لك.")
-        return redirect('dashboard')
-
-    drivers = list(Driver.objects.filter(branch=branch, is_active=True))
-    for d in drivers:
-        d.owed = d.owed_today()
-
-    return render(request, 'restaurant/delivery.html', {
-        'branch': branch, 'drivers': drivers,
-        'orders_json': json.dumps(_delivery_orders_payload(branch)),
-        'drivers_json': json.dumps(_delivery_drivers_payload(branch)),
-    })
-
-
-@login_required
-@require_permission('delivery', 'view')
-def delivery_orders_feed(request):
-    """JSON feed backing the dashboard's websocket-triggered incremental refresh (no
-    full page reload, so running timers on other cards don't restart). Includes both
-    orders and drivers (with their live owed balance) since assigning/settling an
-    order or clearing a driver's account can change either."""
-    branch, _ = _active_branch(request)
-    if not branch:
-        return JsonResponse({'orders': [], 'drivers': []})
-    return JsonResponse({
-        'orders': _delivery_orders_payload(branch),
-        'drivers': _delivery_drivers_payload(branch),
-    })
-
-
-@login_required
-@require_permission('delivery', 'edit')
-@require_POST
-def assign_driver(request, order_id):
-    from django.utils import timezone
-
-    order = get_object_or_404(Order, pk=order_id)
-    driver_id = request.POST.get('driver_id')
-    driver = get_object_or_404(Driver, pk=driver_id)
-    order.driver = driver
-    order.order_type = Order.ORDER_TYPE_DELIVERY
-    order.driver_assigned_at = timezone.now()
-    order.save(update_fields=['driver', 'order_type', 'driver_assigned_at'])
-
-    if order.warehouse_id:
-        push_event('delivery', order.warehouse_id, {
-            'event': 'order_assigned', 'order_id': order.id, 'driver_id': driver.id,
-            'driver_assigned_at': order.driver_assigned_at.isoformat(),
-        })
-    return JsonResponse({
-        'status': 'ok',
-        'print_url': reverse('restaurant:delivery_check_preview', args=[order.id]),
-    })
-
-
-@login_required
-@require_permission('delivery', 'view')
-def delivery_check_preview(request, order_id):
-    """Browser-printable handoff check for the flyer: order id, customer name/phone/
-    address, and the item list — printed the moment a driver is assigned."""
-    order = get_object_or_404(Order, pk=order_id)
-    items = order.items.filter(is_void=False).select_related('product')
-    return render(request, 'restaurant/delivery_check.html', {'order': order, 'items': items})
-
-
-@login_required
-@require_permission('delivery', 'edit')
-@require_POST
-def driver_return_settle(request, order_id):
-    """Driver came back: mark delivered, and open a CashCustody for the cash they collected.
-
-    Cash-on-delivery orders are typically created unpaid (order.cash_paid == 0 — the
-    payment doesn't exist yet at order time, only once the driver actually collects it
-    at the door). But a delivery order can also have been paid in full up front (card/
-    wallet at POS, no COD) — in that case there's nothing left for the flyer to collect,
-    and crediting them here anyway would double the customer's payment on record.
-
-    So the amount actually collected at the door is capped at the order's outstanding
-    balance (total - what's already been received), never blindly re-added on top of an
-    already-settled order. Of whatever was actually collected, the flyer keeps
-    delivery_cost as their own earning — only the remainder is money they owe back to
-    the owner (the CashCustody amount).
-    """
-    order = get_object_or_404(Order, pk=order_id)
-    if not order.driver_id:
-        return JsonResponse({'status': 'error', 'message': 'لا يوجد طيار مرتبط بهذا الطلب'}, status=400)
-
-    outstanding = Decimal(str(order.total_amount)) - Decimal(str(order.received_amount or 0))
-    if outstanding < 0:
-        outstanding = Decimal('0')
-
-    collected_raw = request.POST.get('collected_amount')
-    if collected_raw not in (None, ''):
-        try:
-            collected = Decimal(str(collected_raw))
-        except Exception:
-            return JsonResponse({'status': 'error', 'message': 'مبلغ غير صالح'}, status=400)
-    else:
-        collected = outstanding
-    # Can never collect more from the customer than what's actually still owed on the
-    # invoice — this is the guard that prevents double-counting a prepaid order.
-    if collected > outstanding:
-        collected = outstanding
-    if collected < 0:
-        collected = Decimal('0')
-
-    owed_to_owner = collected - Decimal(str(order.delivery_cost or 0))
-    if owed_to_owner < 0:
-        owed_to_owner = Decimal('0')
-
-    custody = None
-    if owed_to_owner > 0:
-        custody = CashCustody.objects.create(
-            branch=order.warehouse, kind=CashCustody.KIND_DRIVER,
-            holder_name=order.driver.name, driver=order.driver,
-            amount=owed_to_owner, created_by=request.user,
-        )
-        custody.orders.add(order)
-
-    # Mark the order paid/complete now that the driver has actually collected the money
-    # (for COD orders this is the first time any payment exists on the order at all).
-    # Deliberately does NOT call record_sale_transaction()/post a CASH_DRAWER Transaction
-    # here — the cash is physically with the driver, not in the drawer yet. It only hits
-    # CASH_DRAWER once via CashCustody.settle() when the driver hands it over to the
-    # cashier. Posting it here too would double-count that cash on top of the settle
-    # deposit. The order's revenue was already posted to the journal (as an AR debit) by
-    # post_sale() when it was first created unpaid — CashCustody.settle()'s DEPOSIT
-    # transaction now clears that AR leg via post_cash_transaction (financial/posting.py),
-    # so the journal/VAT/income-statement do end up reflecting it, just at settlement time.
-    from django.utils import timezone
-
-    order.cash_paid = (order.cash_paid or Decimal('0')) + collected
-    order.received_amount = (order.received_amount or Decimal('0')) + collected
-    order.is_completed = True
-    order.driver_settled_at = timezone.now()
-    order.save(update_fields=['cash_paid', 'received_amount', 'is_completed', 'driver_settled_at'])
-
-    if order.warehouse_id:
-        push_event('delivery', order.warehouse_id, {
-            'event': 'order_returned', 'order_id': order.id,
-            'custody_id': custody.id if custody else None,
-        })
-
-    return JsonResponse({'status': 'ok', 'custody_id': custody.id if custody else None})
-
-
-@login_required
-@require_permission('financial', 'edit')
-@require_POST
-def driver_account_settle(request, driver_id):
-    """"تخليص حساب" / partial payment from the delivery dashboard's driver header.
-
-    Settles the driver's held custodies (oldest first) up to `amount`. Omit `amount`
-    (or send it >= what's owed) for a full "تخليص حساب" — every held custody is
-    settled and the driver's owed balance drops to zero. A smaller amount only
-    settles that much: it fully settles as many of the oldest custodies as it covers,
-    then splits the next one into a settled portion (this payment) and a remaining
-    held portion (still owed), so the balance is reduced by exactly `amount` rather
-    than only in whole-custody increments.
-
-    Scoped to TODAY's held custodies only, matching Driver.owed_today() — the exact
-    figure shown on the driver's card/modal ("معاه اليوم"). Settling used to sweep
-    every held custody regardless of age, so an old un-settled delivery from days/weeks
-    earlier (one the cashier had simply forgotten about) got silently bundled into
-    "تخليص حساب" on top of the amount actually shown, adding far more cash to the
-    drawer than the cashier saw on screen and expected. Older un-settled custodies are
-    left untouched here and need a separate, explicit reconciliation.
-    """
-    driver = get_object_or_404(Driver, pk=driver_id)
-    shift = get_active_shift()
-    from financial.models import get_business_date
-    held = list(CashCustody.objects.filter(
-        driver=driver, status=CashCustody.STATUS_HELD, created_at__date__gte=get_business_date(),
-    ).order_by('created_at'))
-    owed = sum((c.amount for c in held), Decimal('0'))
-
-    amount_raw = request.POST.get('amount')
-    if amount_raw not in (None, ''):
-        try:
-            amount = Decimal(str(amount_raw))
-        except Exception:
-            return JsonResponse({'status': 'error', 'message': 'مبلغ غير صالح'}, status=400)
-    else:
-        amount = owed
-
-    if amount <= 0:
-        return JsonResponse({'status': 'error', 'message': 'المبلغ يجب أن يكون أكبر من صفر'}, status=400)
-    if amount > owed:
-        amount = owed
-
-    remaining = amount
-    try:
-        with db_transaction.atomic():
-            for custody in held:
-                if remaining <= 0:
-                    break
-                if custody.amount <= remaining:
-                    remaining -= custody.amount
-                    custody.settle(settled_by=request.user, shift=shift)
-                else:
-                    paid_portion = CashCustody.objects.create(
-                        branch=custody.branch, kind=custody.kind, holder_name=custody.holder_name,
-                        driver=custody.driver, amount=remaining, created_by=request.user,
-                        note=f"دفعة جزئية من الوديعة #{custody.id}",
-                    )
-                    paid_portion.orders.set(custody.orders.all())
-                    paid_portion.settle(settled_by=request.user, shift=shift)
-                    custody.amount = custody.amount - remaining
-                    custody.save(update_fields=['amount'])
-                    remaining = Decimal('0')
-    except ValueError as e:
-        return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
-
-    return JsonResponse({'status': 'ok', 'settled_amount': float(amount), 'owed_after': float(driver.owed_today())})
 
 
 # ─────────────────────────────────────────────
 #  CASH CUSTODY (وديعة) — settle to cashier drawer
 # ─────────────────────────────────────────────
 
-@login_required
-@require_permission('financial', 'view')
-def custody_list(request):
-    branch, _ = _active_branch(request)
-    custodies = CashCustody.objects.filter(branch=branch).select_related('driver') if branch else CashCustody.objects.none()
-    return render(request, 'restaurant/custody_list.html', {'branch': branch, 'custodies': custodies})
-
-
-@login_required
-@require_permission('financial', 'view')
-def reconciliation_report(request):
-    """Unified daily جرد: cash in / visa in / who's still holding a وديعة — one screen
-    instead of stitching together the shift X-report and the custody list separately.
-    """
-    from datetime import datetime as _dt
-
-    from financial.reports import daily_summary
-
-    branch, _ = _active_branch(request)
-    day_str = request.GET.get('day')
-    if day_str:
-        try:
-            day = _dt.strptime(day_str, '%Y-%m-%d').date()
-        except ValueError:
-            day = None
-    else:
-        day = None
-    if day is None:
-        from financial.models import get_business_date
-        day = get_business_date()
-
-    summary = daily_summary(day)
-
-    custody_qs = CashCustody.objects.filter(created_at__date=day)
-    if branch:
-        custody_qs = custody_qs.filter(branch=branch)
-    held = custody_qs.filter(status=CashCustody.STATUS_HELD).select_related('driver')
-    settled = custody_qs.filter(status=CashCustody.STATUS_SETTLED).select_related('driver')
-    held_total = sum((c.amount for c in held), Decimal('0'))
-    settled_total = sum((c.amount for c in settled), Decimal('0'))
-
-    return render(request, 'restaurant/reconciliation_report.html', {
-        'branch': branch,
-        'day': day,
-        'summary': summary,
-        'held': held,
-        'settled': settled,
-        'held_total': held_total,
-        'settled_total': settled_total,
-    })
-
-
-@login_required
-@require_permission('financial', 'edit')
-@require_POST
-def custody_settle(request, custody_id):
-    custody = get_object_or_404(CashCustody, pk=custody_id)
-    shift = get_active_shift()
-    try:
-        custody.settle(settled_by=request.user, shift=shift)
-    except ValueError as e:
-        return JsonResponse({'status': 'error', 'message': str(e)}, status=400)
-    return JsonResponse({'status': 'ok'})
 
 
 # ─────────────────────────────────────────────
@@ -2280,283 +1933,9 @@ def split_order_pay(request, order_id):
 
 
 # ─────────────────────────────────────────────
-#  Reports: sales per waiter / per driver EOD owed
+#  Reports: sales per waiter / per product
 # ─────────────────────────────────────────────
 
-@login_required
-@require_permission('financial', 'view')
-def waiter_sales_report(request):
-    """Sales per waiter for a period (today/yesterday/week/month/all/custom) — same
-    period-filter convention as product_sales_report. Picking a single specific day
-    (today/yesterday/a one-day custom range) also lists that day's own shifts, so a
-    manager can narrow further to one shift within it — a multi-day range has no single
-    "day" to list shifts for, so the shift picker is empty/hidden then.
-    """
-    from datetime import timedelta
-    from decimal import Decimal
-    from django.contrib.auth.models import User
-    from django.db.models import Sum, Count, Q, F
-    from django.db.models.functions import Coalesce
-    from django.utils import timezone
-    from financial.models import DailyShift, get_business_date
-
-    branch, _ = _active_branch(request)
-    today = get_business_date()
-    # Defaults to "كل الفترة" (all-time), not "اليوم" — this report has always been an
-    # overall waiter-performance leaderboard (not a daily one), and defaulting to today
-    # would make it look broken/empty the moment someone opens it on a slow day.
-    period = request.GET.get('period', 'all')
-    date_from = date_to = None
-
-    if period == 'today':
-        date_from = date_to = today
-    elif period == 'yesterday':
-        date_from = date_to = today - timedelta(days=1)
-    elif period == 'week':
-        date_from, date_to = today - timedelta(days=7), today
-    elif period == 'month':
-        date_from, date_to = today - timedelta(days=30), today
-    elif period == 'custom':
-        raw_from = request.GET.get('date_from')
-        raw_to = request.GET.get('date_to')
-        try:
-            date_from = timezone.datetime.strptime(raw_from, '%Y-%m-%d').date() if raw_from else None
-            date_to = timezone.datetime.strptime(raw_to, '%Y-%m-%d').date() if raw_to else None
-        except ValueError:
-            date_from = date_to = None
-        if date_from is None and date_to is None:
-            period = 'all'
-    else:
-        period = 'all'
-        date_from = date_to = None
-
-    # "الويتر" هنا = صاحب الأوردر الفعلي، سواء كان ويتر حقيقي (Order.waiter) أو كاشير
-    # سجّل بيع مباشر من شاشة الكاشير (لا waiter عنده، بس Order.user هو الكاشير نفسه) —
-    # يعني الكاشير بيتحسب "ويتر" في التقرير ده وتظهر مبيعاته بنفس الطريقة. لأوردر
-    # الويتر الحقيقي user وwaiter نفس الشخص أصلاً، فـ COALESCE مش بيغيّر حاجة هناك.
-    orders_all = Order.objects.filter(Q(waiter__isnull=False) | Q(user__isnull=False))
-    if branch:
-        orders_all = orders_all.filter(warehouse=branch)
-    if date_from:
-        orders_all = orders_all.filter(created_at__date__gte=date_from)
-    if date_to:
-        orders_all = orders_all.filter(created_at__date__lte=date_to)
-
-    shift_id = request.GET.get('shift')
-    if shift_id:
-        orders_all = orders_all.filter(shift_id=shift_id)
-    # Only a single, specific day has a meaningful "shifts of that day" list — a
-    # week/month/all-time range spans many days' worth of shifts, which wouldn't narrow
-    # anything down usefully.
-    if date_from and date_to and date_from == date_to:
-        today_shifts = DailyShift.objects.filter(
-            start_time__date=date_from
-        ).select_related('employee').order_by('start_time')
-    else:
-        today_shifts = DailyShift.objects.none()
-
-    staffed = orders_all.exclude(status='void').annotate(staff_id=Coalesce('waiter_id', 'user_id'))
-    rows = (staffed.values('staff_id')
-            .annotate(total_sales=Sum('total_amount'), orders_count=Count('id'),
-                      completed_orders=Count('id', filter=Q(is_completed=True)))
-            .order_by('-total_sales'))
-
-    # Voided orders aren't in `rows` at all (excluded above) — count them separately per
-    # staff member so a manager can see "أحمد: 25 طلب، منهم 2 ملغى" instead of the void
-    # simply vanishing from the report with no trace.
-    # A table-to-table merge (move_order_table) also voids the emptied-out source order
-    # for bookkeeping — that is not a cancellation, so it must not inflate this count.
-    voided_qs = (orders_all.filter(status='void')
-                 .exclude(void_reason__startswith=Order.MERGE_VOID_REASON_PREFIX)
-                 .annotate(staff_id=Coalesce('waiter_id', 'user_id'))
-                 .values('staff_id').annotate(c=Count('id')))
-    voided_counts = {v['staff_id']: v['c'] for v in voided_qs}
-
-    staff_map = {u.id: u for u in User.objects.filter(id__in=[r['staff_id'] for r in rows if r['staff_id']])}
-    for r in rows:
-        staff = staff_map.get(r['staff_id'])
-        r['waiter__id'] = r['staff_id']
-        r['waiter__username'] = staff.username if staff else ''
-        r['waiter__first_name'] = staff.first_name if staff else ''
-        r['waiter__last_name'] = staff.last_name if staff else ''
-        # SQLite's SUM() does its arithmetic in floating point internally, so a single
-        # order's total (e.g. 226.80) can come back as 226.800000000004 once it's passed
-        # through Sum() — quantize immediately or those noise digits print verbatim.
-        r['total_sales'] = Decimal(str(r['total_sales'] or 0)).quantize(Decimal('0.01'))
-        r['avg_order_value'] = (r['total_sales'] / r['orders_count']).quantize(Decimal('0.01')) if r['orders_count'] else Decimal('0.00')
-        r['voided_count'] = voided_counts.get(r['staff_id'], 0)
-    return render(request, 'restaurant/waiter_sales_report.html', {
-        'branch': branch, 'rows': rows, 'period': period,
-        'date_from': date_from, 'date_to': date_to,
-        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
-    })
-
-
-@login_required
-@require_permission('financial', 'view')
-def waiter_sales_detail(request, waiter_id):
-    """Per-product breakdown for one waiter — "قهوة: 12 كوب، عصير برتقال: 6 أكواب...".
-    Drill-down from waiter_sales_report, same period filter as product_sales_report.
-    """
-    from datetime import timedelta
-
-    from django.contrib.auth.models import User
-    from django.db.models import Sum, Q
-    from django.utils import timezone
-
-    waiter = get_object_or_404(User, pk=waiter_id)
-    branch, _ = _active_branch(request)
-
-    from financial.models import DailyShift, get_business_date
-    today = get_business_date()
-    period = request.GET.get('period', 'all')
-    date_from = date_to = None
-
-    if period == 'today':
-        date_from = date_to = today
-    elif period == 'yesterday':
-        date_from = date_to = today - timedelta(days=1)
-    elif period == 'week':
-        date_from, date_to = today - timedelta(days=7), today
-    elif period == 'month':
-        date_from, date_to = today - timedelta(days=30), today
-    elif period == 'custom':
-        raw_from = request.GET.get('date_from')
-        raw_to = request.GET.get('date_to')
-        try:
-            date_from = timezone.datetime.strptime(raw_from, '%Y-%m-%d').date() if raw_from else None
-            date_to = timezone.datetime.strptime(raw_to, '%Y-%m-%d').date() if raw_to else None
-        except ValueError:
-            date_from = date_to = None
-        if date_from is None and date_to is None:
-            period = 'all'
-    else:
-        period = 'all'
-        date_from = date_to = None
-
-    shift_id = request.GET.get('shift')
-    if date_from and date_to and date_from == date_to:
-        today_shifts = DailyShift.objects.filter(
-            start_time__date=date_from
-        ).select_related('employee').order_by('start_time')
-    else:
-        today_shifts = DailyShift.objects.none()
-
-    # Matches waiter_sales_report's own "الكاشير = ويتر" treatment: a POS sale rung up
-    # directly by this person has no Order.waiter, only Order.user.
-    items = (OrderItem.objects
-             .filter(Q(order__waiter=waiter) | Q(order__waiter__isnull=True, order__user=waiter),
-                     is_void=False)
-             .exclude(order__status='void')
-             .select_related('product', 'variant__size'))
-    if branch:
-        items = items.filter(order__warehouse=branch)
-    if date_from:
-        items = items.filter(order__created_at__date__gte=date_from)
-    if date_to:
-        items = items.filter(order__created_at__date__lte=date_to)
-    if shift_id:
-        items = items.filter(order__shift_id=shift_id)
-
-    # Group by (product, variant/size) so each size appears as its own row.
-    rows_by_key = {}
-    for it in items:
-        if not it.product_id:
-            continue
-        size_label = it.variant.label if it.variant_id else ''
-        key = (it.product_id, it.variant_id)
-        row = rows_by_key.setdefault(key, {
-            'product': it.product,
-            'size_label': size_label,
-            'quantity': Decimal('0'),
-            'revenue': Decimal('0'),
-        })
-        row['quantity'] += it.quantity
-        row['revenue'] += it.subtotal
-    rows = sorted(rows_by_key.values(), key=lambda r: r['revenue'], reverse=True)
-
-    return render(request, 'restaurant/waiter_sales_detail.html', {
-        'branch': branch, 'waiter': waiter, 'rows': rows, 'period': period,
-        'date_from': date_from, 'date_to': date_to,
-        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
-    })
-
-
-@login_required
-@require_permission('financial', 'view')
-def waiter_orders_detail(request, waiter_id):
-    """Per-order breakdown for one waiter — one row per invoice (not per product, see
-    waiter_sales_detail) so a manager can see exactly which orders/tables/times make up
-    the totals on waiter_sales_report, including how many chairs each order's table had
-    at the time this report is viewed (Table.seats is live, not a per-order snapshot).
-    Same period filter convention as waiter_sales_detail/product_sales_report.
-    """
-    from datetime import timedelta
-
-    from django.contrib.auth.models import User
-    from django.db.models import Q
-    from django.utils import timezone
-
-    waiter = get_object_or_404(User, pk=waiter_id)
-    branch, _ = _active_branch(request)
-
-    from financial.models import DailyShift, get_business_date
-    today = get_business_date()
-    period = request.GET.get('period', 'today')
-    date_from = date_to = None
-
-    if period == 'today':
-        date_from = date_to = today
-    elif period == 'yesterday':
-        date_from = date_to = today - timedelta(days=1)
-    elif period == 'week':
-        date_from, date_to = today - timedelta(days=7), today
-    elif period == 'month':
-        date_from, date_to = today - timedelta(days=30), today
-    elif period == 'custom':
-        raw_from = request.GET.get('date_from')
-        raw_to = request.GET.get('date_to')
-        try:
-            date_from = timezone.datetime.strptime(raw_from, '%Y-%m-%d').date() if raw_from else None
-            date_to = timezone.datetime.strptime(raw_to, '%Y-%m-%d').date() if raw_to else None
-        except ValueError:
-            date_from = date_to = None
-        if date_from is None and date_to is None:
-            period = 'today'
-            date_from = date_to = today
-    elif period == 'all':
-        date_from = date_to = None
-    else:
-        period = 'today'
-        date_from = date_to = today
-
-    shift_id = request.GET.get('shift')
-    if date_from and date_to and date_from == date_to:
-        today_shifts = DailyShift.objects.filter(
-            start_time__date=date_from
-        ).select_related('employee').order_by('start_time')
-    else:
-        today_shifts = DailyShift.objects.none()
-
-    # Matches waiter_sales_report's "الكاشير = ويتر" treatment (see waiter_sales_detail).
-    orders = (Order.objects.filter(Q(waiter=waiter) | Q(waiter__isnull=True, user=waiter))
-              .exclude(status='void')
-              .select_related('table', 'customer')
-              .order_by('-created_at'))
-    if branch:
-        orders = orders.filter(warehouse=branch)
-    if date_from:
-        orders = orders.filter(created_at__date__gte=date_from)
-    if date_to:
-        orders = orders.filter(created_at__date__lte=date_to)
-    if shift_id:
-        orders = orders.filter(shift_id=shift_id)
-
-    return render(request, 'restaurant/waiter_orders_detail.html', {
-        'branch': branch, 'waiter': waiter, 'orders': orders, 'period': period,
-        'date_from': date_from, 'date_to': date_to,
-        'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
-    })
 
 
 @login_required
@@ -2656,15 +2035,6 @@ def product_sales_report(request):
         'date_from': date_from, 'date_to': date_to,
         'today_shifts': today_shifts, 'selected_shift': int(shift_id) if shift_id else None,
     })
-
-
-@login_required
-@require_permission('financial', 'view')
-def driver_owed_report(request):
-    branch, _ = _active_branch(request)
-    drivers = Driver.objects.filter(branch=branch, is_active=True) if branch else Driver.objects.none()
-    rows = [{'driver': d, 'owed': d.owed_today()} for d in drivers]
-    return render(request, 'restaurant/driver_owed_report.html', {'branch': branch, 'rows': rows})
 
 
 @login_required
@@ -3301,11 +2671,6 @@ def live_token(request):
         rows += list(Order.objects.filter(
             warehouse=branch, created_at__gte=since,
         ).order_by('id').values_list('id', 'kitchen_status', 'is_open'))
-    elif screen == 'delivery':
-        rows = list(Order.objects.filter(
-            warehouse=branch, created_at__gte=since,
-            order_type=Order.ORDER_TYPE_DELIVERY,
-        ).order_by('id').values_list('id', 'kitchen_status', 'driver_id', 'is_open'))
     else:
         return JsonResponse({'token': ''})
 

@@ -26,7 +26,6 @@ importlib_resources
 itsdangerous
 Jinja2
 MarkupSafe
-opencv-python
 openpyxl
 packaging
 pillow

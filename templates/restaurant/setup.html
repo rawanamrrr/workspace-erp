@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}إعداد المطعم — الترابيزات والطيارين{% endblock %}
+{% block title %}إعداد الصالات والترابيزات{% endblock %}
 {% block content %}
 <div class="p-4 md:p-6 max-w-7xl mx-auto space-y-6">
 
@@ -11,7 +11,7 @@
             </div>
             <div>
                 <h1 class="text-xl md:text-2xl font-black text-gray-800 tracking-tight">إعداد المطعم</h1>
-                <p class="text-xs text-gray-400 font-bold">{% if branch %}{{ branch.name }}{% else %}الصالات، الترابيزات، والطيارين{% endif %}</p>
+                <p class="text-xs text-gray-400 font-bold">{% if branch %}{{ branch.name }}{% else %}الصالات والترابيزات{% endif %}</p>
             </div>
         </div>
         {% if warehouses.count > 1 %}
@@ -28,7 +28,7 @@
     </div>
 
     <!-- Stats overview strip -->
-    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5 flex items-center gap-3">
             <div class="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-500 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-border-all text-sm"></i></div>
             <div class="min-w-0"><p class="text-lg font-black text-gray-800 leading-none">{{ sections.count }}</p><p class="text-[10px] text-gray-400 font-bold mt-1">صالات</p></div>
@@ -45,13 +45,9 @@
             <div class="w-9 h-9 rounded-xl bg-rose-50 text-rose-500 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-utensils text-sm"></i></div>
             <div class="min-w-0"><p class="text-lg font-black text-gray-800 leading-none">{{ tables_busy }}</p><p class="text-[10px] text-gray-400 font-bold mt-1">مشغولة</p></div>
         </div>
-        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5 flex items-center gap-3">
-            <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-500 flex items-center justify-center flex-shrink-0"><i class="fa-solid fa-motorcycle text-sm"></i></div>
-            <div class="min-w-0"><p class="text-lg font-black text-gray-800 leading-none">{{ drivers.count }}</p><p class="text-[10px] text-gray-400 font-bold mt-1">طيارين</p></div>
-        </div>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
 
         <!-- ═══ Sections ═══ -->
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col">
@@ -185,66 +181,6 @@
             </ul>
         </div>
 
-        <!-- ═══ Drivers ═══ -->
-        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col">
-            <div class="px-5 py-4 border-b border-gray-50 flex items-center gap-2.5 bg-gradient-to-l from-amber-50/70 to-transparent">
-                <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center flex-shrink-0 shadow-sm shadow-amber-100">
-                    <i class="fa-solid fa-motorcycle text-sm"></i>
-                </div>
-                <div>
-                    <h2 class="font-black text-gray-800 text-sm leading-tight">الطيارين</h2>
-                    <p class="text-[10px] text-gray-400 font-bold">فريق التوصيل</p>
-                </div>
-            </div>
-
-            <form method="post" class="px-5 pt-4 pb-3 space-y-2 border-b border-gray-50">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="add_driver">
-                <input type="text" name="name" placeholder="اسم الطيار" required
-                       class="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-400 transition-all">
-                <input type="text" name="phone" placeholder="رقم الهاتف"
-                       class="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-400 transition-all" dir="ltr">
-                <button class="w-full py-2.5 bg-amber-500 hover:bg-amber-600 active:scale-[0.98] text-white rounded-xl text-sm font-black transition-all flex items-center justify-center gap-1.5 shadow-md shadow-amber-200">
-                    <i class="fa-solid fa-plus"></i> إضافة طيار
-                </button>
-            </form>
-
-            <ul class="divide-y divide-gray-50 flex-1 overflow-y-auto max-h-[26rem]">
-                {% for d in drivers %}
-                <li class="flex items-center justify-between px-5 py-3.5 hover:bg-amber-50/30 transition-colors group">
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0 text-xs font-black group-hover:bg-amber-100 transition-colors">
-                            {{ d.name|slice:":1" }}
-                        </div>
-                        <span class="font-bold text-gray-700 text-sm truncate">{{ d.name }}</span>
-                    </div>
-                    <div class="flex items-center gap-1.5 flex-shrink-0">
-                        {% if d.phone %}
-                        <a href="tel:{{ d.phone }}" class="text-[11px] font-bold text-amber-600 bg-amber-50 rounded-full px-2.5 py-1.5 hover:bg-amber-100 transition-colors flex items-center gap-1.5" dir="ltr">
-                            <i class="fa-solid fa-phone text-[9px]"></i>{{ d.phone }}
-                        </a>
-                        {% else %}
-                        <span class="text-[11px] font-bold text-gray-300">—</span>
-                        {% endif %}
-                        <button type="button" onclick="openEditDriver({{ d.id }}, '{{ d.name|escapejs }}', '{{ d.phone|escapejs }}')"
-                                class="w-7 h-7 flex items-center justify-center text-gray-300 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors">
-                            <i class="fa-solid fa-pen text-[11px]"></i>
-                        </button>
-                        <button type="button" onclick="confirmDeleteDriver({{ d.id }}, '{{ d.name|escapejs }}')"
-                                class="w-7 h-7 flex items-center justify-center text-gray-300 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors">
-                            <i class="fa-solid fa-trash text-[11px]"></i>
-                        </button>
-                    </div>
-                </li>
-                {% empty %}
-                <li class="px-5 py-14 text-center">
-                    <i class="fa-solid fa-motorcycle text-3xl text-gray-200 mb-2.5 block"></i>
-                    <p class="text-xs text-gray-400 font-bold">لا يوجد طيارين بعد</p>
-                    <p class="text-[10px] text-gray-300 font-bold mt-0.5">أضف أول طيار من الأعلى</p>
-                </li>
-                {% endfor %}
-            </ul>
-        </div>
     </div>
 
     <!-- Shared delete form — target/action set by JS before submit -->
@@ -299,25 +235,6 @@
         </div>
     </div>
 
-    <!-- Edit Driver modal -->
-    <div id="editDriverModal" class="hidden fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-3xl p-6 w-full max-w-sm shadow-2xl">
-            <h3 class="font-black text-gray-800 mb-4">تعديل الطيار</h3>
-            <form method="post" class="space-y-2">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="edit_driver">
-                <input type="hidden" name="id" id="edId">
-                <input type="text" name="name" id="edName" placeholder="اسم الطيار" required
-                       class="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-400 transition-all">
-                <input type="text" name="phone" id="edPhone" placeholder="رقم الهاتف"
-                       class="w-full border border-gray-200 bg-gray-50 focus:bg-white rounded-xl px-3 py-2.5 text-sm font-bold outline-none focus:ring-2 focus:ring-amber-400 transition-all" dir="ltr">
-                <div class="flex gap-2 pt-2">
-                    <button type="submit" class="flex-1 bg-amber-500 hover:bg-amber-600 text-white rounded-xl py-2.5 font-black text-sm transition-all">حفظ</button>
-                    <button type="button" onclick="closeModal('editDriverModal')" class="flex-1 bg-gray-100 hover:bg-gray-200 rounded-xl py-2.5 font-black text-sm text-gray-600 transition-colors">إلغاء</button>
-                </div>
-            </form>
-        </div>
-    </div>
 </div>
 
 <script>
@@ -343,17 +260,6 @@ function openEditTable(id, number, sectionId, seats) {
 function confirmDeleteTable(id, number) {
     if (!confirm(`حذف الترابيزة "${number}"؟`)) return;
     submitDelete('delete_table', id);
-}
-
-function openEditDriver(id, name, phone) {
-    document.getElementById('edId').value = id;
-    document.getElementById('edName').value = name;
-    document.getElementById('edPhone').value = phone;
-    document.getElementById('editDriverModal').classList.remove('hidden');
-}
-function confirmDeleteDriver(id, name) {
-    if (!confirm(`حذف الطيار "${name}"؟`)) return;
-    submitDelete('delete_driver', id);
 }
 
 function submitDelete(action, id) {

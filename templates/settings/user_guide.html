@@ -15,7 +15,7 @@
                     </div>
                     <h1 class="text-3xl md:text-4xl font-black leading-tight mb-3">دليل المستخدم الشامل</h1>
                     <p class="text-cyan-50 leading-8 text-sm md:text-base">
-                        شرح موحد ومفصّل لكل شاشات النظام: الكاشير، الويتر، المطبخ، الدليفري، المخزون، العملاء، المالية، الصلاحيات والإعدادات. استخدم هذا الدليل لتدريب الموظفين الجدد وتوحيد طريقة التشغيل وتقليل الأخطاء.
+                        شرح موحد ومفصّل لكل شاشات النظام: الكاشير، الويتر، المطبخ، المخزون، العملاء، المالية، الصلاحيات والإعدادات. استخدم هذا الدليل لتدريب الموظفين الجدد وتوحيد طريقة التشغيل وتقليل الأخطاء.
                     </p>
                 </div>
                 <div class="bg-white/10 border border-white/20 rounded-2xl p-5 min-w-[280px] backdrop-blur-sm">
@@ -24,7 +24,6 @@
                         <li><a href="#pos" class="hover:underline">الكاشير (نقطة البيع)</a></li>
                         <li><a href="#waiter" class="hover:underline">الويتر والترابيزات</a></li>
                         <li><a href="#kitchen" class="hover:underline">المطبخ والطلبات الواردة</a></li>
-                        <li><a href="#delivery" class="hover:underline">الدليفري</a></li>
                         <li><a href="#inventory" class="hover:underline">المخزون والمنتجات والوصفات</a></li>
                         <li><a href="#crm" class="hover:underline">العملاء (CRM)</a></li>
                         <li><a href="#sales" class="hover:underline">الفواتير والمرتجعات</a></li>
@@ -53,10 +52,6 @@
         <a href="#kitchen" class="group bg-white rounded-2xl border border-gray-200 p-4 hover:border-teal-300 hover:shadow-md transition">
             <div class="w-10 h-10 rounded-xl bg-red-50 text-red-700 flex items-center justify-center mb-3 group-hover:scale-110 transition"><i class="fas fa-kitchen-set"></i></div>
             <h2 class="font-bold text-sm text-gray-800">المطبخ</h2>
-        </a>
-        <a href="#delivery" class="group bg-white rounded-2xl border border-gray-200 p-4 hover:border-teal-300 hover:shadow-md transition">
-            <div class="w-10 h-10 rounded-xl bg-sky-50 text-sky-700 flex items-center justify-center mb-3 group-hover:scale-110 transition"><i class="fas fa-motorcycle"></i></div>
-            <h2 class="font-bold text-sm text-gray-800">الدليفري</h2>
         </a>
         <a href="#inventory" class="group bg-white rounded-2xl border border-gray-200 p-4 hover:border-teal-300 hover:shadow-md transition">
             <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3 group-hover:scale-110 transition"><i class="fas fa-boxes-stacked"></i></div>
@@ -112,11 +107,10 @@
             <article class="rounded-2xl border border-cyan-100 bg-cyan-50/50 p-5">
                 <h4 class="font-black text-cyan-800 mb-3">مسار البيع القياسي</h4>
                 <ol class="space-y-2 text-gray-700 leading-7 list-decimal pr-5">
-                    <li>اختيار نوع الطلب من الشريط العلوي: صالة / تيك أواي / أونلاين.</li>
-                    <li>عند اختيار "أونلاين" يظهر منسدل اختيار الطيار مباشرة أسفل الأزرار — لا حاجة لفتح "المزيد".</li>
-                    <li>اختيار العميل (أو البيع كعميل نقدي) — الطلبات الأونلاين/الشحن تتطلب عميلاً مسجلاً برقم هاتف وعنوان.</li>
+                    <li>اختيار نوع الطلب من الشريط العلوي: صالة / تيك أواي.</li>
+                    <li>اختيار العميل (أو البيع كعميل نقدي).</li>
                     <li>إضافة الأصناف: المنتجات ذات المقاسات تفتح نافذة اختيار المقاس، والأصناف ذات الإضافات (مثل مستوى السكر) تفتح نافذة اختيار الإضافات.</li>
-                    <li>تعديل الكمية/السعر حسب الصلاحية، وضبط الخصم وتكلفة الشحن والملاحظات.</li>
+                    <li>تعديل الكمية/السعر حسب الصلاحية، وضبط الخصم والملاحظات.</li>
                     <li>إتمام الدفع (نقدي/فيزا/محفظة/إنستا باي أو مقسم بين أكثر من طريقة) وطباعة الفاتورة.</li>
                 </ol>
             </article>
@@ -126,7 +120,6 @@
                     <li>إذا كان للعميل رصيد سابق (دفع زيادة في مرة سابقة) يظهر تنبيه "اكتشاف رصيد متاح" مع خيار استخدامه في الفاتورة الحالية.</li>
                     <li>الرصيد المتاح يقل تلقائيًا فور إتمام عملية باستخدامه، ويظهر التحديث فورًا في نفس الجلسة دون الحاجة لإعادة اختيار العميل.</li>
                     <li>البيع الآجل (تسجيل مديونية على العميل) يتطلب عميلاً مسجلاً ويخضع لحد الائتمان المسموح به لكل عميل.</li>
-                    <li>طلبات الدليفري (الدفع عند الاستلام) لا تُحتسب كمديونية على العميل — المبلغ يُحصَّل من الطيار وليس دينًا شخصيًا.</li>
                 </ul>
             </article>
             <article class="rounded-2xl border border-amber-100 bg-amber-50/50 p-5">
@@ -228,31 +221,9 @@
         </div>
     </section>
 
-    <!-- 5. الدليفري -->
-    <section id="delivery" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">5) الدليفري</h3>
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-sm">
-            <article class="rounded-2xl border border-sky-100 bg-sky-50/50 p-5">
-                <h4 class="font-black text-sky-800 mb-3">تعيين طيار وتسليم الطلب</h4>
-                <ul class="space-y-2 text-gray-700 leading-7">
-                    <li>عند تعيين طيار لطلب أونلاين تُطبع تلقائيًا ورقة تسليم للطيار (اسم العميل، الهاتف، العنوان، الأصناف).</li>
-                    <li>طلبات الدفع عند الاستلام تُسجَّل غير مدفوعة عند الإنشاء، والمبلغ لا يدخل الإيرادات أو درج الكاشير حتى يعود الطيار.</li>
-                </ul>
-            </article>
-            <article class="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-5">
-                <h4 class="font-black text-emerald-800 mb-3">عودة الطيار والتحصيل</h4>
-                <ul class="space-y-2 text-gray-700 leading-7">
-                    <li>عند عودة الطيار، تُسجَّل المبالغ المحصَّلة وتُفتح "وديعة" (Custody) بصافي المبلغ بعد خصم عمولة التوصيل الخاصة بالطيار.</li>
-                    <li>لا يُحتسب أي مبلغ زيادة عن المطلوب فعليًا — النظام يمنع تحصيل أكثر من المتبقي على الفاتورة.</li>
-                    <li>تقرير "مديونية الطيارين" (من قائمة الجرد والودائع) يوضح كل طيار وما لم يُسلَّمه بعد من نقدية.</li>
-                </ul>
-            </article>
-        </div>
-    </section>
-
-    <!-- 6. المخزون -->
+    <!-- 5. المخزون -->
     <section id="inventory" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">6) المخزون والمنتجات والوصفات</h3>
+        <h3 class="text-2xl font-black text-gray-800 mb-5">5) المخزون والمنتجات والوصفات</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-700">
             <div class="rounded-2xl bg-emerald-50 border border-emerald-100 p-5">
                 <h4 class="font-black text-emerald-800 mb-3">المنتجات (الأصناف المباعة)</h4>
@@ -289,23 +260,22 @@
         </div>
     </section>
 
-    <!-- 7. العملاء -->
+    <!-- 6. العملاء -->
     <section id="crm" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">7) العملاء (CRM)</h3>
+        <h3 class="text-2xl font-black text-gray-800 mb-5">6) العملاء (CRM)</h3>
         <div class="rounded-2xl bg-purple-50 border border-purple-100 p-5 text-sm text-gray-700">
             <ul class="space-y-2 leading-7">
                 <li>إدارة بيانات العملاء والبحث السريع بالاسم أو الهاتف من أي شاشة بيع.</li>
                 <li>ملف العميل يعرض حسابه (له/عليه)، سجل الفواتير والدفعات، ورصيد رجوع تلقائي (running balance).</li>
-                <li>طلبات الدليفري غير المُسلَّمة بعد لا تُحتسب دينًا على العميل حتى يستلم الطيار المبلغ فعليًا.</li>
                 <li>تسجيل سداد المديونيات أو إضافة رصيد يدويًا من شاشة العميل مباشرة.</li>
                 <li>استخدام أدوات الاستيراد الجماعي لإدخال قاعدة بيانات عملاء كبيرة دفعة واحدة.</li>
             </ul>
         </div>
     </section>
 
-    <!-- 8. الفواتير والمرتجعات -->
+    <!-- 7. الفواتير والمرتجعات -->
     <section id="sales" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">8) سجل الفواتير والمرتجعات</h3>
+        <h3 class="text-2xl font-black text-gray-800 mb-5">7) سجل الفواتير والمرتجعات</h3>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-sm">
             <article class="rounded-2xl border border-rose-100 bg-rose-50/50 p-5">
                 <h4 class="font-black text-rose-800 mb-3">سجل الفواتير</h4>
@@ -327,9 +297,9 @@
         </div>
     </section>
 
-    <!-- 9. المالية -->
+    <!-- 8. المالية -->
     <section id="financial" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">9) المالية والشيفتات</h3>
+        <h3 class="text-2xl font-black text-gray-800 mb-5">8) المالية والشيفتات</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm text-gray-700">
             <div class="rounded-2xl bg-orange-50 border border-orange-100 p-5">
                 <h4 class="font-black text-orange-800 mb-3">الشيفت اليومي</h4>
@@ -351,7 +321,7 @@
                 <h4 class="font-black text-teal-800 mb-3">تقرير ضريبة القيمة المضافة</h4>
                 <ul class="space-y-2 leading-7">
                     <li>يحسب الضريبة الفعلية لكل فاتورة حسب وضعها وقت البيع (مضمّنة أو مضافة على السعر) وليس بمعادلة موحدة على كل الفواتير.</li>
-                    <li>لا يحتسب أي طلب لم يُدفع بعد (شيك مفتوح لدى الويتر، أو طلب دليفري لم يُحصَّل بعد).</li>
+                    <li>لا يحتسب أي طلب لم يُدفع بعد (شيك مفتوح لدى الويتر).</li>
                     <li>المرتجعات تُخصم من صافي الضريبة تلقائيًا حسب النسبة الفعلية المسترجعة.</li>
                 </ul>
             </div>
@@ -365,15 +335,15 @@
         </div>
     </section>
 
-    <!-- 10. الصلاحيات -->
+    <!-- 9. الصلاحيات -->
     <section id="roles" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">10) الأدوار والصلاحيات</h3>
+        <h3 class="text-2xl font-black text-gray-800 mb-5">9) الأدوار والصلاحيات</h3>
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-sm">
             <article class="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5">
                 <h4 class="font-black text-indigo-800 mb-3">الأدوار (Roles)</h4>
                 <ul class="space-y-2 text-gray-700 leading-7">
-                    <li>كل دور له صلاحيات مستقلة لكل وحدة: الكاشير، الويتر، المطبخ، الدليفري، المنتجات، المالية، فواتير المبيعات، العملاء، المستخدمين، الإعدادات، الشحن.</li>
-                    <li>الويتر والمطبخ والدليفري وحدات منفصلة تمامًا — منح موظف صلاحية "الويتر" لا يمنحه تلقائيًا صلاحية "المطبخ" أو "الدليفري".</li>
+                    <li>كل دور له صلاحيات مستقلة لكل وحدة: الكاشير، الويتر، المطبخ، المنتجات، المالية، فواتير المبيعات، العملاء، المستخدمين، الإعدادات.</li>
+                    <li>الويتر والمطبخ وحدتان منفصلتان تمامًا — منح موظف صلاحية "الويتر" لا يمنحه تلقائيًا صلاحية "المطبخ".</li>
                     <li>حذف دور لا يحذف المستخدمين المرتبطين به — يفقدون صلاحياته فقط حتى تُضاف لهم أدوار أخرى.</li>
                 </ul>
             </article>
@@ -388,9 +358,9 @@
         </div>
     </section>
 
-    <!-- 11. الإعدادات -->
+    <!-- 10. الإعدادات -->
     <section id="settings" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
-        <h3 class="text-2xl font-black text-gray-800 mb-5">11) الإعدادات والنسخ الاحتياطي</h3>
+        <h3 class="text-2xl font-black text-gray-800 mb-5">10) الإعدادات والنسخ الاحتياطي</h3>
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-sm text-gray-700">
             <div class="rounded-2xl bg-slate-50 border border-slate-100 p-5">
                 <h4 class="font-black text-slate-800 mb-3">بيانات المحل والطباعة</h4>
