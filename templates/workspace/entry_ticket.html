@@ -18,6 +18,7 @@
     h2 { text-align: center; margin: 0 0 4px; font-size: 14px; font-weight: bold; }
     .num { text-align: center; margin: 0 0 4px; font-size: 34px; font-weight: 900; line-height: 1.1; }
     .name { text-align: center; font-size: 19px; font-weight: 900; margin: 4px 0; }
+    .phone { font-size: 17px; font-weight: 900; margin: 2px 0 4px; }
     .meta { text-align: center; font-size: 14px; font-weight: bold; margin-bottom: 8px;
             border-bottom: 2px dashed #000; padding-bottom: 8px; }
     .wifi { font-size: 15px; font-weight: bold; margin: 6px 0; }
@@ -33,7 +34,7 @@
     <div class="num">#{{ s.pk }}</div>
     <div class="name">{{ s.display_name }}</div>
     <div class="meta">
-        {% if s.customer and s.customer.phone %}<div dir="ltr">{{ s.customer.phone }}</div>{% endif %}
+        {% if s.customer and s.customer.phone %}<div class="phone">الهاتف: <span dir="ltr">{{ s.customer.phone }}</span></div>{% endif %}
         <div>{{ s.space.name }}{% if s.party_size > 1 %} · {{ s.party_size }} أفراد{% endif %}</div>
         <div>الدخول: {{ s.started_at|date:"Y/m/d" }} — {{ s.started_at|time:"h:i A" }}</div>
     </div>

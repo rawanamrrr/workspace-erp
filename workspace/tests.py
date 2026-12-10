@@ -1188,3 +1188,14 @@ class EntryTicketTests(WorkspaceDbTestCase):
         html = self.client.get(r['ticket_url']).content.decode()
         for text in ('Mona', '#%d' % s.pk, 'ab12cd', 'zz99xx'):
             self.assertIn(text, html)
+
+    def test_prints_customer_phone(self):
+        from crm.models import Customer
+        with mock.patch('workspace.views.get_policy', side_effect=lambda k: k == 'workspace.print_entry_ticket'):
+            r = self._check_in()
+        s = Session.objects.get(pk=r['session_id'])
+        s.customer = Customer.objects.create(first_name='Mona', phone='01011112222')
+        s.save()
+        html = self.client.get(r['ticket_url']).content.decode()
+        self.assertIn('الهاتف', html)
+        self.assertIn('01011112222', html)
