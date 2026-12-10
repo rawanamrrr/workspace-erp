@@ -568,7 +568,7 @@ class Product(models.Model):
     # for a sellable product living inside an otherwise made-to-order category.
     track_stock_no_recipe = models.BooleanField(
         default=False, verbose_name="لا يُحضّر من مواد خام",
-        help_text="فعّله لصنف يُشترى جاهزًا (مثل مشروب معلب) بدل ما يتحضر من وصفة — هيتم تتبع كميته ويمكن إضافته من فاتورة مشتريات مثل المواد الخام."
+        help_text="فعّله لصنف يُشترى جاهزًا (مثل مشروب معلب) بدلاً من تحضيره من وصفة — سيتم تتبع كميته ويمكن إضافته من فاتورة مشتريات مثل المواد الخام."
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاريخ الإضافة")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="آخر تحديث")
@@ -629,6 +629,10 @@ class Product(models.Model):
     @property
     def thumbnail(self):
         """Returns first image data for thumbnail display"""
+        # Views that list many products annotate `thumb_data` (the first picture, fetched
+        # in the same query) so this does not cost one query per product.
+        if 'thumb_data' in self.__dict__:
+            return self.__dict__['thumb_data']
         first_img = self.images.first()
         return first_img.image_data if first_img else None
 

@@ -17,7 +17,7 @@ def inventory_insights(window_days=90, dead_days=60, lead_days=14):
 
     active_orders = Order.objects.active().filter(created_at__date__gte=start)
     # Units sold and last sale date per product within the window.
-    agg = (OrderItem.objects.filter(order__in=active_orders, product__isnull=False)
+    agg = (OrderItem.objects.filter(order__in=active_orders, product__isnull=False, is_void=False)
            .values('product_id')
            .annotate(sold=Sum('quantity'), last_sale=Max('order__created_at')))
     sold_map = {r['product_id']: r for r in agg}

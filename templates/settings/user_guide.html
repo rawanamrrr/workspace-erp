@@ -15,12 +15,13 @@
                     </div>
                     <h1 class="text-3xl md:text-4xl font-black leading-tight mb-3">دليل المستخدم الشامل</h1>
                     <p class="text-cyan-50 leading-8 text-sm md:text-base">
-                        شرح موحد ومفصّل لكل شاشات النظام: الكاشير، الويتر، المطبخ، المخزون، العملاء، المالية، الصلاحيات والإعدادات. استخدم هذا الدليل لتدريب الموظفين الجدد وتوحيد طريقة التشغيل وتقليل الأخطاء.
+                        شرح موحد ومفصّل لكل شاشات النظام: مساحة العمل (الحضور والحجوزات والاشتراكات)، الكاشير، الويتر، المطبخ، المخزون، العملاء، المالية، الصلاحيات والإعدادات. استخدم هذا الدليل لتدريب الموظفين الجدد وتوحيد طريقة التشغيل وتقليل الأخطاء.
                     </p>
                 </div>
                 <div class="bg-white/10 border border-white/20 rounded-2xl p-5 min-w-[280px] backdrop-blur-sm">
                     <h3 class="font-black mb-3">وصول سريع</h3>
                     <ul class="space-y-2 text-sm">
+                        <li><a href="#workspace" class="hover:underline">مساحة العمل: الحضور والحجوزات</a></li>
                         <li><a href="#pos" class="hover:underline">الكاشير (نقطة البيع)</a></li>
                         <li><a href="#waiter" class="hover:underline">الويتر والترابيزات</a></li>
                         <li><a href="#kitchen" class="hover:underline">المطبخ والطلبات الواردة</a></li>
@@ -40,6 +41,10 @@
         <a href="#general" class="group bg-white rounded-2xl border border-gray-200 p-4 hover:border-teal-300 hover:shadow-md transition">
             <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mb-3 group-hover:scale-110 transition"><i class="fas fa-play"></i></div>
             <h2 class="font-bold text-sm text-gray-800">البداية</h2>
+        </a>
+        <a href="#workspace" class="group bg-white rounded-2xl border border-gray-200 p-4 hover:border-teal-300 hover:shadow-md transition">
+            <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center mb-3 group-hover:scale-110 transition"><i class="fas fa-right-to-bracket"></i></div>
+            <h2 class="font-bold text-sm text-gray-800">مساحة العمل</h2>
         </a>
         <a href="#pos" class="group bg-white rounded-2xl border border-gray-200 p-4 hover:border-teal-300 hover:shadow-md transition">
             <div class="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center mb-3 group-hover:scale-110 transition"><i class="fas fa-cash-register"></i></div>
@@ -97,6 +102,60 @@
                     <li>عند نسيان كلمة المرور استخدم "نسيت كلمة المرور" في شاشة الدخول، أو يقوم المدير بإعادة تعيينها من ملف المستخدم.</li>
                 </ul>
             </div>
+        </div>
+    </section>
+
+    <!-- مساحة العمل -->
+    <section id="workspace" class="bg-white border border-gray-200 rounded-3xl p-6 md:p-8">
+        <h3 class="text-2xl font-black text-gray-800 mb-2">مساحة العمل: الحضور، الحجوزات والاشتراكات</h3>
+        <p class="text-sm text-gray-500 mb-5 leading-7">كل زيارة لها فاتورة واحدة: وقت الجلوس وطلبات الكافيه يُحسبان معًا ويُدفعان مرة واحدة عند الخروج.</p>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-sm">
+            <article class="rounded-2xl border border-teal-100 bg-teal-50/50 p-5">
+                <h4 class="font-black text-teal-800 mb-3">دخول عميل الآن (الأساس)</h4>
+                <ol class="space-y-2 text-gray-700 leading-7 list-decimal pr-5">
+                    <li>افتح «الاستقبال» من القائمة.</li>
+                    <li>اختر المكان من الكروت (المساحة المشتركة، مكتب، غرفة...). الكارت يوضح هل المكان شاغر وكم مقعد باقٍ.</li>
+                    <li>اكتب اسم الشخص (ورقم الهاتف اختياري)، أو ابحث عن عميل مسجَّل، وحدد عدد الأفراد.</li>
+                    <li>اضغط «بدء الآن». وقت البداية يُسجَّل تلقائيًا لحظة الضغط — لا تكتب أي وقت بيدك.</li>
+                </ol>
+            </article>
+            <article class="rounded-2xl border border-cyan-100 bg-cyan-50/50 p-5">
+                <h4 class="font-black text-cyan-800 mb-3">أثناء الجلسة وعند الخروج</h4>
+                <ul class="space-y-2 text-gray-700 leading-7">
+                    <li>تبويب «الموجودين الآن» يعرض كل الجلسات المفتوحة بعدّاد وقت حي.</li>
+                    <li>«طلب كافيه» يفتح فاتورة الجلسة لإضافة المشروبات؛ الطلب يظهر باسم الشخص والمكان على شاشة التحضير.</li>
+                    <li>عند المغادرة اضغط «إنهاء وحساب»: النظام يحسب المدة والتكلفة ويضيف الوقت على نفس الفاتورة، ثم ينقلك لشاشة الدفع.</li>
+                    <li>من صفحة الجلسة يمكن: إيقاف مؤقت/استئناف، نقل لمكان آخر، إضافة فرد أو خروج فرد، واستخدام اشتراك.</li>
+                    <li>تقسيم الفاتورة بين أكثر من شخص متاح من شاشة الفاتورة كما هو.</li>
+                </ul>
+            </article>
+            <article class="rounded-2xl border border-indigo-100 bg-indigo-50/50 p-5">
+                <h4 class="font-black text-indigo-800 mb-3">الحجز لموعد لاحق (اختياري)</h4>
+                <ul class="space-y-2 text-gray-700 leading-7">
+                    <li>من نفس الشاشة اضغط «حجز لموعد لاحق»، اختر اليوم ثم المكان ثم وقت البداية والمدة، واكتب الاسم ثم «تأكيد الحجز».</li>
+                    <li>الغرف تُحجز كاملة: لا يمكن حجز نفس الغرفة مرتين في نفس الوقت.</li>
+                    <li>المساحات المشتركة والمكاتب تُحجز بعدد المقاعد: يُقبل الحجز ما دام هناك مقاعد كافية في هذا الوقت.</li>
+                    <li>عند وصول صاحب الحجز اضغط «وصل — بدء الآن» فتبدأ جلسته فورًا.</li>
+                    <li>إن لم يحضر اضغط «لم يحضر» لتحرير مقاعده. المقاعد المحجوزة الآن لا تُعطى لعميل آخر قبل ذلك.</li>
+                </ul>
+            </article>
+            <article class="rounded-2xl border border-amber-100 bg-amber-50/50 p-5">
+                <h4 class="font-black text-amber-800 mb-3">الباقات والاشتراكات وتذكرة اليوم</h4>
+                <ul class="space-y-2 text-gray-700 leading-7">
+                    <li>تُعرَّف الخطط من «الخطط»: باقة ساعات، اشتراك بمدة صلاحية، أو تذكرة يوم.</li>
+                    <li>تُباع للعميل من «الاشتراكات»، ويظهر رصيده المتبقي وتاريخ الانتهاء.</li>
+                    <li>عند تسجيل دخول عميل له اشتراك سارٍ يظهر الاشتراك للاختيار، فتُخصم الساعات منه بدل احتسابها نقدًا.</li>
+                    <li>تجميد الاشتراك أو تعديله أو إيقافه يحتاج صلاحية خاصة (راجع قسم الصلاحيات).</li>
+                </ul>
+            </article>
+            <article class="rounded-2xl border border-gray-200 bg-gray-50 p-5 lg:col-span-2">
+                <h4 class="font-black text-gray-800 mb-3">الإعداد والمتابعة (للمدير)</h4>
+                <ul class="space-y-2 text-gray-700 leading-7">
+                    <li>«إعداد المساحات»: اسم المكان، نوعه، السعة، سعر الساعة، وهل السعر للفرد أم للمكان كله، وهل يقبل الحجز المسبق.</li>
+                    <li>«المساحات»: لوحة حية بحالة كل مكان الآن. «سجل الجلسات» و«تقارير مساحة العمل»: كل الزيارات السابقة والإيراد حسب المكان والفترة.</li>
+                    <li>إعادة فتح جلسة مغلقة، إلغاؤها، أو تعديل وقت الخروج متاح للمدير فقط.</li>
+                </ul>
+            </article>
         </div>
     </section>
 

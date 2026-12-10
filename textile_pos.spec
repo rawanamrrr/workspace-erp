@@ -125,6 +125,19 @@ a = Analysis(
     noarchive=False,
 )
 
+# Never ship a database, a backup of one, or a secret. Something in the analysis picks up
+# loose files from the project folder (old db.sqlite3 and its .bak copies went into
+# _internal/ once) — the customer's data lives in data/ beside the exe, created on first run.
+import fnmatch as _fn
+_NEVER_SHIP = ('db.sqlite3*', '*.sqlite3', '*.sqlite3-*', '*.bak*', '*.dump', '*.pem',
+               '.env', 'data_backup*.json', 'installer_log.txt', '*.pdf')
+def _shippable(dest):
+    name = os.path.basename(dest.replace('\\', '/'))
+    if name == 'cacert.pem':          # certifi's public CA list — needed for HTTPS
+        return True
+    return not any(_fn.fnmatch(name, pat) for pat in _NEVER_SHIP)
+a.datas = [d for d in a.datas if _shippable(d[0])]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(

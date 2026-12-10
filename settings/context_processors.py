@@ -120,3 +120,26 @@ def business_date(request):
     except Exception:
         from django.utils import timezone
         return {'business_date_str': timezone.localdate().strftime('%Y-%m-%d')}
+
+
+# Report pages that get the «Excel / PDF» export buttons (templates/includes/report_export.html).
+REPORT_VIEWS = {
+    'financial:trial_balance', 'financial:income_statement', 'financial:balance_sheet',
+    'financial:cash_flow', 'financial:daily_summary', 'financial:profitability',
+    'financial:vat_report', 'financial:sales_analytics', 'financial:financial_position',
+    'financial:shift_history', 'financial:all_transactions', 'financial:dashboard',
+    'financial:salary_list', 'financial:advance_list', 'financial:deal_report', 'financial:account_detail',
+    'financial:attendance_daily',
+    'sales:order_list', 'sales:order_report', 'sales:expense_list', 'sales:expense_report',
+    'crm:customer_list', 'crm:ar_aging', 'crm:customer_report',
+    'products:low_stock_report', 'products:stock_valuation', 'products:expiry_report', 'products:ap_aging',
+    'products:inventory_insights', 'products:sold_items_list', 'products:sold_items_report',
+    'products:transaction_list', 'products:product_list', 'products:raw_material_list',
+    'products:supplier_list', 'products:purchase_invoice_list',
+    'workspace:reports', 'workspace:history', 'workspace:subscriptions', 'workspace:subscription_detail',
+}
+
+
+def report_export(request):
+    match = getattr(request, 'resolver_match', None)
+    return {'report_export': bool(match and match.view_name in REPORT_VIEWS)}

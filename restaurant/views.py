@@ -17,6 +17,7 @@ from django.core.exceptions import PermissionDenied
 from accounts.permissions import has_permission, require_permission
 from products.models import Category, Product, Warehouse
 from sales.models import Order, OrderItem
+from sales.services import deduct_item_recipe, restore_item_stock
 from sales.utils import get_active_shift
 
 from .consumers import push_event
@@ -83,102 +84,6 @@ def _active_branch(request):
 #  SETUP — sections/tables (manager-facing, no Django admin needed)
 # ─────────────────────────────────────────────
 
-@login_required
-@require_permission('settings', 'view')
-def restaurant_setup(request):
-    branch, warehouses = _active_branch(request)
-    if not branch:
-        messages.error(request, "لا يوجد فرع نشط متاح لك.")
-        return redirect('dashboard')
-
-    if request.method == 'POST':
-        action = request.POST.get('action')
-        if action == 'add_section':
-            name = request.POST.get('name', '').strip()
-            if name:
-                Section.objects.create(branch=branch, name=name)
-                messages.success(request, f"تمت إضافة الصالة: {name}")
-        elif action == 'add_table':
-            number = request.POST.get('number', '').strip()
-            section_id = request.POST.get('section_id') or None
-            seats = request.POST.get('seats') or 4
-            if number:
-                section = Section.objects.filter(id=section_id, branch=branch).first() if section_id else None
-                table, created = Table.objects.get_or_create(branch=branch, number=number, defaults={
-                    'section': section, 'seats': seats,
-                })
-                if not created:
-                    # Deleting a table only soft-deletes it (is_active=False), so the row
-                    # for this number still exists and get_or_create quietly returns it —
-                    # `defaults` apply on CREATE only. Without this, re-adding a table you
-                    # previously deleted reported "تمت إضافة الترابيزة" and then nothing
-                    # appeared, because the row stayed is_active=False. Revive it (and
-                    # apply the section/seats just entered) instead.
-                    table.is_active = True
-                    table.section = section
-                    try:
-                        table.seats = int(seats)
-                    except (TypeError, ValueError):
-                        pass
-                    table.save(update_fields=['is_active', 'section', 'seats'])
-                messages.success(request, f"تمت إضافة الترابيزة: {number}")
-        elif action == 'edit_section':
-            section = get_object_or_404(Section, id=request.POST.get('id'), branch=branch)
-            name = request.POST.get('name', '').strip()
-            if name:
-                section.name = name
-                section.save(update_fields=['name'])
-                messages.success(request, "تم تعديل الصالة.")
-        elif action == 'delete_section':
-            # Soft-delete (is_active=False), not a hard delete — tables already reference
-            # this section by FK (on_delete=SET_NULL only fires on row deletion, and a
-            # hard delete here would also silently detach every table in it). Every list
-            # already filters is_active=True, so this simply drops it from view.
-            section = get_object_or_404(Section, id=request.POST.get('id'), branch=branch)
-            section.is_active = False
-            section.save(update_fields=['is_active'])
-            messages.success(request, "تم حذف الصالة.")
-        elif action == 'edit_table':
-            table = get_object_or_404(Table, id=request.POST.get('id'), branch=branch)
-            number = request.POST.get('number', '').strip()
-            section_id = request.POST.get('section_id') or None
-            seats = request.POST.get('seats') or table.seats
-            if number:
-                table.number = number
-                table.section = Section.objects.filter(id=section_id, branch=branch).first() if section_id else None
-                try:
-                    table.seats = int(seats)
-                except (TypeError, ValueError):
-                    pass
-                table.save(update_fields=['number', 'section', 'seats'])
-                messages.success(request, "تم تعديل الترابيزة.")
-        elif action == 'delete_table':
-            # Soft-delete — a busy/reserved table (or one with historical orders pointing
-            # at it via Order.table) must not be hard-deleted out from under those orders.
-            table = get_object_or_404(Table, id=request.POST.get('id'), branch=branch)
-            table.is_active = False
-            table.save(update_fields=['is_active'])
-            messages.success(request, "تم حذف الترابيزة.")
-        return redirect(f"{request.path}?branch_id={branch.id}")
-
-    # Same is_active filter on the prefetch as waiter_table_map — see the comment there.
-    # setup.html happens to render from the filtered `tables` list below rather than
-    # `section.tables.all`, but leaving the unfiltered prefetch here is a trap for the
-    # next person who reaches for section.tables in this template.
-    sections = Section.objects.filter(branch=branch, is_active=True).prefetch_related(
-        _Prefetch('tables', queryset=Table.objects.filter(is_active=True).select_related('section')
-                  .annotate(_number_len=_Length('number')).order_by('_number_len', 'number'))
-    )
-    tables = (Table.objects.filter(branch=branch, is_active=True).select_related('section')
-              .annotate(_number_len=_Length('number')).order_by('section', '_number_len', 'number'))
-
-    return render(request, 'restaurant/setup.html', {
-        'branch': branch, 'warehouses': warehouses,
-        'sections': sections, 'tables': tables,
-        'tables_free': tables.filter(status=Table.STATUS_FREE).count(),
-        'tables_busy': tables.filter(status=Table.STATUS_BUSY).count(),
-        'tables_reserved': tables.filter(status=Table.STATUS_RESERVED).count(),
-    })
 
 
 # ─────────────────────────────────────────────
@@ -200,119 +105,10 @@ def _waiter_only_user(user):
     return granted_modules == {'waiter'}
 
 
-@login_required
-@require_permission('waiter', 'view')
-def waiter_table_map(request):
-    branch, warehouses = _active_branch(request)
-    if not branch:
-        messages.error(request, "لا يوجد فرع نشط متاح لك.")
-        return redirect('dashboard')
-
-    # The prefetch MUST filter is_active too. Deleting a table is a soft delete
-    # (setup view's 'delete_table' sets is_active=False so historical orders keep their
-    # FK), and waiter_tables.html renders a section's tables via `section.tables.all` —
-    # a plain prefetch_related('tables') returns EVERY table including the deleted ones,
-    # so a deleted table stayed on the waiter map forever. Only tables with no section
-    # vanished correctly, because those render from the filtered `tables` list below.
-    sections = Section.objects.filter(branch=branch, is_active=True).prefetch_related(
-        _Prefetch('tables', queryset=Table.objects.filter(is_active=True).select_related('section')
-                  .annotate(_number_len=_Length('number')).order_by('_number_len', 'number'))
-    )
-    tables = (Table.objects.filter(branch=branch, is_active=True).select_related('section')
-              .annotate(_number_len=_Length('number')).order_by('section', '_number_len', 'number'))
-
-    # Table-less orders (started via "طلب جديد بدون ترابيزة") stay open/in-progress just
-    # like a table's tab — list them here too, or a waiter has no way back to one once
-    # they navigate away from it.
-    no_table_orders = (Order.objects.filter(warehouse=branch, table__isnull=True, is_open=True)
-                       .exclude(status='void').select_related('waiter').order_by('-created_at'))
-
-    # Orders the kitchen has already finished, still sitting there unpicked-up — the
-    # "طلب جاهز" banner used to be pure in-memory JS state (a websocket push appends a
-    # <div>), so it vanished on every navigation/refresh even if the waiter never
-    # actually dismissed it, on a page where nearly every click reloads. Rendering the
-    # SAME banners server-side from the real kitchen_status here means the banner
-    # survives navigation exactly like the table-card ribbon already does — it only
-    # goes away when the waiter closes it (tracked client-side, see waiter_tables.html)
-    # or the order stops being "ready" (served/closed).
-    ready_orders = list(
-        Order.objects.filter(warehouse=branch, kitchen_status=Order.PREP_READY)
-        .exclude(status='void').select_related('table').order_by('ready_at')
-    )
-    ready_orders_json = json.dumps([
-        {'order_id': o.id, 'display_number': o.display_number,
-         'table': o.table.number if o.table_id else None}
-        for o in ready_orders
-    ])
-
-    return render(request, 'restaurant/waiter_tables.html', {
-        'branch': branch,
-        'warehouses': warehouses,
-        'sections': sections,
-        # Tables not assigned to any صالة. The template used to render these ONLY as the
-        # {% empty %} fallback of the sections loop — i.e. only when the branch had no
-        # sections at all — so as soon as one section existed, every section-less table
-        # silently vanished from the waiter map (including any table re-added without
-        # picking a صالة). They now get their own group, always.
-        'unsectioned_tables': tables.filter(section__isnull=True),
-        'tables': tables,
-        'waiter_only_user': _waiter_only_user(request.user),
-        'no_table_orders': no_table_orders,
-        'ready_orders_json': ready_orders_json,
-    })
 
 
-@login_required
-@require_permission('waiter', 'edit')
-@require_POST
-def reserve_table(request, table_id):
-    """Mark a free table 'محجوزة' with the reserving guest's details — a table can only
-    be reserved while it's free; an already-open (busy) table has a live order on it and
-    reservation doesn't apply.
-    """
-    table = get_object_or_404(Table, id=table_id)
-    if table.status == Table.STATUS_BUSY:
-        return JsonResponse({'status': 'error', 'message': 'الترابيزة مشغولة بطلب حالياً — لا يمكن حجزها.'})
-
-    table.status = Table.STATUS_RESERVED
-    table.reserved_name = (request.POST.get('name') or '').strip()[:100]
-    table.reserved_phone = (request.POST.get('phone') or '').strip()[:30]
-    table.reserved_notes = (request.POST.get('notes') or '').strip()[:200]
-    party_size = request.POST.get('party_size')
-    try:
-        table.reserved_party_size = int(party_size) if party_size else None
-    except ValueError:
-        table.reserved_party_size = None
-    time_str = request.POST.get('time')
-    if time_str:
-        parsed = parse_datetime(time_str)
-        table.reserved_time = parsed
-    else:
-        table.reserved_time = None
-    table.save()
-
-    push_event('waiter', table.branch_id, {'event': 'table_status', 'table_id': table.id, 'status': table.status})
-    return JsonResponse({'status': 'ok'})
 
 
-@login_required
-@require_permission('waiter', 'edit')
-@require_POST
-def unreserve_table(request, table_id):
-    """Release a reserved table back to free — the guest didn't show, or the reservation
-    was made in error.
-    """
-    table = get_object_or_404(Table, id=table_id)
-    if table.status == Table.STATUS_RESERVED:
-        table.status = Table.STATUS_FREE
-        table.reserved_name = ''
-        table.reserved_phone = ''
-        table.reserved_notes = ''
-        table.reserved_party_size = None
-        table.reserved_time = None
-        table.save()
-        push_event('waiter', table.branch_id, {'event': 'table_status', 'table_id': table.id, 'status': table.status})
-    return JsonResponse({'status': 'ok'})
 
 
 def _waiter_menu_context(order):
@@ -461,11 +257,8 @@ def _add_items_to_order(request, order, items, branch):
             modifiers=modifiers, note=(it.get('note') or '').strip(),
         )
         new_items.append(new_item)
+        deduct_item_recipe(new_item, request.user)     # ingredients go at the moment of sale
 
-        # Recipe ingredients are NOT deducted here — the kitchen hasn't actually made the
-        # item yet. They're deducted once, when kitchen_status is set to "جاهز" (see
-        # kds_set_status/kds_set_order_status below), so raw material stock reflects
-        # what's actually been consumed, not what's merely been ordered.
 
     _recompute_order_totals(order)
     update_fields = ['subtotal_amount', 'service_charge', 'vat_amount', 'total_amount']
@@ -510,61 +303,8 @@ def _add_items_to_order(request, order, items, branch):
     return new_items, printed_directly
 
 
-@login_required
-@require_permission('waiter', 'edit')
-@require_POST
-def set_table_seats(request, table_id):
-    """Update how many chairs are set at this table (Table.seats) — an inline +/-
-    stepper on the waiter order screen, separate from the full إعدادات المطعم table
-    editor. Same permission bar as reserve_table/unreserve_table (login only, no extra
-    RBAC gate) since it's a physical-setup detail, not an order/payment action.
-    """
-    table = get_object_or_404(Table, pk=table_id)
-    try:
-        data = json.loads(request.body or b'{}')
-        seats = int(data.get('seats'))
-    except (ValueError, TypeError, json.JSONDecodeError):
-        return JsonResponse({'status': 'error', 'message': 'قيمة غير صالحة'}, status=400)
-    if seats < 1 or seats > 50:
-        return JsonResponse({'status': 'error', 'message': 'عدد الكراسي يجب أن يكون بين 1 و50'}, status=400)
-    table.seats = seats
-    table.save(update_fields=['seats'])
-    return JsonResponse({'status': 'ok', 'seats': table.seats})
 
 
-@login_required
-@require_permission('waiter', 'view')
-def waiter_order_screen(request, table_id):
-    """Build/edit the open check for a table: category grid + running cart."""
-    branch, _ = _active_branch(request)
-    table = get_object_or_404(Table, pk=table_id)
-    order = table.open_order
-
-    # A cashier ringing up a table directly at POS pays it in full immediately — that
-    # order is never "open" (is_open=False from creation, see sales.views.
-    # submit_order_ajax), it just marks the table BUSY until someone frees it (see
-    # restaurant.views.free_table). table.open_order above never finds it, so this
-    # screen used to render as if the table had nothing on it at all — a busy table
-    # with an invisible order, and no way to see what was actually sold on it. Fall
-    # back to the table's most recent (non-void) order in that specific case, and the
-    # template renders it read-only (see order.is_open in order_json / orderIsPaid).
-    if order is None and table.status == Table.STATUS_BUSY:
-        order = table.orders.exclude(status=Order.STATUS_VOID).order_by('-created_at').first()
-
-    context = _waiter_menu_context(order)
-    # "نقل لترابيزة تانية" picker — every other active table in this branch, with its
-    # current status, so the waiter can see at a glance which ones are free vs. already
-    # occupied (occupied ones still show — move_order_table asks to confirm a merge).
-    other_tables_json = json.dumps([
-        {'id': t.id, 'number': t.number, 'status': t.status}
-        for t in Table.objects.filter(branch=branch, is_active=True).exclude(pk=table.id)
-                  .annotate(_number_len=_Length('number')).order_by('_number_len', 'number')
-    ]) if branch else '[]'
-    context.update({'branch': branch, 'table': table, 'order': order,
-                    'back_url': reverse('restaurant:waiter_tables'), 'back_label': 'رجوع للترابيزات',
-                    'waiter_only_user': _waiter_only_user(request.user),
-                    'other_tables_json': other_tables_json})
-    return render(request, 'restaurant/waiter_order.html', context)
 
 
 def _shift_required_error():
@@ -614,153 +354,12 @@ def _get_or_create_table_order(table, request, branch, shift):
     return order, created
 
 
-@login_required
-@require_permission('waiter', 'create')
-@require_POST
-def waiter_open_or_append(request, table_id):
-    """Create the table's open tab if none exists, then append submitted items to it.
-
-    Payload: {"items": [{"product_id": 1, "quantity": 2, "modifiers": [...]}]}
-    """
-    table = get_object_or_404(Table, pk=table_id)
-    try:
-        data = json.loads(request.body)
-    except (ValueError, json.JSONDecodeError):
-        return JsonResponse({'status': 'error', 'message': 'بيانات غير صالحة'}, status=400)
-
-    items = data.get('items') or []
-    if not items:
-        return JsonResponse({'status': 'error', 'message': 'لا يوجد أصناف لإضافتها'}, status=400)
-
-    if table.open_order is None:
-        blocked = _shift_required_error()
-        if blocked:
-            return blocked
-
-    # The table already pins the branch — don't re-guess it from the request (which has
-    # no ?branch_id on this POST and would silently fall back to the wrong warehouse).
-    branch = table.branch
-    if not branch:
-        return JsonResponse({'status': 'error', 'message': 'لا يوجد فرع نشط'}, status=400)
-
-    # Recipe stock is checked (and warned about, non-blocking) at add-to-cart time
-    # instead — see sales.views.api_check_recipe_stock, called from the waiter cart the
-    # moment a recipe-bearing product/variant is added. Checking again here at
-    # "send to kitchen" would just re-show the same warning for an item the waiter
-    # already confirmed adding despite the shortage.
-
-    shift = get_active_shift()
-
-    with db_transaction.atomic():
-        order, created = _get_or_create_table_order(table, request, branch, shift)
-        new_items, printed_directly = _add_items_to_order(request, order, items, branch)
-
-    return JsonResponse({'status': 'ok', 'order_id': order.id, 'created': created,
-                         'total_amount': float(order.total_amount),
-                         'printed_directly': printed_directly,
-                         # Only these lines belong on the ticket — see kitchen_ticket_preview.
-                         'new_item_ids': [i.id for i in new_items]})
 
 
-@login_required
-@require_permission('waiter', 'add_customer')
-@require_POST
-def waiter_ensure_order(request, table_id):
-    """Open (or return) this table's empty tab with no items yet — lets a waiter attach a
-    customer to a table BEFORE anything has been ordered (see waiter_order.html's
-    "إضافة عميل" button, which used to only appear once an order already existed).
-    """
-    table = get_object_or_404(Table, pk=table_id)
-    branch = table.branch
-    if not branch:
-        return JsonResponse({'status': 'error', 'message': 'لا يوجد فرع نشط'}, status=400)
-
-    if table.open_order is None:
-        blocked = _shift_required_error()
-        if blocked:
-            return blocked
-
-    shift = get_active_shift()
-    with db_transaction.atomic():
-        order, created = _get_or_create_table_order(table, request, branch, shift)
-
-    # Same live-update the item-adding path already fires (_add_items_to_order) — so the
-    # table map (waiter_tables.html), if open in another tab/window, flips this table to
-    # "مشغولة" over the WebSocket immediately, no manual refresh needed anywhere.
-    if created:
-        push_event('waiter', branch.id, {
-            'event': 'table_status', 'table_id': table.id, 'status': table.status,
-        })
-    return JsonResponse({'status': 'ok', 'order_id': order.id, 'created': created})
 
 
-@login_required
-@require_permission('waiter', 'create')
-@require_POST
-def waiter_new_order_no_table(request):
-    """Start a table-less order taken by a waiter — each click creates its own
-    brand-new, independent Order; it's never shared/merged with any other table-less
-    order the way a table's open tab is shared across repeat visits.
-
-    Defaults to dine-in (not takeaway) — a waiter serving a customer without an assigned
-    table number (bar seating, standing customers, overflow) is still a Dine-in guest and
-    should get the same service charge a seated table does; the cashier/waiter can still
-    switch it to تيك أواي afterward if it's actually a takeaway/collection order.
-    """
-    branch, _ = _active_branch(request)
-    if not branch:
-        return JsonResponse({'status': 'error', 'message': 'لا يوجد فرع نشط'}, status=400)
-
-    blocked = _shift_required_error()
-    if blocked:
-        return blocked
-
-    shift = get_active_shift()
-    from sales.services import current_vat_snapshot
-    _vat_rate_snap, _vat_included_snap = current_vat_snapshot()
-    order = Order.objects.create(
-        user=request.user,
-        shift=shift,
-        warehouse=branch,
-        order_type=Order.ORDER_TYPE_DINE_IN,
-        table=None,
-        waiter=request.user,
-        is_open=True,
-        is_completed=False,
-        vat_rate_snapshot=_vat_rate_snap,
-        vat_included_snapshot=_vat_included_snap,
-    )
-    return JsonResponse({'status': 'ok', 'order_id': order.id})
 
 
-@login_required
-@require_permission('waiter', 'view')
-def waiter_order_screen_no_table(request, order_id):
-    """Same building UI as waiter_order_screen, for an order with no table (takeaway
-    order started via waiter_new_order_no_table)."""
-    branch, _ = _active_branch(request)
-    order = get_object_or_404(Order, pk=order_id, table__isnull=True)
-
-    context = _waiter_menu_context(order)
-    ws = _open_workspace_session(order)
-    if order.order_type == Order.ORDER_TYPE_WORKSPACE:
-        # A visit's invoice (or a plan sale) — go back to the workspace, not the table map.
-        from workspace.models import Session
-        any_session = ws or Session.objects.filter(order=order).first()
-        if any_session:
-            back_url, back_label = reverse('workspace:session', args=[any_session.pk]), 'رجوع للجلسة'
-        else:
-            back_url, back_label = reverse('workspace:board'), 'رجوع للمساحات'
-    else:
-        back_url, back_label = reverse('restaurant:waiter_tables'), 'رجوع للترابيزات'
-    ws_any = any_session if order.order_type == Order.ORDER_TYPE_WORKSPACE else None
-    context.update({'branch': branch, 'table': None, 'order': order,
-                    'workspace_session': ws, 'back_url': back_url, 'back_label': back_label,
-                    # Whose bill this is — shown instead of a table number / "بدون ترابيزة".
-                    'bill_name': ws_any.display_name if ws_any else '',
-                    'bill_place': ws_any.space.name if ws_any else '',
-                    'waiter_only_user': _waiter_only_user(request.user)})
-    return render(request, 'restaurant/waiter_order.html', context)
 
 
 @login_required
@@ -794,73 +393,8 @@ def waiter_add_items_no_table(request, order_id):
                          'new_item_ids': [i.id for i in new_items]})
 
 
-@login_required
-@require_permission('waiter', 'add_customer')
-@require_POST
-def waiter_set_order_customer(request, order_id):
-    """Attach a customer to a waiter-taken order — a gated action (صلاحيات ← الويتر ←
-    "إضافة عميل جديد") since not every waiter role should be able to register new
-    customers; a role without it simply never sees the button (see waiter_order.html).
-    The customer itself is created/looked-up via the same crm quick-create/lookup
-    phone-first client endpoints in crm.views — this view
-    just does the last step of linking whichever customer id the waiter ended up with
-    onto the current order.
-    """
-    order = get_object_or_404(Order, pk=order_id)
-    try:
-        data = json.loads(request.body or b'{}')
-    except (ValueError, json.JSONDecodeError):
-        return JsonResponse({'status': 'error', 'message': 'بيانات غير صالحة'}, status=400)
-
-    customer_id = data.get('customer_id')
-    if not customer_id:
-        return JsonResponse({'status': 'error', 'message': 'لم يتم تحديد عميل'}, status=400)
-
-    from crm.models import Customer
-    customer = Customer.objects.filter(pk=customer_id).first()
-    if not customer:
-        return JsonResponse({'status': 'error', 'message': 'العميل غير موجود'}, status=404)
-
-    order.customer = customer
-    order.save(update_fields=['customer'])
-
-    # Notify any open table map (waiter_tables.html) live — covers the case where the
-    # order already existed (waiter_ensure_order's own push only fires when it had to
-    # create a brand new order; re-attaching/changing the customer on an order that was
-    # already there otherwise left every OTHER open tab showing stale table info until
-    # manually refreshed).
-    if order.table_id and order.warehouse_id:
-        push_event('waiter', order.warehouse_id, {
-            'event': 'table_status', 'table_id': order.table_id, 'status': order.table.status,
-        })
-    # Plain name only — Customer.__str__() appends "(قطاعي/جملة/...)", which reads fine
-    # in an admin list but is just noise next to a name on the waiter's own screens.
-    display_name = f"{customer.first_name} {customer.last_name}".strip()
-    return JsonResponse({'status': 'ok', 'customer': {'id': customer.id, 'name': display_name}})
 
 
-@login_required
-@require_permission('waiter', 'view')
-@require_POST
-def waiter_set_order_note(request, order_id):
-    """Save a free-text note on the CURRENT open order for a table (e.g. "extra napkins",
-    "allergic to nuts") — a waiter-only scratchpad for this table's live order, not a
-    kitchen ticket note. Lives on Order.notes, so it disappears on its own once the order
-    closes and the table frees up: the next order opened on that table is a fresh row
-    with an empty notes field. Deliberately NOT shown on the table-map grid
-    (_table_card.html) — that view is a shared glance-and-go screen for every waiter, and
-    a scribbled note there would visually compete with the far more load-bearing
-    waiter/customer labels already on each busy card.
-    """
-    order = get_object_or_404(Order, pk=order_id)
-    try:
-        data = json.loads(request.body or b'{}')
-    except (ValueError, json.JSONDecodeError):
-        return JsonResponse({'status': 'error', 'message': 'بيانات غير صالحة'}, status=400)
-
-    order.notes = (data.get('note') or '').strip()
-    order.save(update_fields=['notes'])
-    return JsonResponse({'status': 'ok', 'note': order.notes})
 
 
 def _print_kitchen_tickets(request, order, items):
@@ -1029,12 +563,14 @@ def void_order_item(request, item_id):
             )
             item.quantity = item.quantity - qty
             item.save(update_fields=['quantity'])
+            restore_item_stock(item, qty, request.user, reason)
         else:
             item.is_void = True
             item.void_reason = reason
             item.voided_by = request.user
             item.voided_at = timezone_now()
             item.save(update_fields=['is_void', 'void_reason', 'voided_by', 'voided_at'])
+            restore_item_stock(item, item.quantity, request.user, reason)
 
         _recompute_order_totals(order)
         update_fields = ['subtotal_amount', 'service_charge', 'vat_amount', 'total_amount']
@@ -1117,6 +653,8 @@ def void_order(request, order_id):
         order.voided_at = timezone_now()
         order.is_open = False
         order.save(update_fields=['status', 'voided_by', 'void_reason', 'voided_at', 'is_open'])
+        for line in order.items.filter(is_void=False).select_related('product', 'variant'):
+            restore_item_stock(line, line.quantity, request.user, reason)
 
         if order.table_id:
             Table.objects.filter(pk=order.table_id).update(status=Table.STATUS_FREE)
@@ -1135,589 +673,33 @@ def timezone_now():
     return timezone.now()
 
 
-@login_required
-@require_permission('waiter', 'edit')
-@require_POST
-def move_order_table(request, order_id):
-    """Move a waiter's whole open tab to a different table — table 1's order lands on
-    table 2 in the exact same state (kitchen_status, items, notes...), table 2 becomes
-    busy, and table 1 frees up. If table 2 already has its own open order, the caller
-    must explicitly ask to merge (POST `merge=1`) — otherwise this returns
-    status='occupied' so the waiter screen can show a confirm prompt first, instead of
-    silently overwriting or blocking outright.
-
-    Merging re-parents every OrderItem row onto the target order — same items, same
-    kitchen_status, no re-cooking/re-printing — and moves the matching StockTransaction
-    rows (keyed by reference_number = str(order.id), see sales.views/dashboard.views)
-    over too, so stock/revenue reporting stays attributed correctly once the now-empty
-    source order is voided for its own audit trail.
-    """
-    order = get_object_or_404(Order, pk=order_id)
-    if not order.is_open:
-        return JsonResponse({'status': 'error',
-                             'message': 'هذا الطلب مُقفل بالفعل (فاتورة منتهية) — لا يمكن نقله.'}, status=400)
-    if not order.table_id:
-        return JsonResponse({'status': 'error', 'message': 'هذا الطلب غير مرتبط بترابيزة.'}, status=400)
-
-    try:
-        data = json.loads(request.body) if request.body else {}
-    except (ValueError, json.JSONDecodeError):
-        data = {}
-    target_table_id = data.get('target_table_id') or request.POST.get('target_table_id')
-    merge = bool(data.get('merge') or request.POST.get('merge'))
-    if not target_table_id:
-        return JsonResponse({'status': 'error', 'message': 'يجب اختيار ترابيزة.'}, status=400)
-
-    source_table = order.table
-    target_table = get_object_or_404(Table, pk=target_table_id, branch=order.warehouse)
-    if target_table.id == source_table.id:
-        return JsonResponse({'status': 'error', 'message': 'الطلب أصلاً على هذه الترابيزة.'}, status=400)
-
-    target_open_order = target_table.open_order
-
-    if target_open_order and not merge:
-        return JsonResponse({
-            'status': 'occupied',
-            'message': f'ترابيزة {target_table.number} مشغولة بطلب آخر — هل تريد دمج الطلبين في طلب واحد؟',
-        })
-
-    with db_transaction.atomic():
-        if target_open_order:
-            from products.models import StockTransaction
-            order.items.update(order=target_open_order)
-            StockTransaction.objects.filter(reference_number=str(order.id)).update(
-                reference_number=str(target_open_order.id))
-            _recompute_order_totals(target_open_order)
-            target_open_order.save(update_fields=['subtotal_amount', 'service_charge', 'vat_amount', 'total_amount'])
-
-            # Voided so every existing "exclude void orders" check across the app
-            # (revenue/reports/order lists) correctly drops it without needing to touch
-            # each one — its items/stock/value all moved to target_open_order already, so
-            # nothing is lost or double-counted. The `MERGE_VOID_REASON_PREFIX` marker
-            # lets the two "count/show as a cancelled invoice" DISPLAYS (voided_orders_
-            # register, waiter_sales_report's voided_count) recognize and skip this case
-            # specifically — a merge is not a cancellation, and showing it as one would
-            # wrongly make a waiter/cashier look like they voided a sale they simply moved.
-            order.status = Order.STATUS_VOID
-            order.voided_by = request.user
-            order.void_reason = f'{Order.MERGE_VOID_REASON_PREFIX} {target_table.number}'
-            order.voided_at = timezone_now()
-            order.is_open = False
-            # Zeroed too — its own total_amount/subtotal are now stale (the real value
-            # lives on target_open_order), and a voided invoice showing a leftover
-            # non-zero total elsewhere in the admin would be confusing.
-            order.subtotal_amount = 0
-            order.service_charge = 0
-            order.vat_amount = 0
-            order.total_amount = 0
-            order.save(update_fields=['status', 'voided_by', 'void_reason', 'voided_at', 'is_open',
-                                       'subtotal_amount', 'service_charge', 'vat_amount', 'total_amount'])
-            landing_order_id = target_open_order.id
-        else:
-            order.table = target_table
-            order.table_seats_snapshot = target_table.seats
-            order.save(update_fields=['table', 'table_seats_snapshot'])
-            target_table.status = Table.STATUS_BUSY
-            target_table.save(update_fields=['status'])
-            landing_order_id = order.id
-
-        source_table.status = Table.STATUS_FREE
-        source_table.save(update_fields=['status'])
-
-    if order.warehouse_id:
-        db_transaction.on_commit(lambda: push_event('waiter', order.warehouse_id, {
-            'event': 'table_status', 'table_id': source_table.id, 'status': Table.STATUS_FREE,
-        }))
-        db_transaction.on_commit(lambda: push_event('waiter', order.warehouse_id, {
-            'event': 'table_status', 'table_id': target_table.id, 'status': Table.STATUS_BUSY,
-        }))
-        db_transaction.on_commit(lambda: push_event('kds', order.warehouse_id, {
-            'event': 'order_updated', 'order_id': landing_order_id,
-        }))
-
-    return JsonResponse({
-        'status': 'success',
-        'merged': bool(target_open_order),
-        'redirect_url': reverse('restaurant:waiter_order', args=[target_table.id]),
-    })
 
 
 # ─────────────────────────────────────────────
 #  CASHIER DASHBOARD — incoming orders queue (order-level workflow)
 # ─────────────────────────────────────────────
 
-@login_required
-@require_permission('pos', 'view')
-def cashier_dashboard(request):
-    """Queue of order tickets (not per-item, unlike the station-scoped KDS) with the
-    Pending -> Preparing -> Ready -> Delivered workflow buttons a cashier drives by hand.
-    """
-    branch, _ = _active_branch(request)
-    if not branch:
-        messages.error(request, "لا يوجد فرع نشط متاح لك.")
-        return redirect('dashboard')
-
-    # Switched off in ثوابت النظام: bail out BEFORE the query below, which is the whole
-    # point of the switch — this queue is unbounded by date, so in a shop that never
-    # presses "تم التسليم" it walks every order the shop has ever taken.
-    from settings.policies import get_policy
-    if not get_policy('kitchen.enable_incoming_orders_screen'):
-        return render(request, 'restaurant/screen_disabled.html', {
-            'screen_name': 'شاشة الطلبات الواردة',
-            'policy_label': 'تفعيل شاشة الطلبات الواردة',
-        })
-
-    # Every Order defaults kitchen_status='pending' regardless of what's in it — without
-    # this filter, a pure-retail POS sale (e.g. a coffee machine, no kitchen item at all)
-    # would sit in this queue forever since nobody ever advances a status nothing needs.
-    orders = (Order.objects
-              .filter(warehouse=branch, items__product__category__is_menu_category=True)
-              .exclude(status=Order.STATUS_VOID)
-              .exclude(kitchen_status=Order.PREP_DELIVERED)
-              .select_related('table', 'waiter')
-              .prefetch_related('items', 'items__product')
-              .distinct()
-              .order_by('created_at'))
-
-    return render(request, 'restaurant/cashier_dashboard.html', {'branch': branch, 'orders': orders})
 
 
-@login_required
-@require_permission('pos', 'edit')
-@require_POST
-def cashier_set_order_status(request, order_id):
-    """Advance an order's ticket-wide kitchen_status. Notifies the waiter screen when an
-    order becomes ready so they know to go pick it up from the counter/station.
-    """
-    from django.utils import timezone
-
-    order = get_object_or_404(Order, pk=order_id)
-    new_status = request.POST.get('status') or (json.loads(request.body or b'{}').get('status') if request.body else None)
-    valid = dict(Order.PREP_STATUS_CHOICES)
-    if new_status not in valid:
-        return JsonResponse({'status': 'error', 'message': 'حالة غير صالحة'}, status=400)
-
-    update_fields = ['kitchen_status']
-    order.kitchen_status = new_status
-    now = timezone.now()
-    if new_status == Order.PREP_PREPARING and not order.prep_started_at:
-        order.prep_started_at = now
-        update_fields.append('prep_started_at')
-    elif new_status == Order.PREP_READY:
-        order.ready_at = now
-        update_fields.append('ready_at')
-    elif new_status == Order.PREP_DELIVERED:
-        order.delivered_at = now
-        update_fields.append('delivered_at')
-    order.save(update_fields=update_fields)
-
-    if order.warehouse_id:
-        push_event('cashier', order.warehouse_id, {
-            'event': 'order_status', 'order_id': order.id, 'status': new_status,
-        })
-        if new_status == Order.PREP_READY:
-            push_event('waiter', order.warehouse_id, {
-                'event': 'order_ready', 'order_id': order.id, 'display_number': order.display_number,
-                'table': order.table.number if order.table_id else None,
-            })
-
-    return JsonResponse({'status': 'ok'})
 
 
 # ─────────────────────────────────────────────
 #  KDS — kitchen display
 # ─────────────────────────────────────────────
 
-@login_required
-@require_permission('kitchen', 'view')
-def kds_view(request):
-    """One ticket card per ORDER (table), not per item — a table with 2 coffees is a
-    single ticket the kitchen preps together, not two separate cards.
-    """
-    from django.utils import timezone
-    from financial.models import get_business_date
-
-    branch, _ = _active_branch(request)
-    if not branch:
-        messages.error(request, "لا يوجد فرع نشط متاح لك.")
-        return redirect('dashboard')
-
-    # Switched off in ثوابت النظام — skip the whole ticket scan below.
-    from settings.policies import get_policy
-    if not get_policy('kitchen.enable_kds_screen'):
-        return render(request, 'restaurant/screen_disabled.html', {
-            'screen_name': 'شاشة المطبخ',
-            'policy_label': 'تفعيل شاشة المطبخ',
-        })
-
-    # A user whose access is limited to the kitchen screen (no other module) has no use
-    # for the sidebar/header — they can never navigate anywhere else with it anyway — so
-    # hiding it gives the ticket grid the extra vertical room to render taller cards.
-    # Master/superuser always keep the normal chrome even if their profile has no
-    # explicit role permissions recorded.
-    kitchen_only_user = False
-    prof = getattr(request.user, 'profile', None)
-    if not request.user.is_superuser and not getattr(prof, 'is_master', False) and prof is not None:
-        perms = prof.get_all_permissions()
-        granted_modules = {m for m, actions in perms.items() if actions}
-        kitchen_only_user = granted_modules == {'kitchen'}
-
-    # `order__is_open` only means "waiter's running dine-in tab" — a cashier walk-in sale
-    # (rung up and paid immediately at POS) is never "open" yet still needs the kitchen to
-    # prepare it. Scope by "today, not yet served" instead, and only for menu-category
-    # items — a retail sale (e.g. an espresso machine) has nothing for the kitchen to do.
-    items = (OrderItem.objects
-             .filter(order__warehouse=branch, is_void=False,
-                     order__created_at__date__gte=get_business_date(),
-                     product__category__is_menu_category=True)
-             .exclude(order__status='void')
-             .exclude(kitchen_status=OrderItem.KITCHEN_SERVED)
-             .select_related('order', 'order__table', 'product')
-             .order_by('order__created_at', 'id'))
-
-    tickets = []
-    tickets_by_order = {}
-    for it in items:
-        ticket = tickets_by_order.get(it.order_id)
-        if ticket is None:
-            ticket = {'order': it.order, 'items': []}
-            tickets_by_order[it.order_id] = ticket
-            tickets.append(ticket)
-        ticket['items'].append(it)
-
-    # One-step workflow: a ticket is either still pending or it's done — no more
-    # new/preparing/ready staging. The single "تم التحضير" button on the card marks
-    # every item served at once (see kds_set_order_status), which also drops it off
-    # this screen since the query below excludes served items.
-    for ticket in tickets:
-        ticket['status'] = 'pending'
-        ticket['is_cancelled'] = False
-
-    # A waiter/cashier cancelling an item (or the whole order) AFTER it was already sent
-    # to the kitchen used to just make it vanish from this screen mid-prep — the chef had
-    # no idea it was cancelled, only that the card disappeared. Instead, keep showing it
-    # here as its own red "ملغي" notice until the chef explicitly dismisses it (remove
-    # button, or the order-number+Enter shortcut) via kds_ack_void below.
-    from django.db.models import Q
-    cancelled_items = (OrderItem.objects
-                        .filter(order__warehouse=branch,
-                                order__created_at__date__gte=get_business_date(),
-                                product__category__is_menu_category=True,
-                                kitchen_void_acknowledged=False)
-                        .filter(Q(is_void=True) | Q(order__status='void'))
-                        .exclude(kitchen_status=OrderItem.KITCHEN_SERVED)
-                        .select_related('order', 'order__table', 'product')
-                        .order_by('order__created_at', 'id'))
-
-    cancelled_by_order = {}
-    for it in cancelled_items:
-        ticket = cancelled_by_order.get(it.order_id)
-        if ticket is None:
-            ticket = {'order': it.order, 'items': [], 'status': 'cancelled', 'is_cancelled': True}
-            cancelled_by_order[it.order_id] = ticket
-            tickets.append(ticket)
-        ticket['items'].append(it)
-
-    # A ticket with a lot of items no longer scrolls inside its own card, and the card
-    # itself never grows past what fits on screen without a page scroll either — instead
-    # the ticket splits across multiple same-sized cards (each labeled #<order> — جزء
-    # N/M). Split purely by count (not by whether an item happens to have modifiers/a
-    # note) — the card's item padding/spacing is tuned so MAX_ITEMS_PER_CARD items fit
-    # regardless of content, so there's no real place left over that a complexity
-    # weighting would be protecting; that only forced a split earlier than actually
-    # needed whenever an item had a note.
-    MAX_ITEMS_PER_CARD = 4
-
-    split_tickets = []
-    for ticket in tickets:
-        items_list = ticket['items']
-        chunks = [items_list[i:i + MAX_ITEMS_PER_CARD] for i in range(0, len(items_list), MAX_ITEMS_PER_CARD)]
-
-        if len(chunks) <= 1:
-            ticket['part_num'] = 1
-            ticket['total_parts'] = 1
-            split_tickets.append(ticket)
-            continue
-        for idx, chunk in enumerate(chunks, start=1):
-            split_tickets.append({
-                'order': ticket['order'], 'items': chunk, 'status': ticket['status'],
-                'is_cancelled': ticket.get('is_cancelled', False),
-                'part_num': idx, 'total_parts': len(chunks),
-            })
-    tickets = split_tickets
-
-    from settings.policies import get_policy
-    from django.core.paginator import Paginator
-
-    # Real pagination — "عدد الطلبات الظاهرة قبل الحاجة للتمرير" is now literally the
-    # page size: only that many tickets render at once, with page 1/2/3 controls instead
-    # of one long scrolling list (this replaced an earlier "scroll only, never paginate"
-    # design per a later request from the store owner).
-    try:
-        orders_per_page = int(get_policy('kitchen.orders_per_page') or 12)
-    except (TypeError, ValueError):
-        orders_per_page = 12
-    paginator = Paginator(tickets, orders_per_page)
-    page_number = request.GET.get('page') or 1
-    try:
-        page_obj = paginator.page(page_number)
-    except Exception:
-        page_obj = paginator.page(1)
-    tickets = list(page_obj.object_list)
-    # Tailwind class strings per size tier — resolved here (not in the template) since
-    # Django's {% with %}/{% if %} tags can't share one {% endwith %} across separate
-    # {% if %}/{% elif %}/{% else %} branches. One entry per dropdown choice (not banded
-    # into 3 buckets) — banding used to make 8/12 render identically and 16/20 render
-    # identically, so picking a different option from the settings page appeared to do
-    # nothing for those pairs.
-    # `cols` is chosen to EXACTLY divide orders_per_page (rows = orders_per_page / cols,
-    # no remainder) so the grid's real capacity (rows*cols) matches the number the admin
-    # picked — cols=6 for the "8" tier used to leave a half-empty 2nd row capable of
-    # holding 12, so up to 12 tickets rendered with no scroll needed even though the
-    # setting said 8. Within that constraint, cols is picked as high as reasonable so the
-    # card still lands taller than wide (fewer rows for a given height = taller cards).
-    CARD_SIZE_CLASSES = {
-        4: dict(card_pad='p-5', item_pad='px-3.5 py-2', qty_size='text-base min-w-[2.5rem] px-2 py-1',
-                name_size='text-base', size_size='text-xs px-2.5 py-1.5', note_size='text-sm',
-                btn_pad='py-3 text-base', gap='gap-3', cols=4, card_h='436px'),
-        8: dict(card_pad='p-4', item_pad='px-3 py-1', qty_size='text-sm min-w-[2.25rem] px-2 py-1',
-                name_size='text-sm', size_size='text-xs px-2 py-1', note_size='text-sm',
-                btn_pad='py-2.5 text-sm', gap='gap-2', cols=4, card_h='225px'),
-        12: dict(card_pad='p-3.5', item_pad='px-2.5 py-1', qty_size='text-sm min-w-[2rem] px-1.5 py-0.5',
-                 name_size='text-sm', size_size='text-[11px] px-2 py-1', note_size='text-xs',
-                 btn_pad='py-2 text-sm', gap='gap-2', cols=6, card_h='218px'),
-        16: dict(card_pad='p-3', item_pad='px-2 py-1', qty_size='text-xs min-w-[1.875rem] px-1.5 py-0.5',
-                 name_size='text-xs', size_size='text-[11px] px-1.5 py-0.5', note_size='text-xs',
-                 btn_pad='py-1.5 text-xs', gap='gap-1.5', cols=8, card_h='218px'),
-        20: dict(card_pad='p-2.5', item_pad='px-2 py-0.5', qty_size='text-xs min-w-[1.75rem] px-1 py-0.5',
-                 name_size='text-xs', size_size='text-[10px] px-1.5 py-0.5', note_size='text-[11px]',
-                 btn_pad='py-1.5 text-xs', gap='gap-1.5', cols=10, card_h='218px'),
-    }
-    card_size = CARD_SIZE_CLASSES.get(orders_per_page) or min(
-        CARD_SIZE_CLASSES.items(), key=lambda kv: abs(kv[0] - orders_per_page))[1]
-
-    return render(request, 'restaurant/kds.html', {
-        'branch': branch, 'tickets': tickets, 'cs': card_size, 'orders_per_page': orders_per_page,
-        'page_obj': page_obj, 'paginator': paginator, 'kitchen_only_user': kitchen_only_user,
-    })
 
 
-@login_required
-def kitchen_ticket_preview(request, order_id):
-    """Browser-printable ticket for one order (window.print() fallback) — for stations
-    with no printer_target wired up yet, or a manual reprint of the whole check.
-
-    ?items=1,2,3 restricts the ticket to just those lines. That is what the waiter screen
-    passes after sending, because a second round on the same table must produce a ticket
-    for the coffee that was just added — NOT for the tea that went to the kitchen twenty
-    minutes ago and is already on the customer's table. Without the parameter the whole
-    check is printed, which is what a manual reprint wants.
-
-    A line may also carry a quantity, as ?items=7:2 — "two more of line 7". Editing a
-    cashier invoice can raise an existing line from 1 to 3, and the kitchen needs to make
-    the two extra, not all three; the id alone cannot say that.
-
-    Open to anyone who can take an order, not just kitchen staff. This page is a printed
-    artifact of the sale the person just made — it is the second half of "confirm the
-    order", reached automatically by the print chain. Gating it on 'kitchen.view' meant
-    every real cashier and waiter (who hold 'pos' and 'waiter', never 'kitchen') hit a 403
-    the instant they confirmed a sale, so neither the ticket NOR the invoice ahead of it
-    in the chain ever printed. Only the owner and the kitchen screen accounts could print
-    at all, which is why it looked fine in testing.
-    """
-    if not any(has_permission(request.user, module, 'view')
-               for module in ('kitchen', 'pos', 'sales', 'waiter', 'cashier')):
-        raise PermissionDenied('لا تمتلك صلاحية عرض تذكرة المطبخ.')
-
-    order = get_object_or_404(Order, pk=order_id)
-    items = order.items.filter(is_void=False).select_related('product')
-
-    requested = (request.GET.get('items') or '').strip()
-    if requested:
-        wanted = {}
-        for part in requested.split(','):
-            piece, _, qty = part.strip().partition(':')
-            if not piece.isdigit():
-                continue
-            wanted[int(piece)] = qty.strip() or None
-
-        if wanted:
-            items = list(items.filter(pk__in=wanted.keys()))
-            for item in items:
-                override = wanted.get(item.pk)
-                if override:
-                    try:
-                        # In memory only — the check itself still holds the real quantity.
-                        item.quantity = Decimal(override)
-                    except (InvalidOperation, TypeError):
-                        pass
-    return render(request, 'restaurant/kitchen_ticket.html', {
-        'order': order, 'items': items,
-        'station': {'name': 'تذكرة المطبخ'},
-    })
 
 
 def _deduct_recipe_for_item(item, user):
-    """Consume a ready item's recipe ingredients — called the moment the kitchen marks
-    it "جاهز", not when it was originally ordered (see _add_items_to_order /
-    sales.services.issue_cart_items, which deliberately no longer do this). Idempotent
-    via recipe_deducted, since kds_set_status/kds_set_order_status can re-fire "ready"
-    on an item that's already been deducted (e.g. toggled back to preparing and forward
-    again) without double-consuming its ingredients.
-    """
-    if item.recipe_deducted or item.is_void or not item.product_id or not item.order.warehouse_id:
-        return
-    from sales.services import _deduct_recipe
-    recipe = Recipe.for_product(item.product, size_id=item.variant.size_id if item.variant_id else None)
-    if recipe:
-        _deduct_recipe(recipe, item.quantity, item.order.warehouse, user, item.order, item.product.name)
-
-    # Selected أضافات can carry their own recipe too (e.g. "شوت إضافي" consumes an extra
-    # shot of coffee beans) — deducted alongside the base product's, same trigger point
-    # (kitchen-ready) and same idempotency guard (recipe_deducted below covers both).
-    # item.modifiers is the cart snapshot saved at order time (sales/services.py
-    # issue_cart_items) — each entry only has a modifier `id` if it was picked through a
-    # picker built after this feature shipped; older/legacy entries without an id are
-    # silently skipped rather than erroring.
-    for mod in (item.modifiers or []):
-        mod_id = mod.get('id') if isinstance(mod, dict) else None
-        if not mod_id:
-            continue
-        mod_recipe = Recipe.for_modifier(mod_id)
-        if mod_recipe:
-            _deduct_recipe(mod_recipe, item.quantity, item.order.warehouse, user, item.order,
-                           f"{item.product.name} — {mod.get('option', '')}")
-
-    item.recipe_deducted = True
-    item.save(update_fields=['recipe_deducted'])
+    """Kept for older callers — see sales.services.deduct_item_recipe."""
+    deduct_item_recipe(item, user)
 
 
-@login_required
-@require_permission('kitchen', 'edit')
-@require_POST
-def kds_set_status(request, item_id):
-    item = get_object_or_404(OrderItem, pk=item_id)
-    new_status = request.POST.get('status') or (json.loads(request.body or b'{}').get('status') if request.body else None)
-    valid = dict(OrderItem.KITCHEN_STATUS_CHOICES)
-    if new_status not in valid:
-        return JsonResponse({'status': 'error', 'message': 'حالة غير صالحة'}, status=400)
-
-    item.kitchen_status = new_status
-    item.save(update_fields=['kitchen_status'])
-
-    if new_status == OrderItem.KITCHEN_READY:
-        _deduct_recipe_for_item(item, request.user)
-
-    if item.order.warehouse_id:
-        push_event('kds', item.order.warehouse_id, {
-            'event': 'item_status', 'item_id': item.id, 'status': new_status,
-        })
-
-    return JsonResponse({'status': 'ok'})
 
 
-@login_required
-@require_permission('kitchen', 'edit')
-@require_POST
-def kds_set_order_status(request, order_id):
-    """Advance every non-void, non-served item of a ticket together — the KDS screen
-    groups a table's items into one card, so one button preps/readies the whole order.
-    """
-    order = get_object_or_404(Order, pk=order_id)
-    new_status = request.POST.get('status') or (json.loads(request.body or b'{}').get('status') if request.body else None)
-    valid = dict(OrderItem.KITCHEN_STATUS_CHOICES)
-    if new_status not in valid:
-        return JsonResponse({'status': 'error', 'message': 'حالة غير صالحة'}, status=400)
-
-    # Captured BEFORE mutating anything below — used to tell "this call just finished
-    # the order" apart from "the order was already finished and this call changed
-    # nothing" (e.g. a double-click, or the same order appearing on more than one
-    # per-station KDS ticket and getting marked done from each one). Without this, every
-    # redundant call would re-push the waiter notification for an order that was
-    # already ready, which is exactly why it was showing up twice.
-    was_already_ready = order.kitchen_status in (Order.PREP_READY, Order.PREP_DELIVERED)
-
-    items_qs = order.items.filter(is_void=False).exclude(kitchen_status=OrderItem.KITCHEN_SERVED)
-    if new_status in (OrderItem.KITCHEN_READY, OrderItem.KITCHEN_SERVED):
-        # Per-item save (not a bulk .update()) so each one can deduct its own recipe.
-        # The KDS screen is now a single "تم التحضير" button that jumps straight from
-        # new → served (no separate "ready" step anymore) — recipe ingredients still
-        # need deducting right here, or they'd never get deducted at all.
-        for item in items_qs.select_related('product', 'variant'):
-            item.kitchen_status = new_status
-            item.save(update_fields=['kitchen_status'])
-            _deduct_recipe_for_item(item, request.user)
-    else:
-        items_qs.update(kitchen_status=new_status)
-
-    if order.warehouse_id:
-        push_event('kds', order.warehouse_id, {
-            'event': 'order_items_status', 'order_id': order.id, 'status': new_status,
-        })
-
-        # The KDS screen (this view) and the waiter's table screen/grid track kitchen
-        # progress in two SEPARATE fields — OrderItem.kitchen_status (per line, what
-        # this view sets above) and Order.kitchen_status (ticket-wide, what the waiter
-        # screen/table grid reads). Nothing synced them before, so a kitchen finishing a
-        # table's order here never showed up for the waiter at all. Mirror the
-        # ticket-wide status onto Order.kitchen_status the moment every item is served,
-        # and notify the waiter exactly like cashier_set_order_status already does for
-        # its own (separate, less-used) queue.
-        if (new_status == OrderItem.KITCHEN_SERVED and not was_already_ready
-                and not order.items.filter(is_void=False).exclude(
-                    kitchen_status=OrderItem.KITCHEN_SERVED).exists()):
-            from django.utils import timezone as _tz
-            # A cashier/counter sale (submit_order_ajax) is paid in full at checkout and
-            # is never opened as a tab at all (is_open=False from creation) — unlike a
-            # waiter/table order, which opens a tab (is_open=True) that only closes later
-            # via close_check. For an already-paid order there's no future close_check
-            # call coming that would ever bump it to PREP_DELIVERED, so "الطلبات الواردة"
-            # would otherwise show it stuck at "جاهز" forever, needing a separate manual
-            # "تم التسليم" click on cashier_dashboard even though it was already paid.
-            # Waiter/table orders still stop at PREP_READY and wait for the real payment.
-            if order.is_open:
-                order.kitchen_status = Order.PREP_READY
-                order.ready_at = _tz.now()
-                order.save(update_fields=['kitchen_status', 'ready_at'])
-            else:
-                order.kitchen_status = Order.PREP_DELIVERED
-                order.ready_at = _tz.now()
-                order.delivered_at = _tz.now()
-                order.save(update_fields=['kitchen_status', 'ready_at', 'delivered_at'])
-            push_event('cashier', order.warehouse_id, {
-                'event': 'order_status', 'order_id': order.id, 'status': order.kitchen_status,
-            })
-            push_event('waiter', order.warehouse_id, {
-                'event': 'order_ready', 'order_id': order.id, 'display_number': order.display_number,
-                'table': order.table.number if order.table_id else None,
-                'table_id': order.table_id,
-            })
-
-    return JsonResponse({'status': 'ok'})
 
 
-@login_required
-@require_permission('kitchen', 'edit')
-@require_POST
-def kds_ack_void(request, order_id):
-    """Dismiss a ticket's red "ملغي" cancellation notice from the KDS screen — called
-    when the chef taps its remove button, or types its order number + Enter (see
-    kds.html). Marks every voided item of this order as acknowledged so kds_view's
-    cancelled-items query stops surfacing it; doesn't touch is_void/order.status.
-    """
-    from django.db.models import Q
-    order = get_object_or_404(Order, pk=order_id)
-    updated = order.items.filter(
-        Q(is_void=True) | Q(order__status='void'),
-        kitchen_void_acknowledged=False,
-    ).update(kitchen_void_acknowledged=True)
-
-    if order.warehouse_id:
-        push_event('kds', order.warehouse_id, {
-            'event': 'order_void_acked', 'order_id': order.id,
-        })
-
-    return JsonResponse({'status': 'ok', 'updated': updated})
 
 
 
@@ -1850,58 +832,8 @@ def close_check(request, order_id):
                          'invoice_printed_directly': _auto_print_invoice(order)})
 
 
-@login_required
-@require_permission('waiter', 'edit')
-@require_POST
-def mark_order_delivered(request, order_id):
-    """"استلمت الطلب" — a waiter acknowledging they've picked up a kitchen-ready order
-    from the pass. Order.kitchen_status otherwise sits at PREP_READY forever once the
-    kitchen sets it (there was previously no "waiter picked it up" step anywhere in the
-    app), which is exactly how the ready-order banner list on the tables screen ends up
-    silently piling up real orders indefinitely — see waiter_table_map's ready_orders
-    query. Same permission gate as close_check/split_order_pay (waiter:edit) since this
-    is a normal part of running a ticket, not a kitchen-side or admin action.
-    """
-    from django.utils import timezone as _tz
-    order = get_object_or_404(Order, pk=order_id)
-    if order.kitchen_status != Order.PREP_READY:
-        return JsonResponse({'status': 'error', 'message': 'الطلب ليس في حالة "جاهز" حالياً'}, status=400)
-
-    order.kitchen_status = Order.PREP_DELIVERED
-    order.delivered_at = _tz.now()
-    order.save(update_fields=['kitchen_status', 'delivered_at'])
-
-    if order.warehouse_id:
-        push_event('cashier', order.warehouse_id, {
-            'event': 'order_status', 'order_id': order.id, 'status': Order.PREP_DELIVERED,
-        })
-        push_event('waiter', order.warehouse_id, {
-            'event': 'order_delivered', 'order_id': order.id, 'table_id': order.table_id,
-        })
-
-    return JsonResponse({'status': 'ok'})
 
 
-@login_required
-@require_permission('waiter', 'edit')
-@require_POST
-def free_table(request, table_id):
-    """Manually free a table that was marked busy by a cashier ringing up a dine-in
-    order at POS and paying in full immediately — that flow has no "open tab" to close
-    (payment already posted at checkout, see sales.views.submit_order_ajax), so there's
-    nothing for close_check to do. Refuses to touch a table that still has a genuine open
-    tab (table.open_order) — that one must go through close_check so payment is recorded.
-    """
-    table = get_object_or_404(Table, pk=table_id)
-    if table.open_order:
-        return JsonResponse({'status': 'error', 'message': 'الترابيزة عليها شيك مفتوح — يجب إقفاله أولاً'}, status=400)
-    table.status = Table.STATUS_FREE
-    table.save(update_fields=['status'])
-    if table.branch_id:
-        push_event('waiter', table.branch_id, {
-            'event': 'table_status', 'table_id': table.id, 'status': Table.STATUS_FREE,
-        })
-    return JsonResponse({'status': 'ok'})
 
 
 @login_required
@@ -2214,7 +1146,7 @@ def recipe_edit(request, product_id):
         if action == 'remove_recipe':
             if recipe:
                 recipe.delete()
-                messages.success(request, "تم إلغاء الوصفة — الصنف هيتباع من غير خصم أي خامة من المخزون.")
+                messages.success(request, "تم إلغاء الوصفة — سيُباع الصنف دون خصم أي خامة من المخزون.")
             return redirect(f"{reverse('restaurant:recipe_edit', args=[product.id])}?size_id={active_size_id or ''}")
 
         # action == 'save' (create the recipe on first save, or update its items)

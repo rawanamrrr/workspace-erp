@@ -151,10 +151,10 @@
                     </div>
                 </div>
 
-                <p class="text-[11px] font-bold text-gray-400">تُضاف قيمة الخطة لفاتورة العميل المفتوحة (إن كان داخل المكان) أو لفاتورة جديدة، ثم تنتقل لشاشة الدفع.</p>
+                <p class="text-[11px] font-bold text-gray-400">تُضاف قيمة الخطة لفاتورة العميل المفتوحة (إن كان داخل المكان) وتُدفع مع حسابه، أو لفاتورة جديدة تُدفع فوراً.</p>
                 <p x-show="s.error" x-text="s.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
                 <button @click="sell()" :disabled="s.busy" class="w-full py-3.5 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black disabled:opacity-60">
-                    <i class="fa-solid fa-cash-register ml-1"></i> بيع والانتقال للدفع
+                    <i class="fa-solid fa-cash-register ml-1"></i> بيع ودفع
                 </button>
             </div>
         </div>
@@ -202,7 +202,8 @@
                 });
                 this.s.busy = false;
                 if (r.status !== 'ok') { this.s.error = r.message; return; }
-                window.location.href = r.pay_url;
+                await wsPayOrder(r.order_id, r.total, this.s.customer.id, 'دفع الاشتراك', r.on_visit);
+                window.location.href = r.url;
             },
         };
     }

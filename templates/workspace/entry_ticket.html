@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>تذكرة دخول #{{ s.pk }}</title>
+<style>
+    /* Same 80 mm thermal size and look as the old kitchen ticket. */
+    html { background: #525252; }
+    body { font-family: 'Courier New', monospace; margin: 0; padding: 20px 0; background: #525252; }
+    .sheet { width: 280px; margin: 0 auto; padding: 8px; background: #fff;
+             box-shadow: 0 1px 6px rgba(0,0,0,0.15); }
+    @page { size: 80mm auto; margin: 0; }
+    @media print {
+        html, body { background: none; }
+        body { padding: 0; margin: 0; }
+        .sheet { width: 80mm; margin: 0 auto; padding: 4px; box-shadow: none; }
+    }
+    h2 { text-align: center; margin: 0 0 4px; font-size: 14px; font-weight: bold; }
+    .num { text-align: center; margin: 0 0 4px; font-size: 34px; font-weight: 900; line-height: 1.1; }
+    .name { text-align: center; font-size: 19px; font-weight: 900; margin: 4px 0; }
+    .meta { text-align: center; font-size: 14px; font-weight: bold; margin-bottom: 8px;
+            border-bottom: 2px dashed #000; padding-bottom: 8px; }
+    .wifi { font-size: 15px; font-weight: bold; margin: 6px 0; }
+    .wifi .row { display: flex; justify-content: space-between; margin: 6px 0; }
+    .wifi .val { font-size: 20px; font-weight: 900; direction: ltr; letter-spacing: 1px; }
+    .footer { text-align: center; font-size: 13px; font-weight: bold; margin-top: 10px;
+              border-top: 2px dashed #000; padding-top: 6px; }
+</style>
+</head>
+<body>
+<div class="sheet">
+    <h2>{{ sys_settings.shop_name|default:"تذكرة دخول" }}</h2>
+    <div class="num">#{{ s.pk }}</div>
+    <div class="name">{{ s.display_name }}</div>
+    <div class="meta">
+        {% if s.customer and s.customer.phone %}<div dir="ltr">{{ s.customer.phone }}</div>{% endif %}
+        <div>{{ s.space.name }}{% if s.party_size > 1 %} · {{ s.party_size }} أفراد{% endif %}</div>
+        <div>الدخول: {{ s.started_at|date:"Y/m/d" }} — {{ s.started_at|time:"h:i A" }}</div>
+    </div>
+    {% if s.wifi_user %}
+    <div class="wifi">
+        <div style="text-align:center">الواي فاي</div>
+        <div class="row"><span>اسم المستخدم</span><span class="val">{{ s.wifi_user }}</span></div>
+        <div class="row"><span>كلمة المرور</span><span class="val">{{ s.wifi_password }}</span></div>
+    </div>
+    {% endif %}
+    <div class="footer">نتمنى لك وقتاً ممتعاً</div>
+</div>
+</body>
+</html>

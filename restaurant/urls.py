@@ -5,43 +5,17 @@ from . import views
 app_name = 'restaurant'
 
 urlpatterns = [
-    # Setup (sections/tables)
-    path('setup/', views.restaurant_setup, name='setup'),
 
-    # Waiter
-    path('waiter/tables/', views.waiter_table_map, name='waiter_tables'),
-    path('waiter/tables/<int:table_id>/reserve/', views.reserve_table, name='reserve_table'),
-    path('waiter/tables/<int:table_id>/unreserve/', views.unreserve_table, name='unreserve_table'),
-    path('waiter/tables/<int:table_id>/', views.waiter_order_screen, name='waiter_order'),
-    path('waiter/tables/<int:table_id>/seats/', views.set_table_seats, name='set_table_seats'),
-    path('waiter/tables/<int:table_id>/add-items/', views.waiter_open_or_append, name='waiter_add_items'),
-    path('waiter/tables/<int:table_id>/ensure-order/', views.waiter_ensure_order, name='waiter_ensure_order'),
-    path('waiter/order/new/', views.waiter_new_order_no_table, name='waiter_new_order_no_table'),
-    path('waiter/order/<int:order_id>/', views.waiter_order_screen_no_table, name='waiter_order_no_table'),
+    # Cafe orders on a visit's bill (used by the reception screen) and paying them
     path('waiter/order/<int:order_id>/add-items/', views.waiter_add_items_no_table, name='waiter_add_items_no_table'),
-    path('waiter/order/<int:order_id>/set-customer/', views.waiter_set_order_customer, name='waiter_set_order_customer'),
-    path('waiter/order/<int:order_id>/set-note/', views.waiter_set_order_note, name='waiter_set_order_note'),
     path('order-item/<int:item_id>/void/', views.void_order_item, name='void_order_item'),
     path('order/<int:order_id>/void/', views.void_order, name='void_order'),
-    path('order/<int:order_id>/move-table/', views.move_order_table, name='move_order_table'),
     path('order/<int:order_id>/close/', views.close_check, name='close_check'),
-    path('order/<int:order_id>/mark-delivered/', views.mark_order_delivered, name='mark_order_delivered'),
-    path('waiter/tables/<int:table_id>/free/', views.free_table, name='free_table'),
     path('order/<int:order_id>/split-pay/', views.split_order_pay, name='split_order_pay'),
 
-    # Cashier dashboard (order-level workflow queue)
-    path('cashier/', views.cashier_dashboard, name='cashier_dashboard'),
-    path('cashier/order/<int:order_id>/status/', views.cashier_set_order_status, name='cashier_set_order_status'),
-
-    # Kitchen Display
     # Realtime fallback fingerprint polled by base.html's window.LiveRefresh — see
     # restaurant.views.live_token for why the websocket layer alone isn't enough.
     path('live-token/', views.live_token, name='live_token'),
-    path('kds/', views.kds_view, name='kds'),
-    path('kds/item/<int:item_id>/status/', views.kds_set_status, name='kds_set_status'),
-    path('kds/order/<int:order_id>/status/', views.kds_set_order_status, name='kds_set_order_status'),
-    path('kds/order/<int:order_id>/ack-void/', views.kds_ack_void, name='kds_ack_void'),
-    path('order/<int:order_id>/ticket/', views.kitchen_ticket_preview, name='kitchen_ticket_preview'),
 
 
 

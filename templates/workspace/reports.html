@@ -76,6 +76,21 @@
         </div>
     </div>
 
+    <!-- Busy times, new vs returning, revenue per seat -->
+    <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">ساعة الذروة</p><p class="text-lg font-black text-gray-800" dir="ltr">{{ insights.peak_hour }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">أكثر الأيام ازدحاماً</p><p class="text-lg font-black text-gray-800">{{ insights.peak_day }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">عملاء جدد</p><p class="text-lg font-black text-teal-700">{{ insights.new }}</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">عملاء متكررون</p><p class="text-lg font-black text-gray-800">{{ insights.returning }}</p><p class="text-[10px] font-bold text-gray-400">+ {{ insights.guests }} زيارة بدون تسجيل</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">إيراد الوقت لكل كرسي</p><p class="text-lg font-black text-gray-800">{{ insights.per_seat|floatformat:2 }}</p><p class="text-[10px] font-bold text-gray-400">على {{ insights.seats }} مقعد</p></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">متوسط حساب الوقت للزيارة</p><p class="text-lg font-black text-gray-800">{{ insights.avg_spend|floatformat:2 }}</p><p class="text-[10px] font-bold text-gray-400">{{ insights.per_day|floatformat:2 }} في اليوم</p></div>
+    </div>
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">الازدحام حسب ساعة الدخول</h3><div style="height:200px"><canvas id="wsHours"></canvas></div></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">الازدحام حسب أيام الأسبوع</h3><div style="height:200px"><canvas id="wsDays"></canvas></div></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">إيراد الوقت يوماً بيوم</h3><div style="height:200px"><canvas id="wsRevenue"></canvas></div></div>
+    </div>
+
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <!-- Plans sold -->
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
@@ -114,4 +129,26 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% load static %}
+<script src="{% static 'vendor/js/chart.min.js' %}"></script>
+<script>
+    (function () {
+        if (!window.Chart) return;
+        const draw = (id, data, type, color, label) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            new Chart(el, {
+                type, data: {labels: data.labels, datasets: [{label, data: data.values, backgroundColor: color, borderColor: color, borderRadius: 4, tension: .3, fill: false}]},
+                options: {responsive: true, maintainAspectRatio: false, plugins: {legend: {display: false}},
+                          scales: {y: {beginAtZero: true, ticks: {precision: 0}}, x: {grid: {display: false}}}},
+            });
+        };
+        draw('wsHours', {{ insights.hours_chart|safe }}, 'bar', '#0d9488', 'أفراد');
+        draw('wsDays', {{ insights.days_chart|safe }}, 'bar', '#57534e', 'أفراد');
+        draw('wsRevenue', {{ insights.revenue_chart|safe }}, 'line', '#b45309', 'ج.م');
+    })();
+</script>
 {% endblock %}

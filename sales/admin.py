@@ -70,11 +70,16 @@ class OrderAdmin(admin.ModelAdmin):
         }),
     )
 
+    def has_add_permission(self, request):
+        # Invoices are only ever created by the reception / cashier screens, which also
+        # post them to the drawer and the books; one typed in here would skip all of that
+        # (and the blank form crashed on its empty item rows anyway).
+        return False
+
     def get_readonly_fields(self, request, obj=None):
-        # Make ID read-only if the object already exists
-        if obj:
-            return self.readonly_fields + ('id',)
-        return self.readonly_fields
+        # The id is never typed in (an auto number) — listing it as an editable field on
+        # the «add» page crashed that page, so it is read-only there too.
+        return self.readonly_fields + ('id',)
 
     def get_customer(self, obj):
         if obj.customer:
@@ -83,8 +88,13 @@ class OrderAdmin(admin.ModelAdmin):
     get_customer.short_description = "العميل"
     get_customer.admin_order_field = 'customer'
 
+    PAYMENT_LABELS = {'cash': 'كاش', 'visa': 'فيزا', 'wallet': 'محفظة', 'instapay': 'إنستا باي',
+                      'cl': 'آجل', 'credit': 'آجل', 'split': 'مقسّم'}
+
     def get_payment_method(self, obj):
-        return obj.get_payment_method_display()
+        # Order.payment_method is a plain text field (no choices), so there is no
+        # get_payment_method_display() — calling it crashed the whole orders list.
+        return self.PAYMENT_LABELS.get(obj.payment_method, obj.payment_method or '—')
     get_payment_method.short_description = "طريقة الدفع"
     get_payment_method.admin_order_field = 'payment_method'
 

@@ -6,7 +6,7 @@
         <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
         <div>
             <h1 class="text-xl md:text-2xl font-black text-gray-800">سجل الزيارات{% if customer %} — {{ customer }}{% endif %}</h1>
-            <p class="text-xs font-bold text-gray-400">كل مرة دخل فيها عميل، كم بقي، وكم دفع عن الوقت.</p>
+            <p class="text-xs font-bold text-gray-400">كل زيارة للعميل، ومدة بقائه، وما دفعه مقابل الوقت.</p>
         </div>
     </div>
 
@@ -81,7 +81,7 @@
                         {% if s.end_overridden %}<i class="fa-solid fa-pen text-red-400 text-[10px]" title="وقت خروج معدّل: {{ s.end_override_reason }}"></i>{% endif %}
                     </td>
                     <td class="px-4 py-2.5 font-bold text-gray-600">{{ s.space.name }}</td>
-                    <td class="px-4 py-2.5 font-bold text-gray-600 whitespace-nowrap" dir="ltr">{{ s.started_at|date:"H:i" }} – {% if s.ended_at %}{{ s.ended_at|date:"H:i" }}{% else %}…{% endif %}</td>
+                    <td class="px-4 py-2.5 font-bold text-gray-600 whitespace-nowrap" dir="ltr">{{ s.started_at|date:"g:i A" }} – {% if s.ended_at %}{{ s.ended_at|date:"g:i A" }}{% else %}…{% endif %}</td>
                     <td class="px-4 py-2.5 font-bold text-gray-600">{{ s.party_size }}</td>
                     <td class="px-4 py-2.5 font-bold text-gray-600" dir="ltr">{% if s.is_running %}—{% else %}{{ s.total_minutes }}{% endif %}</td>
                     <td class="px-4 py-2.5 font-black text-gray-800 tabular-nums">{% if s.is_running %}—{% else %}{{ s.time_amount|floatformat:2 }}{% endif %}</td>

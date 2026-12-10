@@ -184,16 +184,26 @@ def compute_seat_charge(seat_start, seat_end, segments, rules, *, include_flat=T
         if delta == 0:
             break
 
-    # 4) price each part, then apply its daily cap
+    # 4) price each part, then apply the daily cap per space (a space priced differently at
+    #    some hours shows up as several parts, but its day price caps them together)
     for part in payable:
         part.amount = price(part.billed_minutes, part.hourly_rate)
-        day_rate = part.day_rate
-        if day_rate is not None and Decimal(day_rate) > 0:
-            days = max(1, int(ceil(part.raw_minutes / 1440.0)))
-            cap = (Decimal(day_rate) * days).quantize(CENT)
-            if part.amount > cap:
-                part.amount = cap
-                part.capped = True
+    by_space = {}
+    for part in payable:
+        if part.day_rate is not None and Decimal(part.day_rate) > 0:
+            by_space.setdefault((part.space_name, Decimal(part.day_rate)), []).append(part)
+    for (_name, day_rate), group in by_space.items():
+        raw = sum(p.raw_minutes for p in group)
+        days = max(1, int(ceil(raw / 1440.0)))
+        cap = (day_rate * days).quantize(CENT)
+        total = sum((p.amount for p in group), Decimal('0.00'))
+        if total > cap:
+            left = cap
+            for i, p in enumerate(group):
+                share = left if i == len(group) - 1 else (cap * p.amount / total).quantize(CENT)
+                p.amount = share
+                left -= share
+                p.capped = True
     return SeatCharge(parts)
 
 

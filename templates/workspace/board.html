@@ -95,7 +95,7 @@
                                 <p class="text-[11px] font-bold text-gray-400 mt-0.5">
                                     <span x-text="wsMoney(sp.rate)"></span> ج.م/ساعة
                                     <span x-text="sp.per_person ? 'للفرد' : 'للمساحة'"></span>
-                                    <template x-if="sp.day_rate"><span> · حد يومي <span x-text="wsMoney(sp.day_rate)"></span></span></template>
+                                    <template x-if="sp.day_rate"><span> · حد أقصى يومي <span x-text="wsMoney(sp.day_rate)"></span></span></template>
                                 </p>
                             </div>
                             <span class="text-[11px] font-black px-2 py-1 rounded-lg whitespace-nowrap" :class="badgeClass(sp)" x-text="badgeText(sp)"></span>
@@ -120,7 +120,7 @@
                         <div class="px-4 space-y-1.5" x-show="sp.sessions.length">
                             <template x-for="s in sp.sessions" :key="s.id">
                                 <a :href="s.url" class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 hover:shadow-sm transition"
-                                   :class="s.forgotten ? 'border-red-200 bg-red-50' : (s.status === 'checkout' ? 'border-amber-200 bg-amber-50' : (s.status === 'paused' ? 'border-gray-200 bg-gray-50' : 'border-teal-100 bg-teal-50/50'))">
+                                   :class="(s.forgotten || endState(s) === 'over') ? 'border-red-300 bg-red-50' : endState(s) === 'soon' ? 'border-amber-300 bg-amber-50' : (s.status === 'checkout' ? 'border-amber-200 bg-amber-50' : (s.status === 'paused' ? 'border-gray-200 bg-gray-50' : 'border-teal-100 bg-teal-50/50'))">
                                     <div class="min-w-0">
                                         <p class="text-sm font-black text-gray-800 truncate">
                                             <span x-text="s.name"></span>
@@ -131,6 +131,14 @@
                                             · دخول <span x-text="s.started"></span>
                                             <template x-if="s.status !== 'active'"><span class="text-amber-600"> · <span x-text="s.status_label"></span></span></template>
                                             <template x-if="s.forgotten"><span class="text-red-600"> · منسية؟</span></template>
+                                        </p>
+                                        <p class="text-[10px] font-black mt-0.5" x-show="endState(s)"
+                                           :class="endState(s) === 'over' ? 'text-red-700' : (endState(s) === 'soon' ? 'text-amber-700' : 'text-gray-500')">
+                                            <i class="fa-solid" :class="endState(s) === 'over' ? 'fa-triangle-exclamation' : (endState(s) === 'soon' ? 'fa-bell' : 'fa-hourglass-half')"></i>
+                                            <span x-text="endState(s) ? endText(s) : ''"></span>
+                                        </p>
+                                        <p class="text-[10px] font-black mt-0.5 text-violet-700" x-show="s.next">
+                                            <i class="fa-solid fa-calendar-check"></i> <span x-text="s.next ? 'محجوزة لـ ' + s.next.name + ' الساعة ' + s.next.start : ''"></span>
                                         </p>
                                     </div>
                                     <span class="font-black text-sm tabular-nums" :class="s.running ? 'text-teal-700' : 'text-gray-400'" x-text="wsClock(s.seconds)" dir="ltr"></span>
@@ -281,11 +289,17 @@
             ci: {open: false, space: null, query: '', results: [], searched: false, customer: null, subscriptionId: '',
                  guest: false, guestName: '', newName: '', newPhone: '', people: 1, notes: '', error: '', busy: false, bookingId: null},
 
+            // Expected end of a visit: '' open-ended, 'ok', 'soon' (last minutes) or 'over'.
+            endState(s) { return s.left === null || s.left === undefined ? '' : (s.left <= 0 ? 'over' : (s.left <= s.warn ? 'soon' : 'ok')); },
+            endText(s) {
+                const m = Math.ceil(Math.abs(s.left) / 60), dur = m >= 60 ? Math.floor(m / 60) + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : '') : m + ' د';
+                return s.left <= 0 ? 'انتهى الوقت منذ ' + dur : 'باقي ' + dur + ' — حتى ' + s.ends;
+            },
             init() {
                 // One local timer for all the clocks; the server is asked again only every 45s
                 // (and when the tab becomes visible) to keep the page light.
                 this.tick = setInterval(() => {
-                    this.spaces.forEach(sp => sp.sessions.forEach(s => { if (s.running) s.seconds += 1; }));
+                    this.spaces.forEach(sp => sp.sessions.forEach(s => { if (s.running) s.seconds += 1; if (s.left !== null && s.left !== undefined) s.left -= 1; }));
                 }, 1000);
                 this.poll = setInterval(() => { if (!document.hidden && !this.ci.open) this.refresh(); }, 45000);
                 document.addEventListener('visibilitychange', () => { if (!document.hidden) this.refresh(); });
@@ -335,6 +349,7 @@
                 if (!ok) return;
                 const r = await wsPost("/workspace/api/bookings/" + sp.booking.id + "/check-in/", {});
                 if (r.status !== 'ok') return wsError(r.message);
+                await wsPrintTicket(r.ticket_url);
                 window.location.href = r.url;
             },
             async search() {
@@ -383,6 +398,7 @@
                 });
                 this.ci.busy = false;
                 if (r.status !== 'ok') { this.ci.error = r.message; return; }
+                await wsPrintTicket(r.ticket_url);
                 window.location.href = r.url;
             },
         };

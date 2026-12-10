@@ -78,3 +78,6 @@ license_private_key.pem
 
 # Bundled third-party installers (huge; not source)
 vendor/
+
+# Node tooling (only used to build static/css/app.css)
+node_modules/

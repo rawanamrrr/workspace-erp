@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>شكل تجريبي — الاستقبال</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/static/vendor/fonts/cairo.css">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;overflow:hidden}
+  body{font-family:'Cairo',Tahoma,sans-serif;background:#efeeeb;color:#1f1d1a;font-size:15px;display:flex;flex-direction:column}
+  button,input{font-family:inherit;font-size:inherit;color:inherit}
+  button{cursor:pointer}
+
+  .nav{background:#26231f;color:#cfcac2;display:flex;gap:22px;align-items:center;padding:0 18px;height:42px;font-size:14px;flex:none}
+  .nav b{color:#fff;font-weight:700;border-bottom:2px solid #fff;height:42px;display:flex;align-items:center}
+  .nav .sp{flex:1}
+  .mock{background:#fde68a;color:#713f12;font-size:12px;font-weight:700;padding:2px 10px;border-radius:3px}
+
+  .bar{display:flex;align-items:baseline;gap:18px;padding:12px 18px 10px;flex:none}
+  .bar h1{font-size:22px;font-weight:800}
+  .bar .when{color:#6b665e;font-size:14px}
+  .bar .sp{flex:1}
+  .bar .stat{font-size:14px;color:#6b665e}
+  .bar .stat strong{color:#1f1d1a;font-size:17px;margin:0 3px}
+
+  .wrap{flex:1;min-height:0;display:flex;gap:12px;padding:0 18px 14px}
+  .panel{background:#fff;border:1px solid #cfcbc4;border-radius:6px;display:flex;flex-direction:column;min-height:0}
+
+  /* ---------- new entry ---------- */
+  .entry{width:380px;flex:none}
+  .entry .head{padding:10px 14px;border-bottom:1px solid #e4e1db;font-weight:800;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+  .entry .head a{font-size:13px;font-weight:600;color:#1d4ed8;text-decoration:underline;cursor:pointer}
+  .entry .body{padding:7px 14px;flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:7px}
+  .lbl{font-size:13px;font-weight:700;color:#57534e;margin-bottom:1px;display:block}
+  .places{border:1px solid #cfcbc4;border-radius:5px;overflow:hidden}
+  .place{display:flex;align-items:center;gap:9px;padding:2px 10px;border-bottom:1px solid #ebe8e3;cursor:pointer;font-size:14px;white-space:nowrap}
+  .place:last-child{border-bottom:0}
+  .place .dot{width:16px;height:16px;border-radius:50%;border:2px solid #8a857c;flex:none}
+  .place .nm{font-weight:700;flex:1}
+  .place .st{font-size:13px;color:#15803d;font-weight:600}
+  .place .pr{font-size:13px;color:#6b665e;width:62px;text-align:left}
+  .place.on{background:#eef4ff}
+  .place.on .dot{border-color:#1d4ed8;background:radial-gradient(#1d4ed8 0 45%,#fff 50%)}
+  .place.busy{color:#9c968c;cursor:not-allowed;background:#f7f6f4}
+  .place.busy .st{color:#b45309}
+  .in{width:100%;height:36px;border:1px solid #a8a39a;border-radius:5px;padding:0 11px;background:#fff;font-size:16px}
+  .in:focus{outline:2px solid #1d4ed8;outline-offset:-1px}
+  .two{display:flex;gap:9px}
+  .two>div{flex:1}
+  .step{display:flex;border:1px solid #a8a39a;border-radius:5px;height:36px;overflow:hidden}
+  .step button{width:40px;border:0;background:#f1efeb;font-size:20px;font-weight:700}
+  .step span{flex:1;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px}
+  .seg{display:flex;border:1px solid #a8a39a;border-radius:5px;overflow:hidden;height:36px}
+  .seg button{flex:1;border:0;border-inline-start:1px solid #d6d2cb;background:#fff;font-weight:600;font-size:14px}
+  .seg button:first-child{border-inline-start:0}
+  .seg button.on{background:#26231f;color:#fff}
+  .entry .foot{padding:10px 14px 12px;border-top:1px solid #e4e1db}
+  .price{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:#57534e;margin-bottom:8px}
+  .price strong{font-size:20px;color:#1f1d1a}
+  .go{width:100%;height:46px;border:0;border-radius:5px;background:#15803d;color:#fff;font-size:19px;font-weight:800}
+  .go:hover{background:#166534}
+
+  /* ---------- people list ---------- */
+  .list{flex:1;min-width:0}
+  .tabs{display:flex;align-items:stretch;border-bottom:1px solid #cfcbc4;padding:0 6px;flex:none}
+  .tab{padding:10px 16px;font-weight:700;font-size:15px;color:#6b665e;border:0;background:none;border-bottom:3px solid transparent;margin-bottom:-1px}
+  .tab.on{color:#1f1d1a;border-bottom-color:#1f1d1a}
+  .tab i{font-style:normal;background:#e7e4de;border-radius:10px;padding:0 8px;font-size:13px;margin-inline-start:4px}
+  .tab.on i{background:#1f1d1a;color:#fff}
+  .tab.pay i{background:#fee2e2;color:#b91c1c}
+  .tabs .sp{flex:1}
+  .find{align-self:center;height:34px;width:210px;border:1px solid #a8a39a;border-radius:5px;padding:0 10px;font-size:14px;margin-inline-end:6px}
+
+  .warn{display:flex;align-items:center;gap:10px;background:#fff4d6;border-bottom:1px solid #e9c46a;padding:8px 14px;font-size:15px;flex:none}
+  .warn b{font-weight:800}
+  .warn .sp{flex:1}
+
+  .rows{flex:1;min-height:0;overflow:auto}
+  table{width:100%;border-collapse:collapse}
+  th{position:sticky;top:0;background:#f6f5f2;text-align:right;font-size:13px;font-weight:700;color:#6b665e;padding:7px 14px;border-bottom:1px solid #cfcbc4}
+  td{padding:6px 14px;border-bottom:1px solid #ebe8e3;vertical-align:middle;white-space:nowrap}
+  td.nm{font-weight:800;font-size:16px}
+  td.nm small{display:block;font-weight:500;font-size:12.5px;color:#8a857c}
+  td.t{font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
+  td.m{font-weight:800;font-size:16px}
+  td.m small{font-weight:500;font-size:12px;color:#8a857c}
+  td.act{text-align:left;width:1%}
+  tr.late td{background:#fff8e6}
+  tr.late td.t{color:#b45309}
+  .tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:3px;background:#fde68a;color:#713f12;margin-inline-start:6px}
+  .b{height:36px;padding:0 14px;border-radius:5px;border:1px solid #8a857c;background:#fff;font-weight:700;font-size:14px}
+  .b:hover{background:#f1efeb}
+  .b.dark{background:#26231f;border-color:#26231f;color:#fff;margin-inline-start:6px}
+  .b.dark:hover{background:#000}
+  .b.sm{height:32px}
+  .hide{display:none}
+  .sum{flex:none;border-top:1px solid #cfcbc4;background:#f6f5f2;padding:7px 14px;font-size:13.5px;color:#57534e;display:flex;gap:22px}
+  .sum strong{color:#1f1d1a}
+</style>
+</head>
+<body>
+
+<div class="nav">
+  <span>الرئيسية</span><b>الاستقبال</b><span>الاشتراكات والسجل</span><span>الكاشير</span><span>تقارير الكافيه</span><span>الخزنة والشيفتات</span><span>المبيعات</span><span>التقارير</span>
+  <span class="sp"></span><span class="mock">شكل تجريبي — بيانات وهمية</span>
+</div>
+
+<div class="bar">
+  <h1>الاستقبال</h1>
+  <span class="when">الثلاثاء 8 ديسمبر — 5:29 PM</span>
+  <span class="sp"></span>
+  <span class="stat">موجودين الآن<strong>6</strong></span>
+  <span class="stat">مقاعد فاضية في المشتركة<strong>17</strong>من 21</span>
+  <span class="stat">غرف فاضية<strong>2</strong>من 4</span>
+</div>
+
+<div class="wrap">
+
+  <!-- دخول جديد -->
+  <div class="panel entry">
+    <div class="head"><span>دخول جديد</span><a>حجز لوقت تاني</a></div>
+    <div class="body">
+      <div>
+        <span class="lbl">المكان</span>
+        <div class="places" id="places">
+          <div class="place on" data-p="30"><span class="dot"></span><span class="nm">المساحة المشتركة</span><span class="st">17 مقعد فاضي</span><span class="pr">30 ج/س</span></div>
+          <div class="place" data-p="80"><span class="dot"></span><span class="nm">مكتب خاص A</span><span class="st">فاضي</span><span class="pr">80 ج/س</span></div>
+          <div class="place busy"><span class="dot"></span><span class="nm">غرفة اجتماعات 1</span><span class="st">مشغولة لـ 6:30 PM</span><span class="pr">150 ج/س</span></div>
+          <div class="place busy"><span class="dot"></span><span class="nm">مكتب 1</span><span class="st">مشغول لـ 7:00 PM</span><span class="pr">100 ج/س</span></div>
+          <div class="place" data-p="200"><span class="dot"></span><span class="nm">قاعة المؤتمرات</span><span class="st">فاضية</span><span class="pr">200 ج/س</span></div>
+        </div>
+      </div>
+      <div>
+        <span class="lbl">اسم العميل</span>
+        <input class="in" placeholder="اكتب الاسم أو رقم الموبايل">
+      </div>
+      <div class="two">
+        <div>
+          <span class="lbl">الموبايل (اختياري)</span>
+          <input class="in" placeholder="01xxxxxxxxx">
+        </div>
+        <div style="flex:none;width:118px">
+          <span class="lbl">عدد الأفراد</span>
+          <div class="step"><button>+</button><span>1</span><button>−</button></div>
+        </div>
+      </div>
+      <div>
+        <span class="lbl">المدة</span>
+        <div class="seg" id="seg"><button class="on">مفتوح</button><button>ساعة</button><button>ساعتين</button><button>3 ساعات</button></div>
+      </div>
+    </div>
+    <div class="foot">
+      <div class="price"><span id="ptxt">وقت مفتوح — الحساب عند الخروج</span><strong id="pval">30 ج/ساعة</strong></div>
+      <button class="go">تسجيل الدخول</button>
+    </div>
+  </div>
+
+  <!-- الموجودين -->
+  <div class="panel list">
+    <div class="tabs">
+      <button class="tab on" data-t="in">الموجودين الآن <i>6</i></button>
+      <button class="tab pay" data-t="pay">خرجوا ولسه مدفعوش <i>2</i></button>
+      <button class="tab" data-t="bk">حجوزات اليوم <i>3</i></button>
+      <span class="sp"></span>
+      <input class="find" placeholder="بحث بالاسم…">
+    </div>
+
+    <div class="warn" data-v="in">
+      <span><b>أحمد سمير</b> في غرفة اجتماعات 1 — وقته خلص من <b>5 دقايق</b></span>
+      <span class="sp"></span>
+      <button class="b sm">مد ساعة</button>
+      <button class="b sm dark">حساب وخروج</button>
+    </div>
+
+    <div class="rows">
+      <table data-v="in">
+        <thead><tr><th>العميل</th><th>المكان</th><th>دخل الساعة</th><th>قاعد من</th><th>الحساب لحد دلوقتي</th><th></th></tr></thead>
+        <tbody>
+          <tr class="late"><td class="nm">أحمد سمير<span class="tag">الوقت خلص</span><small>4 أفراد · 01001234567</small></td><td>غرفة اجتماعات 1</td><td>3:24 PM</td><td class="t">2:05 ساعة</td><td class="m">385 ج <small>منهم كافيه 85</small></td><td class="act"><button class="b">كافيه</button><button class="b dark">حساب وخروج</button></td></tr>
+          <tr class="late"><td class="nm">منة خالد<span class="tag">باقي 10 د</span><small>فرد واحد</small></td><td>المساحة المشتركة</td><td>3:39 PM</td><td class="t">1:50 ساعة</td><td class="m">60 ج</td><td class="act"><button class="b">كافيه</button><button class="b dark">حساب وخروج</button></td></tr>
+          <tr><td class="nm">يوسف عادل<small>فرد واحد · اشتراك شهري</small></td><td>المساحة المشتركة</td><td>12:10 PM</td><td class="t">5:19 ساعة</td><td class="m">45 ج <small>كافيه فقط</small></td><td class="act"><button class="b">كافيه</button><button class="b dark">حساب وخروج</button></td></tr>
+          <tr><td class="nm">سارة محمود<small>فردين · 01112223334</small></td><td>المساحة المشتركة</td><td>2:45 PM</td><td class="t">2:44 ساعة</td><td class="m">215 ج <small>مدفوع منهم 100</small></td><td class="act"><button class="b">كافيه</button><button class="b dark">حساب وخروج</button></td></tr>
+          <tr><td class="nm">شركة النور<small>6 أفراد · حجز مسبق</small></td><td>مكتب 1</td><td>4:00 PM</td><td class="t">1:29 ساعة</td><td class="m">200 ج</td><td class="act"><button class="b">كافيه</button><button class="b dark">حساب وخروج</button></td></tr>
+          <tr><td class="nm">كريم حسن<small>فرد واحد</small></td><td>المساحة المشتركة</td><td>5:10 PM</td><td class="t">0:19 ساعة</td><td class="m">30 ج</td><td class="act"><button class="b">كافيه</button><button class="b dark">حساب وخروج</button></td></tr>
+        </tbody>
+      </table>
+
+      <table data-v="pay" class="hide">
+        <thead><tr><th>العميل</th><th>المكان</th><th>خرج الساعة</th><th>قعد</th><th>المطلوب</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="nm">هدى إبراهيم<small>فرد واحد</small></td><td>المساحة المشتركة</td><td>5:02 PM</td><td class="t">3:10 ساعة</td><td class="m">145 ج</td><td class="act"><button class="b">رجّعه يكمل</button><button class="b dark">الدفع</button></td></tr>
+          <tr><td class="nm">مصطفى علي<small>3 أفراد</small></td><td>مكتب خاص A</td><td>4:40 PM</td><td class="t">2:00 ساعة</td><td class="m">182 ج</td><td class="act"><button class="b">رجّعه يكمل</button><button class="b dark">الدفع</button></td></tr>
+        </tbody>
+      </table>
+
+      <table data-v="bk" class="hide">
+        <thead><tr><th>العميل</th><th>المكان</th><th>من</th><th>إلى</th><th>الحالة</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="nm">دينا فؤاد<small>8 أفراد · 01223334445</small></td><td>قاعة المؤتمرات</td><td class="t">6:00 PM</td><td class="t">8:00 PM</td><td>جاي بعد نص ساعة</td><td class="act"><button class="b">إلغاء</button><button class="b dark">وصل — سجّل دخوله</button></td></tr>
+          <tr><td class="nm">عمر شريف<small>فردين</small></td><td>مكتب خاص A</td><td class="t">7:30 PM</td><td class="t">9:30 PM</td><td>لسه</td><td class="act"><button class="b">إلغاء</button><button class="b dark">وصل — سجّل دخوله</button></td></tr>
+          <tr><td class="nm">ندى سامي<small>5 أفراد</small></td><td>غرفة اجتماعات 1</td><td class="t">8:00 PM</td><td class="t">10:00 PM</td><td>لسه</td><td class="act"><button class="b">إلغاء</button><button class="b dark">وصل — سجّل دخوله</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="sum" data-v="in"><span>إجمالي الحسابات المفتوحة: <strong>935 ج</strong></span><span>اتنين وقتهم قرّب يخلص</span></div>
+  </div>
+</div>
+
+<script>
+  // تبديل التبويبات
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.onclick=function(){
+      document.querySelectorAll('.tab').forEach(function(x){x.classList.remove('on')});
+      t.classList.add('on');
+      document.querySelectorAll('[data-v]').forEach(function(v){v.classList.toggle('hide',v.dataset.v!==t.dataset.t)});
+    };
+  });
+  // اختيار المكان
+  var price=30;
+  document.querySelectorAll('.place:not(.busy)').forEach(function(p){
+    p.onclick=function(){
+      document.querySelectorAll('.place').forEach(function(x){x.classList.remove('on')});
+      p.classList.add('on'); price=+p.dataset.p; upd();
+    };
+  });
+  // المدة
+  var hrs=0;
+  document.querySelectorAll('#seg button').forEach(function(b,i){
+    b.onclick=function(){
+      document.querySelectorAll('#seg button').forEach(function(x){x.classList.remove('on')});
+      b.classList.add('on'); hrs=i; upd();
+    };
+  });
+  function upd(){
+    document.getElementById('ptxt').textContent = hrs ? 'المطلوب عن المدة المحددة' : 'وقت مفتوح — الحساب عند الخروج';
+    document.getElementById('pval').textContent = hrs ? (price*hrs)+' ج.م' : price+' ج/ساعة';
+  }
+</script>
+</body>
+</html>

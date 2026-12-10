@@ -1,9 +1,11 @@
+from textile_pos.request_cache import LICENSE, cached
+
 from .models import SystemLicense
 
 
 def license_info(request):
     try:
-        license = SystemLicense.objects.first()
+        license = cached(LICENSE, SystemLicense.objects.first)
         return {
             'system_license': license
         }

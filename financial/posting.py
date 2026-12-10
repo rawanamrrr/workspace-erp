@@ -177,7 +177,7 @@ def post_sale(order):
             lines.append((nominal('VAT_PAYABLE'), ZERO, vat_amount))
 
         # COGS / Inventory legs
-        cogs_total = sum((it.cogs for it in order.items.all()), ZERO)
+        cogs_total = sum((it.cogs for it in order.items.filter(is_void=False)), ZERO)   # cancelled lines cost nothing
         cogs_total = Decimal(str(cogs_total or 0))
         if cogs_total > 0:
             lines.append((nominal('COGS'), cogs_total, ZERO))

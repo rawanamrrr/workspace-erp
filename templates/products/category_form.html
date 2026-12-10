@@ -12,8 +12,8 @@
           <label class="block text-sm font-semibold text-gray-600 mb-1">{{ field.label }}</label>
           {{ field }}
           {% if field.name == 'is_menu_category' %}
-          <p class="text-xs text-gray-400 mt-1">فعّلها للأقسام اللي منتجاتها تُحضّر عند الطلب (مشروبات/أطعمة) —
-            هتختفي منها فكرة "المخزون" في الكاشير/الويتر والتقارير.</p>
+          <p class="text-xs text-gray-400 mt-1">فعّلها للأقسام التي تُحضَّر منتجاتها عند الطلب (مشروبات/أطعمة) —
+            تختفي منها فكرة "المخزون" في الكاشير/الويتر والتقارير.</p>
           {% endif %}
           {% if field.errors %}<p class="text-red-500 text-xs mt-1">{{ field.errors.0 }}</p>{% endif %}
         </div>

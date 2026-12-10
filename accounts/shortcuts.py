@@ -18,7 +18,7 @@ AVAILABLE_SHORTCUTS = [
 
     # ── مساحة العمل ──
     ('workspace:board',              'لوحة المساحات',      'fa-building-user',         'مساحة العمل',         ('workspace', 'view'),    False),
-    ('workspace:bookings',           'تسجيل الدخول والحجوزات', 'fa-right-to-bracket',         'مساحة العمل',         ('workspace', 'bookings'), False),
+    ('workspace:bookings',           'الاستقبال (دخول وحجوزات)', 'fa-bell-concierge',         'مساحة العمل',         ('workspace', 'checkin'), False),
     ('workspace:subscriptions',      'اشتراكات العملاء',   'fa-id-card',               'مساحة العمل',         ('workspace', 'sell'),    False),
     ('workspace:history',            'سجل الزيارات',       'fa-clock-rotate-left',     'مساحة العمل',         ('workspace', 'view'),    False),
     ('workspace:reports',            'تقارير مساحة العمل', 'fa-chart-column',          'مساحة العمل',         ('workspace', 'reports'), False),
@@ -28,7 +28,6 @@ AVAILABLE_SHORTCUTS = [
     ('sold_items_list',              'مبيعات الأصناف',     'fa-list-check',            'المبيعات',            ('sales', 'view'),        False),
     ('refund_view',                  'مرتجع جديد',         'fa-rotate-left',           'المبيعات',            ('sales', 'refund'),      False),
     ('returns_register',             'سجل المرتجعات',      'fa-clock-rotate-left',     'المبيعات',            ('sales', 'refund'),      False),
-    ('oversold_register',            'سجل مبيعات تجاوزت المخزون المتاح', 'fa-triangle-exclamation', 'المبيعات', ('sales', 'view'),  False),
     # Was gated on ('financial', 'view') — a stale mismatch against the page's real gate
     # (require_granular_action('sales', 'expenses', 'financial', 'view')). _can() below
     # only calls plain has_permission, not the fallback-aware has_granular_action, so a
@@ -40,17 +39,16 @@ AVAILABLE_SHORTCUTS = [
     ('financial:salary_list',        'رواتب الموظفين',     'fa-money-bill-wave',       'المبيعات',            ('financial', 'view'),    False),
     ('financial:deal_list',          'العروض والخصومات',   'fa-tags',                  'المبيعات',            ('financial', 'view'),    False),
 
-    # ── المخزون والمستودعات ──
-    ('product_list',                 'إدارة الأصناف',      'fa-barcode',               'المخزون والمستودعات', ('products', 'view'),     False),
-    ('warehouse_list',               'قائمة المستودعات',   'fa-warehouse',             'المخزون والمستودعات', ('products', 'view'),     False),
-    ('transaction_list',             'حركة المخزون',       'fa-right-left',            'المخزون والمستودعات', ('products', 'view'),     False),
-    ('low_stock_report',             'النواقص',            'fa-triangle-exclamation',  'المخزون والمستودعات', ('products', 'view'),     False),
-    ('inventory_insights',           'تحليل الطلب',        'fa-lightbulb',             'المخزون والمستودعات', ('products', 'view'),     False),
-    ('stock_valuation',              'تقييم المخزون',      'fa-coins',                 'المخزون والمستودعات', ('products', 'view'),     False),
-    ('stocktake_list',               'الجرد',              'fa-clipboard-check',       'المخزون والمستودعات', ('products', 'view'),     False),
-    ('supplier_list',                'قائمة الموردين',     'fa-truck',                 'المخزون والمستودعات', ('products', 'view'),     False),
-    ('purchase_invoice_create',      'فاتورة شراء جديدة',  'fa-file-invoice-dollar',   'المخزون والمستودعات', ('products', 'view'),     False),
-    ('purchase_order_list',          'أوامر الشراء (PO)',  'fa-cart-flatbed',          'المخزون والمستودعات', ('products', 'view'),     False),
+    # ── مخزون الكافيه والمشتريات ──
+    ('product_list',                 'إدارة الأصناف',      'fa-barcode',               'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('transaction_list',             'حركة المخزون',       'fa-right-left',            'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('low_stock_report',             'النواقص',            'fa-triangle-exclamation',  'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('inventory_insights',           'تحليل الطلب',        'fa-lightbulb',             'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('stock_valuation',              'تقييم المخزون',      'fa-coins',                 'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('stocktake_list',               'الجرد',              'fa-clipboard-check',       'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('supplier_list',                'قائمة الموردين',     'fa-truck',                 'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('purchase_invoice_create',      'فاتورة شراء جديدة',  'fa-file-invoice-dollar',   'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
+    ('purchase_order_list',          'أوامر الشراء (PO)',  'fa-cart-flatbed',          'مخزون الكافيه والمشتريات', ('products', 'view'),     False),
 
 
     # ── العملاء ──
@@ -81,7 +79,7 @@ AVAILABLE_SHORTCUTS = [
 _BY_KEY = {s[0]: s for s in AVAILABLE_SHORTCUTS}
 
 SECTION_ORDER = [
-    'الرئيسية', 'مساحة العمل', 'المبيعات', 'المخزون والمستودعات',
+    'الرئيسية', 'مساحة العمل', 'المبيعات', 'مخزون الكافيه والمشتريات',
     'العملاء', 'التقارير المالية', 'التحكم والنظام', 'أدوات المالك',
 ]
 

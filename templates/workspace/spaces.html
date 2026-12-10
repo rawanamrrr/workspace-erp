@@ -67,6 +67,65 @@
         </table>
     </div>
 
+    <!-- Different prices on some days / hours -->
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div class="px-4 py-3 border-b border-gray-100">
+            <h2 class="font-black text-gray-800">أسعار حسب اليوم أو الساعة</h2>
+            <p class="text-[11px] font-bold text-gray-400">مثال: المساحة المشتركة بعد 6 مساءً بسعر مختلف، أو يوم الجمعة. يُحتسب الوقت الواقع داخل الفترة بهذا السعر، والباقي بالسعر العادي، ويظل سعر اليوم الكامل حداً أقصى.</p>
+        </div>
+        <form method="post" class="p-4 grid grid-cols-2 md:grid-cols-6 gap-2 items-end border-b border-gray-50">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="rate_add">
+            <div>
+                <label class="block text-xs font-black text-gray-600 mb-1">المساحة</label>
+                <select name="space_id" required class="w-full border border-gray-200 rounded-xl p-2.5 text-sm">
+                    {% for sp in spaces %}<option value="{{ sp.pk }}">{{ sp.name }}</option>{% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-xs font-black text-gray-600 mb-1">الاسم (اختياري)</label>
+                <input type="text" name="name" placeholder="سعر المساء" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-black text-gray-600 mb-1">من الساعة</label>
+                <input type="time" name="start_time" required class="w-full border border-gray-200 rounded-xl p-2.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-black text-gray-600 mb-1">إلى الساعة</label>
+                <input type="time" name="end_time" required class="w-full border border-gray-200 rounded-xl p-2.5 text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-black text-gray-600 mb-1">سعر الساعة</label>
+                <input type="number" step="0.01" min="0" name="hourly_rate" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm">
+            </div>
+            <button class="py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black">إضافة</button>
+            <div class="col-span-2 md:col-span-6 flex flex-wrap gap-1.5">
+                <span class="text-xs font-black text-gray-600 ml-1 self-center">الأيام (بدون اختيار = كل الأيام):</span>
+                {% for d, label in day_choices %}
+                <label class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs font-bold text-gray-700 cursor-pointer"><input type="checkbox" name="days" value="{{ d }}"> {{ label }}</label>
+                {% endfor %}
+            </div>
+        </form>
+        <table class="w-full text-sm">
+            <tbody class="divide-y divide-gray-50">
+                {% for r in rates %}
+                <tr>
+                    <td class="px-4 py-2.5 font-black text-gray-800">{{ r.space.name }}{% if r.name %} <span class="font-bold text-gray-400">— {{ r.name }}</span>{% endif %}</td>
+                    <td class="px-4 py-2.5 text-xs font-bold text-gray-600">{{ r.days_label }}</td>
+                    <td class="px-4 py-2.5 text-xs font-bold text-gray-600" dir="ltr">{{ r.start_time|time:"g:i A" }} → {{ r.end_time|time:"g:i A" }}</td>
+                    <td class="px-4 py-2.5 font-black text-teal-700">{{ r.hourly_rate|floatformat:"-2" }} ج/س</td>
+                    <td class="px-4 py-2.5 text-left">
+                        <form method="post" onsubmit="return confirm('حذف هذا السعر؟')">{% csrf_token %}<input type="hidden" name="action" value="rate_delete"><input type="hidden" name="id" value="{{ r.pk }}">
+                            <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 text-[11px] font-black hover:bg-red-50 hover:text-red-600"><i class="fa-solid fa-trash"></i></button></form>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td class="px-4 py-5 text-center text-xs font-bold text-gray-400">لا توجد أسعار خاصة — جميع الأماكن بسعرها العادي طوال اليوم.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
     <!-- Space form -->
     <div x-show="open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="open = false" @keydown.escape.window="open = false">
         <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
@@ -112,7 +171,7 @@
                         <input type="number" step="0.01" min="0" name="day_rate" x-model="s.day_rate" placeholder="بدون حد" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                     </div>
                 </div>
-                <p class="text-[11px] font-bold text-gray-400 -mt-1">الحد اليومي: لو تجاوزت قيمة الساعات هذا المبلغ يُحاسَب العميل عليه فقط (سعر اليوم الكامل).</p>
+                <p class="text-[11px] font-bold text-gray-400 -mt-1">الحد اليومي: إذا تجاوزت قيمة الساعات هذا المبلغ يُحاسَب العميل عليه فقط (سعر اليوم الكامل).</p>
                 <div class="grid grid-cols-2 gap-2">
                     <div>
                         <label class="block text-xs font-black text-gray-600 mb-1">ترتيب العرض</label>

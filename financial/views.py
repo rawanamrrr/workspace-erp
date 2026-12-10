@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.db.models import Sum, Q, Count, F, ExpressionWrapper, DecimalField, Value, Case, When
 from django.db.models.functions import ExtractHour
 from .models import DailyShift, Transaction, Account, ShiftEmailLog
@@ -21,6 +22,8 @@ from django.core.exceptions import PermissionDenied
 import logging
 import re
 from datetime import timedelta
+import json
+from django.views.decorators.http import require_POST
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +168,7 @@ def send_shift_report_email(shift, base_url):
         }
 
         if sales_count > 0 and order_ids:
-            base_items = OrderItem.objects.filter(order_id__in=order_ids)
+            base_items = OrderItem.objects.filter(order_id__in=order_ids, is_void=False)
             products_missing_cost = (
                 base_items
                 .filter(Q(product__cost_price__isnull=True) | Q(product__cost_price__lte=0))
@@ -336,7 +339,10 @@ def financial_dashboard(request):
     # GLOBAL shift (not per-user)
     current_shift = DailyShift.objects.filter(is_closed=False).last()
 
-    recent_transactions = Transaction.objects.select_related('account', 'created_by').all().order_by('-created_at')[:20]
+    period = _treasury_period(request)
+    recent_transactions = (Transaction.objects.select_related('account', 'created_by')
+                           .filter(created_at__date__gte=period['from'], created_at__date__lte=period['to'])
+                           .order_by('-created_at')[:150])
 
     context = {
         'accounts': accounts,
@@ -346,8 +352,82 @@ def financial_dashboard(request):
         'total_bank': total_bank,
         'current_shift': current_shift,
         'recent_transactions': recent_transactions,
+        'period': period,
     }
     return render(request, 'financial/dashboard.html', context)
+
+
+TREASURY_PERIODS = [('today', 'اليوم'), ('yesterday', 'أمس'), ('week', 'آخر 7 أيام'),
+                    ('month', 'الشهر الحالي'), ('last_month', 'الشهر الماضي'), ('year', 'السنة الحالية'),
+                    ('all', 'كامل المدة')]
+
+
+def _treasury_period(request):
+    """The treasury page's chosen period and its money: what came in and went out, and the
+    revenue — where monthly things (packages / subscriptions) only count in month-or-longer
+    views: a 1,500 monthly subscription sold this morning is not "today's" income."""
+    from datetime import date as _date, timedelta as _td
+    from sales.models import Order, ReturnInvoice
+    from crm.models import CustomerPayment
+    from products.models import SupplierPayment
+    from workspace.models import Subscription
+    from .reports import _movement_summary
+
+    today = timezone.localdate()
+    key = request.GET.get('p') or 'today'
+    custom_from = parse_date(request.GET.get('from') or '')
+    custom_to = parse_date(request.GET.get('to') or '')
+    if custom_from or custom_to:
+        key = 'custom'
+        d_from = custom_from or custom_to
+        d_to = custom_to or custom_from
+        if d_from > d_to:
+            d_from, d_to = d_to, d_from
+    elif key == 'yesterday':
+        d_from = d_to = today - _td(days=1)
+    elif key == 'week':
+        d_from, d_to = today - _td(days=6), today
+    elif key == 'month':
+        d_from, d_to = today.replace(day=1), today
+    elif key == 'last_month':
+        d_to = today.replace(day=1) - _td(days=1)
+        d_from = d_to.replace(day=1)
+    elif key == 'year':
+        d_from, d_to = today.replace(month=1, day=1), today
+    elif key == 'all':
+        first = Order.objects.order_by('created_at').values_list('created_at', flat=True).first()
+        d_from, d_to = (timezone.localdate(first) if first else today), today
+    else:
+        key, d_from, d_to = 'today', today, today
+
+    rng = dict(created_at__date__gte=d_from, created_at__date__lte=d_to)
+    flow = _movement_summary(
+        Order.objects.active().filter(**rng), ReturnInvoice.objects.filter(**rng),
+        Transaction.objects.filter(**rng),
+        CustomerPayment.objects.filter(transaction_type='payment', **rng).exclude(
+            payment_method__in=['return_credit', 'return_cash_payout']),
+        SupplierPayment.objects.filter(date__date__gte=d_from, date__date__lte=d_to))
+
+    # What the customer actually paid for each package: its price plus the tax / service the
+    # invoice added on top, so taking it out of a day leaves nothing of it behind.
+    packages, packages_count = Decimal('0'), 0
+    for sub in Subscription.objects.filter(**rng).select_related('order'):
+        o = sub.order
+        ratio = (o.total_amount / o.subtotal_amount) if o and o.subtotal_amount else Decimal('1')
+        packages += (sub.price_paid * ratio).quantize(Decimal('0.01'))
+        packages_count += 1
+    # A month or longer: packages are part of the period's income. Shorter: shown apart.
+    long_period = key in ('month', 'last_month', 'year', 'all') or (d_to - d_from).days >= 27
+    sales_total = flow['sales']['total'] or Decimal('0')
+    revenue = sales_total if long_period else max(Decimal('0'), sales_total - packages)
+
+    labels = dict(TREASURY_PERIODS)
+    return {
+        'key': key, 'from': d_from, 'to': d_to, 'choices': TREASURY_PERIODS,
+        'label': labels.get(key, '%s ← %s' % (d_from.isoformat(), d_to.isoformat())),
+        'flow': flow, 'revenue': revenue, 'packages': packages, 'packages_count': packages_count,
+        'packages_in_revenue': long_period,
+    }
 
 
 # ─────────────────────────────────────────────
@@ -681,8 +761,6 @@ def _after_shift_redirect(user):
         return redirect('financial:dashboard')
     if has_permission(user, 'pos', 'view'):
         return redirect('pos_view')
-    if has_permission(user, 'waiter', 'view'):
-        return redirect('waiter_tables')
     return redirect('dashboard')
 
 
@@ -731,6 +809,32 @@ def start_shift_ajax(request):
     opening_notes = (request.POST.get('opening_notes') or '').strip()
     shift = _open_shift(request.user, start_balance, opening_notes)
     return JsonResponse({'status': 'success', 'message': 'تم فتح الوردية بنجاح.', 'shift_id': shift.id})
+
+
+def _alert_shortage(shift, closed_by):
+    """A shift closed short: tell every owner/manager at once (the bell on top), so a
+    missing amount is seen the same day rather than found later in a report."""
+    from settings.policies import get_policy
+    from notifications.models import Notification
+    from django.contrib.auth.models import User
+    from django.urls import reverse
+    shortage = -(shift.difference or Decimal('0'))
+    try:
+        limit = Decimal(str(get_policy('shifts.shortage_alert_amount') or '0'))
+    except Exception:
+        limit = Decimal('0')
+    if shortage <= 0 or shortage <= limit:
+        return
+    who = closed_by.get_full_name() or closed_by.username
+    link = reverse('financial:print_shift_summary', args=[shift.pk])
+    for owner in User.objects.filter(is_superuser=True, is_active=True):
+        Notification.objects.create(
+            recipient=owner, created_by=closed_by, link=link,
+            title=f"عجز في الوردية #{shift.pk}: {shortage:.2f} ج",
+            message=(f"أُغلقت الوردية #{shift.pk} بعجز {shortage:.2f} ج — المتوقع في الدرج "
+                     f"{shift.expected_closing_balance:.2f} ج والمعدود فعلياً {shift.actual_closing_balance or 0:.2f} ج. "
+                     f"أغلقها: {who}."),
+        )
 
 
 @login_required
@@ -948,6 +1052,7 @@ def close_shift(request, pk):
             except Exception as exc:
                 logger.exception("Failed to send shift report email for shift %s: %s", final_shift.id, str(exc))
 
+            _alert_shortage(final_shift, request.user)
             messages.success(request, f"تم إغلاق الشيفت. الفرق: {final_shift.difference} ج.م")
             return redirect('financial:close_shift', pk=shift.pk)
     else:
@@ -2205,6 +2310,17 @@ def trial_balance_view(request):
 @login_required
 @require_granular_action('financial', 'reports', 'financial', 'view')
 @require_profit_view
+def balance_sheet_view(request):
+    from .reports import balance_sheet
+    as_of = _parse_date(request.GET.get('as_of')) or timezone.localdate()
+    return render(request, 'financial/balance_sheet.html', {
+        'title': 'الميزانية العمومية', 'bs': balance_sheet(as_of), 'as_of': as_of,
+    })
+
+
+@login_required
+@require_granular_action('financial', 'reports', 'financial', 'view')
+@require_profit_view
 def income_statement_view(request):
     from .reports import income_statement
     date_from = _parse_date(request.GET.get('date_from'))
@@ -2215,6 +2331,25 @@ def income_statement_view(request):
         'pnl': data,
         'date_from': request.GET.get('date_from', ''),
         'date_to': request.GET.get('date_to', ''),
+    })
+
+
+@login_required
+@require_granular_action('financial', 'reports', 'financial', 'view')
+@require_profit_view
+def cash_flow_view(request):
+    """Cash in / cash out, fixed vs variable expenses and the break-even point."""
+    from django.utils import timezone
+    from .reports import cash_flow
+    today = timezone.localdate()
+    date_from = _parse_date(request.GET.get('date_from')) or today.replace(day=1)
+    date_to = _parse_date(request.GET.get('date_to')) or today
+    if date_to < date_from:
+        date_from, date_to = date_to, date_from
+    return render(request, 'financial/cash_flow.html', {
+        'title': 'التدفقات النقدية ونقطة التعادل',
+        'r': cash_flow(date_from, date_to),
+        'date_from': date_from.strftime('%Y-%m-%d'), 'date_to': date_to.strftime('%Y-%m-%d'),
     })
 
 
@@ -2419,3 +2554,75 @@ def financial_position_view(request):
         'date_from': request.GET.get('date_from', ''), 'date_to': request.GET.get('date_to', ''),
         'print_mode': request.GET.get('print') == '1',
     })
+
+
+@login_required
+@require_POST
+def export_tables_excel(request):
+    """Turn the tables a report page is showing into an .xlsx file (one sheet per table,
+    right-to-left, numbers kept as numbers). The page sends exactly what the user sees —
+    same filters, same figures — so the file always matches the screen. Only reached
+    from a report page the user could already open."""
+    import re
+    from io import BytesIO
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from django.http import HttpResponse
+
+    try:
+        payload = json.loads(request.body or b'{}')
+    except ValueError:
+        return JsonResponse({'status': 'error', 'message': 'بيانات غير صالحة'}, status=400)
+    title = (str(payload.get('title') or 'تقرير'))[:80]
+    tables = payload.get('tables') or []
+    if not isinstance(tables, list) or not tables:
+        return JsonResponse({'status': 'error', 'message': 'لا توجد جداول في هذه الصفحة'}, status=400)
+
+    num_re = re.compile(r'^-?[\d,]+(\.\d+)?$')
+
+    def cell_value(text):
+        t = str(text or '').strip()
+        plain = t.replace('ج.م', '').replace('ج', '').replace('%', '').replace(' ', ' ').strip()
+        if plain and num_re.match(plain.replace(' ', '')):
+            try:
+                n = float(plain.replace(',', '').replace(' ', ''))
+                return int(n) if n.is_integer() and '.' not in plain else n
+            except ValueError:
+                pass
+        return t
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    used = set()
+    for i, tbl in enumerate(tables[:30]):
+        name = re.sub(r'[\[\]\*\?/\:]', ' ', str(tbl.get('name') or '') or f'جدول {i + 1}')[:28].strip() or f'جدول {i + 1}'
+        while name in used:
+            name = (name[:24] + f' {i + 1}')
+        used.add(name)
+        ws = wb.create_sheet(name)
+        ws.sheet_view.rightToLeft = True
+        head_fill = PatternFill('solid', fgColor='E5E7EB')
+        widths = {}
+        for r, row in enumerate((tbl.get('rows') or [])[:20000], start=1):
+            is_head = bool(row.get('head')) if isinstance(row, dict) else False
+            cells = row.get('cells') if isinstance(row, dict) else row
+            for c, text in enumerate(cells or [], start=1):
+                cell = ws.cell(row=r, column=c, value=cell_value(text) if not is_head else str(text or '').strip())
+                cell.alignment = Alignment(horizontal='right', vertical='center', wrap_text=False)
+                if is_head:
+                    cell.font = Font(bold=True)
+                    cell.fill = head_fill
+                widths[c] = max(widths.get(c, 0), min(60, len(str(text or '')) + 2))
+        for c, w in widths.items():
+            ws.column_dimensions[get_column_letter(c)].width = max(10, w)
+        ws.freeze_panes = 'A2'
+
+    out = BytesIO()
+    wb.save(out)
+    resp = HttpResponse(out.getvalue(),
+                        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    from urllib.parse import quote
+    fname = f"{title} {timezone.localdate().isoformat()}.xlsx"
+    resp['Content-Disposition'] = "attachment; filename=\"report.xlsx\"; filename*=UTF-8''" + quote(fname)
+    return resp

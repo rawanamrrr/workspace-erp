@@ -46,9 +46,7 @@ def activation_view(request):
                 }, status=400)
 
             # If new license, set 6-month default trial
-            if created:
-                system_license.subscription_expires_at = timezone.now() + timedelta(days=180)
-                print("Created new license with 6-month trial")
+            # A new license has no time of its own — only the days a token grants.
             
             # COMPLETE RESET - THIS CAN ONLY BE DONE WITH A VALID TOKEN!
             system_license.grace_period_used = False
@@ -65,10 +63,22 @@ def activation_view(request):
             elif action == "EXTEND_SUBSCRIPTION":
                 # Value is total days (can be float for hours)
                 days = value
-                if system_license.subscription_expires_at:
-                    # ALWAYS add/subtract from the existing expiry date.
-                    # Never reset to 'now' — that causes unpredictable jumps.
-                    system_license.subscription_expires_at += timedelta(days=days)
+                # The first paid period starts today: the automatic trial a fresh install
+                # gets is replaced, not added to — a one-month token means one month.
+                # A renewal (a paid period already applied) adds on top of what is left.
+                paid_before = getattr(system_license, 'paid_extensions', 0) or 0
+                if not paid_before and days > 0:
+                    system_license.subscription_expires_at = timezone.now() + timedelta(days=days)
+                    system_license.paid_extensions = 1
+                elif system_license.subscription_expires_at:
+                    # A renewal adds to the time still left; after it has run out it counts
+                    # from today, so a month paid late is still a whole month. (A negative
+                    # value — a correction — always comes off the current end date.)
+                    base = system_license.subscription_expires_at
+                    if days > 0 and base < timezone.now():
+                        base = timezone.now()
+                    system_license.subscription_expires_at = base + timedelta(days=days)
+                    system_license.paid_extensions = paid_before + (1 if days > 0 else 0)
                 else:
                     system_license.subscription_expires_at = timezone.now() + timedelta(days=days)
 
@@ -126,6 +136,7 @@ def activation_view(request):
                 # Apply subscription period if specified
                 if sub_days > 0:
                     system_license.subscription_expires_at = timezone.now() + timedelta(days=sub_days)
+                    system_license.paid_extensions = (system_license.paid_extensions or 0) + 1
                     system_license.grace_period_used = False
                     system_license.system_locked = False
                 success_message = f"تم إنشاء حساب المالك: {uname}" + (f" واشتراك لمدة {round(sub_days/30, 1)} شهر" if sub_days > 0 else "")
@@ -183,14 +194,14 @@ def activation_view(request):
                 'message': result
             }, status=400)
 
-    # If no license yet, auto-create one with 6-month trial
+    # If no license yet, create one with NO subscription time: nothing works until a token
+    # grants the number of days the developer chose.
     if not system_license:
         try:
             system_license = SystemLicense.objects.create(
                 store_id=f"STORE-{uuid.uuid4().hex[:8].upper()}",
-                subscription_expires_at=timezone.now() + timedelta(days=180)
+                subscription_expires_at=None,
             )
-            print("Auto-created initial license with 6-month trial")
         except Exception as e:
             print(f"Error auto-creating license: {e}")
 

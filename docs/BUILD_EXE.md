@@ -17,6 +17,26 @@ pyinstaller textile_pos.spec --noconfirm
 
 Output: **`dist/DigiFlow/`** — ship this whole folder. The customer runs **`dist/DigiFlow/DigiFlow.exe`**.
 
+## The stylesheet (static/css/app.css)
+
+All Tailwind classes used by the templates are compiled ahead of time into
+`static/css/app.css` (it is committed, so a normal build needs nothing extra). The pages
+no longer generate their CSS inside the browser.
+
+Rebuild it **only when a template starts using a Tailwind class that was never used
+before** (the new class would simply have no effect until you do):
+
+```bat
+npm install   :: first time only (installs the Tailwind CLI into node_modules)
+npm run css
+```
+
+- Config: `tailwind.config.js` (which files are scanned, the brand-colour variables).
+- Write class names in full in templates. A name glued together in JavaScript, like
+  `` `bg-${color}-50` ``, is invisible to the build — add the full names to `safelist`.
+- The brand colour chosen in Settings works through CSS variables (`--c-teal-500`, ...)
+  that `templates/base.html` overrides; no rebuild is needed when it changes.
+
 ## What the EXE does (pos_launcher.py)
 1. Creates a writable **`data/`** folder next to `DigiFlow.exe` for `db.sqlite3` + uploaded media.
    **Customer data lives here, outside the bundle — it survives program updates.**

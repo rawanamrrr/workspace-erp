@@ -83,8 +83,10 @@ class CustomerListView(ListView):
             # `order` join both (a) counts void/item-less orders that get_balance()
             # deliberately excludes, and (b) double-counts any order with more than one
             # line item, since the order-items join fans out the row before the Sum.
+            export_qs = list(export_qs)
+            balances = Customer.balances_for(export_qs)
             for cust in export_qs:
-                cust.calculated_balance = cust.get_balance()
+                cust.calculated_balance = balances[cust.pk]
             return self._export_excel(export_qs)
         return super().render_to_response(context, **response_kwargs)
 
@@ -102,7 +104,7 @@ class CustomerListView(ListView):
         # total_balance must match the per-row balance shown on this same page (and the
         # customer detail page) exactly — see the comment above on why a Sum() annotation
         # can't safely replicate get_balance() here.
-        stats['total_balance'] = sum((c.get_balance() for c in filtered_qs), Decimal('0.00'))
+        stats['total_balance'] = sum(Customer.balances_for(filtered_qs).values(), Decimal('0.00'))
 
         query_dict = self.request.GET.copy()
         query_dict.pop('page', None)
@@ -448,8 +450,28 @@ def customer_detail(request, pk):
         'last_visit': customer.last_visit_date(),
         'avg_days': customer.average_purchase_frequency(),
         'highest_invoice': customer.highest_invoice_amount(),
+        'ws': _workspace_profile(customer),
     }
     return render(request, 'crm/customer_detail.html', context)
+
+
+def _workspace_profile(customer):
+    """The customer's history in the workspace: visits, hours, what they paid for time, and
+    their packages / subscriptions."""
+    from django.db.models import Count, Max, Min, Sum
+    from workspace.models import Session, Subscription
+    visits = Session.objects.filter(customer=customer).exclude(status=Session.STATUS_CANCELLED)
+    agg = visits.aggregate(n=Count('id'), first=Min('started_at'), last=Max('started_at'),
+                           billed=Sum('billed_minutes'), covered=Sum('covered_minutes'),
+                           amount=Sum('time_amount'))
+    minutes = (agg['billed'] or 0) + (agg['covered'] or 0)
+    subs = list(Subscription.objects.filter(customer=customer).select_related('plan').order_by('-created_at')[:10])
+    return {
+        'visits': agg['n'] or 0, 'first': agg['first'], 'last': agg['last'],
+        'hours': '%d:%02d' % divmod(minutes, 60), 'time_paid': agg['amount'] or Decimal('0.00'),
+        'subs': subs,
+        'recent': list(visits.select_related('space').order_by('-started_at')[:8]),
+    }
 
 @login_required
 @require_granular_action('crm', 'ar_aging', 'crm', 'view')

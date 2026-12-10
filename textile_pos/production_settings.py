@@ -112,3 +112,11 @@ LOGGING = {
         },
     },
 }
+# The desktop build serves plain http:// on the LAN (see the note above): its cookies must
+# NOT be Secure, or a phone/tablet/second PC on the same Wi-Fi never keeps a session or a
+# CSRF cookie and cannot log in at all. settings.py turns them on whenever DEBUG is off,
+# so they are switched back off here — still overridable by env for an HTTPS deployment.
+SESSION_COOKIE_SECURE = os.environ.get('DJANGO_SESSION_COOKIE_SECURE', '').strip().lower() in ('1', 'true', 'yes', 'on')
+CSRF_COOKIE_SECURE = os.environ.get('DJANGO_CSRF_COOKIE_SECURE', '').strip().lower() in ('1', 'true', 'yes', 'on')
+SECURE_SSL_REDIRECT = False
+SECURE_HSTS_SECONDS = 0

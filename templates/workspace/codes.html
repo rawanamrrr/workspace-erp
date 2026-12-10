@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}أكواد الخصم{% endblock %}
+{% block content %}
+<div class="p-4 md:p-6 max-w-5xl mx-auto space-y-4">
+    <div class="flex items-center gap-3">
+        <a href="{% url 'workspace:plans' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+        <div>
+            <h1 class="text-xl md:text-2xl font-black text-gray-800">أكواد الخصم</h1>
+            <p class="text-xs font-bold text-gray-400">الكود يُكتب في نافذة الحساب بالاستقبال، ويخصم من حساب الوقت فقط (ليس الكافيه).</p>
+        </div>
+    </div>
+
+    <form method="post" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 grid grid-cols-2 md:grid-cols-7 gap-2 items-end">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="save">
+        <div class="col-span-2 md:col-span-1">
+            <label class="block text-xs font-black text-gray-600 mb-1">الكود</label>
+            <input type="text" name="code" required dir="ltr" placeholder="ORDO10" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm uppercase outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+        <div>
+            <label class="block text-xs font-black text-gray-600 mb-1">نسبة الخصم %</label>
+            <input type="number" step="0.5" min="0" max="100" name="percent" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+        <div>
+            <label class="block text-xs font-black text-gray-600 mb-1">أو مبلغ ثابت</label>
+            <input type="number" step="0.01" min="0" name="amount" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+        <div>
+            <label class="block text-xs font-black text-gray-600 mb-1">من تاريخ</label>
+            <input type="date" name="valid_from" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+        <div>
+            <label class="block text-xs font-black text-gray-600 mb-1">إلى تاريخ</label>
+            <input type="date" name="valid_to" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+        <div>
+            <label class="block text-xs font-black text-gray-600 mb-1">أقصى عدد مرات</label>
+            <input type="number" min="1" name="max_uses" placeholder="بلا حد" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+        <button class="py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black"><i class="fa-solid fa-plus text-xs ml-1"></i>إضافة</button>
+        <div class="col-span-2 md:col-span-7">
+            <input type="text" name="description" placeholder="وصف (اختياري) — مثال: خصم الافتتاح" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+        </div>
+    </form>
+
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-xs font-black text-gray-500">
+                <tr><th class="px-4 py-2.5 text-right">الكود</th><th class="px-4 py-2.5 text-right">الخصم</th><th class="px-4 py-2.5 text-right">الصلاحية</th><th class="px-4 py-2.5 text-right">الاستخدام</th><th class="px-4 py-2.5 text-right">الحالة</th><th></th></tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+                {% for c in codes %}
+                <tr class="{% if c.problem %}opacity-60{% endif %}">
+                    <td class="px-4 py-2.5"><span class="font-black text-gray-800" dir="ltr">{{ c.code }}</span>{% if c.description %}<span class="block text-[11px] font-bold text-gray-400">{{ c.description }}</span>{% endif %}</td>
+                    <td class="px-4 py-2.5 font-black text-teal-700">{{ c.label }}</td>
+                    <td class="px-4 py-2.5 text-xs font-bold text-gray-600">{% if c.valid_from or c.valid_to %}{{ c.valid_from|date:"Y-m-d"|default:"…" }} ← {{ c.valid_to|date:"Y-m-d"|default:"…" }}{% else %}مفتوحة{% endif %}</td>
+                    <td class="px-4 py-2.5 text-xs font-bold text-gray-600">{{ c.used_count }}{% if c.max_uses %} من {{ c.max_uses }}{% endif %}</td>
+                    <td class="px-4 py-2.5 text-xs font-black {% if c.problem %}text-red-600{% else %}text-teal-700{% endif %}">{% if c.problem %}{{ c.problem }}{% else %}مفعّل{% endif %}</td>
+                    <td class="px-4 py-2.5">
+                        <div class="flex gap-1.5 justify-end">
+                            <form method="post">{% csrf_token %}<input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ c.pk }}">
+                                <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50">{% if c.is_active %}إيقاف{% else %}تفعيل{% endif %}</button></form>
+                            <form method="post" onsubmit="return confirm('حذف هذا الكود؟')">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ c.pk }}">
+                                <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-500 text-[11px] font-black hover:bg-red-50 hover:text-red-600"><i class="fa-solid fa-trash"></i></button></form>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="px-4 py-8 text-center text-sm font-bold text-gray-400">لا توجد أكواد بعد.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

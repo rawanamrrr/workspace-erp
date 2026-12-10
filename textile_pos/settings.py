@@ -99,6 +99,8 @@ INSTALLED_APPS = [
 
 
 MIDDLEWARE = [
+    # Per-request memo for the policy / licence rows (textile_pos/request_cache.py).
+    'textile_pos.request_cache.RequestCacheMiddleware',
     'django.middleware.security.SecurityMiddleware',
     # Serves STATIC_ROOT directly from Django/Daphne even with DEBUG=False and no
     # nginx/reverse proxy in front (runserver's DEBUG=True auto-serving stops working
@@ -106,7 +108,11 @@ MIDDLEWARE = [
     # the LAN test-run setup). Whitenoise is already in requirements.txt but was never
     # wired in here before, so DEBUG=False previously meant AND ALL static files 404.
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    # Pages here are 150-750 KB of HTML (the menu alone is ~85 KB); gzip cuts that
+    # to roughly a tenth on the wire, which matters on the shop's Wi-Fi/tablets.
+    'django.middleware.gzip.GZipMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    'accounts.middleware.SessionTouchMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -135,6 +141,7 @@ TEMPLATES = [
                 'settings.context_processors.business_date',
                 'settings.context_processors.system_policies',
                 'settings.context_processors.user_capabilities',
+                'settings.context_processors.report_export',
                 'licensing.context_processors.license_info',
                 'licensing.context_processors.feature_flags',
                 'accounts.views.user_shortcuts_context',
@@ -275,7 +282,9 @@ LOGIN_URL = 'login'
 
 # إعدادات الجلسة (Session) - 24 ساعة
 SESSION_COOKIE_AGE = 86400  # 24 ساعة بالثواني (60*60*24)
-SESSION_SAVE_EVERY_REQUEST = True # تجديد الجلسة مع كل طلب
+# The 24h sliding window is kept by accounts.middleware.SessionTouchMiddleware, which
+# saves the session at most once every 5 minutes instead of on every single request.
+SESSION_SAVE_EVERY_REQUEST = False
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True # إغلاق الجلسة عند إغلاق المتصفح لزيادة الأمان
 
 

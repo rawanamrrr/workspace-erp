@@ -54,9 +54,9 @@ def onboarding_wizard(request):
                     store_id=f"STORE-{uuid.uuid4().hex[:8].upper()}",
                     store_type='workspace',
                     is_locked=False,
-                    # Same 6-month trial the activation view grants when it auto-creates a
-                    # license; a NULL expiry breaks the activation page on fresh installs.
-                    subscription_expires_at=timezone.now() + timedelta(days=180),
+                    # No free period: the system stays locked until the developer's token
+                    # grants the exact number of days (see licensing.views).
+                    subscription_expires_at=None,
                 )
 
             context['step'] = 1

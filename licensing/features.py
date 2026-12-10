@@ -27,7 +27,8 @@ FEATURE_REGISTRY = {
 def _active_license():
     try:
         from licensing.models import SystemLicense
-        return SystemLicense.objects.first()
+        from textile_pos.request_cache import LICENSE, cached
+        return cached(LICENSE, SystemLicense.objects.first)
     except Exception:
         return None
 

@@ -66,6 +66,49 @@
         </div>
     </div>
 
+    <!-- Period filter: the numbers below the current balances follow this -->
+    <div class="bg-white p-4 md:p-5 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex flex-wrap gap-1.5">
+                {% for k, label in period.choices %}
+                <a href="?p={{ k }}" class="px-3.5 py-2 rounded-xl text-sm font-bold border {% if period.key == k %}bg-teal-600 border-teal-600 text-white{% else %}bg-white border-gray-200 text-gray-600 hover:bg-gray-50{% endif %}">{{ label }}</a>
+                {% endfor %}
+            </div>
+            <form method="get" class="flex flex-wrap items-center gap-2 text-sm">
+                <span class="font-bold text-gray-500">من</span>
+                <input type="date" name="from" value="{{ period.from|date:'Y-m-d' }}" class="border border-gray-200 rounded-xl px-2.5 py-2">
+                <span class="font-bold text-gray-500">إلى</span>
+                <input type="date" name="to" value="{{ period.to|date:'Y-m-d' }}" class="border border-gray-200 rounded-xl px-2.5 py-2">
+                <button class="px-4 py-2 rounded-xl bg-gray-800 text-white font-bold">عرض</button>
+            </form>
+        </div>
+        <p class="text-xs font-bold text-gray-400">الفترة: {{ period.label }} ({{ period.from|date:'Y-m-d' }}{% if period.to != period.from %} ← {{ period.to|date:'Y-m-d' }}{% endif %}) — هذه الأرقام تمثل حركة الفترة فقط. أما بطاقات الرصيد أدناه فتعرض ما في الخزنة حالياً ولا تتغير بتغيّر الفترة.</p>
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div class="rounded-xl bg-teal-50 border border-teal-100 p-3">
+                <p class="text-[11px] font-bold text-teal-700">إيراد الفترة</p>
+                <p class="text-xl font-black text-teal-800">{{ period.revenue|floatformat:2|intcomma }}</p>
+                <p class="text-[10px] font-bold text-teal-600">{% if period.packages_in_revenue %}شامل الباقات والاشتراكات{% else %}وقت + كافيه (دون الباقات){% endif %}</p>
+            </div>
+            <div class="rounded-xl bg-indigo-50 border border-indigo-100 p-3">
+                <p class="text-[11px] font-bold text-indigo-700">باقات واشتراكات مُباعة ({{ period.packages_count }})</p>
+                <p class="text-xl font-black text-indigo-800">{{ period.packages|floatformat:2|intcomma }}</p>
+                <p class="text-[10px] font-bold text-indigo-600">{% if period.packages_in_revenue %}محسوبة في إيراد الفترة{% else %}غير محتسبة هنا — تظهر في إيراد الشهر{% endif %}</p>
+            </div>
+            <div class="rounded-xl bg-emerald-50 border border-emerald-100 p-3">
+                <p class="text-[11px] font-bold text-emerald-700">المقبوضات (كاش)</p>
+                <p class="text-xl font-black text-emerald-800">{{ period.flow.cash_in|floatformat:2|intcomma }}</p>
+            </div>
+            <div class="rounded-xl bg-rose-50 border border-rose-100 p-3">
+                <p class="text-[11px] font-bold text-rose-700">المدفوعات (كاش)</p>
+                <p class="text-xl font-black text-rose-800">{{ period.flow.cash_out|floatformat:2|intcomma }}</p>
+            </div>
+            <div class="rounded-xl bg-gray-50 border border-gray-200 p-3">
+                <p class="text-[11px] font-bold text-gray-600">صافي الكاش</p>
+                <p class="text-xl font-black {% if period.flow.net_cash < 0 %}text-rose-700{% else %}text-gray-800{% endif %}">{{ period.flow.net_cash|floatformat:2|intcomma }}</p>
+            </div>
+        </div>
+    </div>
+
     <!-- Stats Cards Grid -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 md:gap-6">
         <!-- Total Liquidity Card -->
@@ -200,7 +243,7 @@
         <!-- Recent Activity Feed -->
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 flex flex-col h-full">
             <div class="px-6 py-5 border-b border-gray-100">
-                <h5 class="font-bold text-gray-800 text-lg">أحدث العمليات</h5>
+                <h5 class="font-bold text-gray-800 text-lg">عمليات الفترة — {{ period.label }}</h5>
             </div>
             <div class="flex-1 overflow-y-auto max-h-[500px] p-2 custom-scrollbar">
                 {% if recent_transactions %}
@@ -244,7 +287,7 @@
                 {% else %}
                     <div class="flex flex-col items-center justify-center h-48 text-gray-400">
                         <i class="fas fa-inbox text-4xl mb-3 opacity-20"></i>
-                        <p class="text-sm">لا توجد عمليات حديثة</p>
+                        <p class="text-sm">لا توجد عمليات في هذه الفترة</p>
                     </div>
                 {% endif %}
             </div>

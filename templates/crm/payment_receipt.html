@@ -3,7 +3,6 @@
 <head>
     <meta charset="UTF-8">
     <title>سند قبض {{ payment.display_voucher }}</title>
-    <script src="/static/vendor/js/tailwind.js"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Inconsolata:wght@700&display=swap');
         body { font-family: 'IBM Plex Sans Arabic', sans-serif; background-color: #525252; margin: 0; padding: 20px 0; }
@@ -17,6 +16,7 @@
             @page { margin: 0; size: auto; }
         }
     </style>
+    <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
     <div class="no-print fixed top-0 w-full bg-white p-2 shadow flex justify-between z-50">

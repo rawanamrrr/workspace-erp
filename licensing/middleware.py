@@ -2,6 +2,8 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils import timezone
 from datetime import timedelta
+from textile_pos.request_cache import LICENSE, cached
+
 from .models import SystemLicense
 
 
@@ -30,7 +32,9 @@ class LicenseMiddleware:
 
         # Check license status
         try:
-            license = SystemLicense.objects.first()
+            # Same row the template context and the feature flags need later in this
+            # request — read it once (saving it below drops the memo, see request_cache).
+            license = cached(LICENSE, SystemLicense.objects.first)
             if license:
                 # If there's no signature yet (for existing records), auto-set one
                 if not license.license_signature and license.subscription_expires_at:
@@ -40,6 +44,10 @@ class LicenseMiddleware:
                 if not license.is_signature_valid():
                     return redirect(reverse('license_activation') + '?status=tampered')
                 
+                # Never activated: no token has granted any days yet
+                if not license.subscription_expires_at and not license.system_locked:
+                    return redirect(reverse('license_activation') + '?status=inactive')
+
                 # Check if completely expired (after grace period)
                 if license.is_expired:
                     # Mark grace period as used if not already

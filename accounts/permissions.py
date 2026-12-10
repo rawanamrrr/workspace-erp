@@ -58,22 +58,17 @@ def get_best_landing_url(user):
 
     if explicit == 'dashboard' and has_permission(user, 'dashboard', 'view'):
         return reverse('dashboard')
-    if explicit == 'waiter' and has_permission(user, 'waiter', 'view'):
-        return reverse('restaurant:waiter_tables')
     if explicit == 'cashier' and has_permission(user, 'pos', 'view'):
         return reverse('pos_view')
 
     if has_permission(user, 'dashboard', 'view'):
         return reverse('dashboard')
     elif has_permission(user, 'workspace', 'view'):
-        # Reception lands on the floor board: it is where every visit starts.
+        # Reception lands on the check-in screen (the board redirects there for anyone
+        # who can check people in or book; view-only staff see the read-only board).
         return reverse('workspace:board')
     elif has_permission(user, 'pos', 'view'):
         return reverse('pos_view')
-    elif has_permission(user, 'waiter', 'view'):
-        return reverse('restaurant:waiter_tables')
-    elif has_permission(user, 'kitchen', 'view'):
-        return reverse('restaurant:kds')
 
     # Nothing above is granted — fall back to the first page the user's permissions
     # actually unlock (same registry the navbar/favorites use).

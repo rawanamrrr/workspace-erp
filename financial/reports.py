@@ -91,6 +91,78 @@ def trial_balance(date_from=None, date_to=None):
     }
 
 
+def month_targets(today=None):
+    """This month's progress against the targets set in system settings: revenue from
+    paid invoices (net of VAT, the same figure the dashboard shows) and the number of
+    subscriptions/packages sold. None when no target is set."""
+    import calendar
+    from django.utils import timezone
+    from settings.policies import get_policy
+    from sales.models import Order
+    from workspace.models import Subscription
+    today = today or timezone.localdate()
+    try:
+        rev_target = Decimal(str(get_policy('targets.monthly_revenue') or '0'))
+    except Exception:
+        rev_target = ZERO
+    sub_target = int(get_policy('targets.monthly_subscriptions') or 0)
+    if rev_target <= 0 and sub_target <= 0:
+        return None
+    first = today.replace(day=1)
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
+    days_left = days_in_month - today.day + 1
+    orders = Order.objects.active().filter(is_completed=True, created_at__date__gte=first, created_at__date__lte=today)
+    revenue = sum((Decimal(str(o.total_amount or 0)) - Decimal(str((o.vat_breakdown() or {}).get('tax') or 0))
+                   for o in orders), ZERO)
+    subs = Subscription.objects.filter(created_at__date__gte=first, created_at__date__lte=today).count()
+
+    def pct(done, goal):
+        return min(100, int(done * 100 / goal)) if goal else 0
+    return {
+        'revenue': revenue, 'revenue_target': rev_target, 'revenue_pct': pct(revenue, rev_target),
+        'revenue_left': max(ZERO, rev_target - revenue),
+        'revenue_per_day': (max(ZERO, rev_target - revenue) / days_left).quantize(Decimal('1')) if rev_target else ZERO,
+        'subs': subs, 'subs_target': sub_target, 'subs_pct': pct(subs, sub_target),
+        'month_pct': int(today.day * 100 / days_in_month), 'days_left': days_left,
+    }
+
+
+CASH_TYPES = ('CASH_DRAWER', 'SAFE', 'BANK', 'VODAFONE_CASH', 'INSTAPAY')
+
+
+def balance_sheet(as_of=None):
+    """Balance sheet (الميزانية العمومية) at the end of `as_of` (None = today), straight
+    from the journal: what the business owns (assets), what it owes (liabilities) and
+    what belongs to the owner (equity + profit not yet closed). Double entry keeps
+    assets = liabilities + equity; `balanced` says whether it does."""
+    rows = account_balances(None, as_of)
+    assets, liabilities, equity = [], [], []
+    earnings = ZERO
+    for r in rows:
+        t, bal = r['type'], r['balance']
+        if t in ('REVENUE', 'EXPENSE'):
+            earnings += -bal          # revenue is credit-natured, expenses debit
+            continue
+        if bal == 0:
+            continue
+        if t == 'ASSET' or t in CASH_TYPES:
+            assets.append({**r, 'amount': bal, 'is_cash': t in CASH_TYPES})
+        elif t == 'LIABILITY':
+            liabilities.append({**r, 'amount': -bal})
+        else:
+            equity.append({**r, 'amount': -bal})
+    total_assets = sum((a['amount'] for a in assets), ZERO)
+    total_liabilities = sum((l['amount'] for l in liabilities), ZERO)
+    total_equity = sum((e['amount'] for e in equity), ZERO) + earnings
+    return {
+        'assets': assets, 'liabilities': liabilities, 'equity': equity, 'earnings': earnings,
+        'cash_total': sum((a['amount'] for a in assets if a['is_cash']), ZERO),
+        'total_assets': total_assets, 'total_liabilities': total_liabilities, 'total_equity': total_equity,
+        'total_le': total_liabilities + total_equity,
+        'balanced': (total_assets - total_liabilities - total_equity).copy_abs() < Decimal('0.01'),
+    }
+
+
 def financial_position(date_from=None, date_to=None):
     """Consolidated position (Phase 9.4): cash/bank balances, total AR, total AP,
     inventory value, and expenses by category for the period. Read-only."""
@@ -166,7 +238,7 @@ def sales_analytics(date_from=None, date_to=None):
     avg_basket = (summary['total'] / inv) if inv else ZERO
 
     rev = ExpressionWrapper(F('quantity') * F('price'), output_field=DecimalField(max_digits=14, decimal_places=2))
-    items = OrderItem.objects.filter(order__in=orders)
+    items = OrderItem.objects.filter(order__in=orders, is_void=False)
 
     best_qty = list(items.values('product__name').annotate(
         qty=Coalesce(Sum('quantity'), ZERO), revenue=Coalesce(Sum(rev), ZERO)
@@ -287,7 +359,7 @@ def profitability(date_from=None, date_to=None, group='product'):
     if date_to:
         orders = orders.filter(created_at__date__lte=date_to)
 
-    items = OrderItem.objects.filter(order__in=orders).select_related('product', 'product__category')
+    items = OrderItem.objects.filter(order__in=orders, is_void=False).select_related('product', 'product__category')
     buckets = {}
     for it in items:
         if group == 'category':
@@ -460,4 +532,64 @@ def income_statement(date_from=None, date_to=None):
         'other_income': other_income,
         'opex': opex,
         'net_profit': net_profit,
+    }
+
+
+FIXED_EXPENSE_CATEGORIES = ('rent', 'salary', 'electricity', 'internet')
+
+
+def cash_flow(date_from, date_to):
+    """Cash that came in and went out between two dates, the expenses split into fixed
+    (rent, salaries, utilities, internet) and variable, and the break-even point: the
+    revenue needed in this period to cover the fixed costs.
+
+    Revenue, profit and cash are deliberately three different numbers here: revenue is
+    what was invoiced, profit is revenue minus costs, and cash is what was actually
+    collected and paid out."""
+    from sales.models import Order, ReturnInvoice, Expense
+    from financial.models import Transaction
+    from crm.models import CustomerPayment
+    from products.models import SupplierPayment
+
+    rng = dict(created_at__date__gte=date_from, created_at__date__lte=date_to)
+    orders = Order.objects.active().filter(**rng)
+    returns = ReturnInvoice.objects.filter(**rng)
+    txn_qs = Transaction.objects.filter(**rng)
+    receipts_qs = CustomerPayment.objects.filter(transaction_type='payment', **rng).exclude(
+        payment_method__in=['return_credit', 'return_cash_payout'])
+    supplier_pay_qs = SupplierPayment.objects.filter(date__date__gte=date_from, date__date__lte=date_to)
+    flow = _movement_summary(orders, returns, txn_qs, receipts_qs, supplier_pay_qs)
+
+    labels = dict(Expense.EXPENSE_CATEGORIES)
+    fixed_rows, variable_rows = [], []
+    fixed = variable = ZERO
+    for row in (Expense.objects.filter(date__gte=date_from, date__lte=date_to).exclude(category='advance')
+                .values('category').annotate(total=Coalesce(Sum('amount'), ZERO)).order_by('-total')):
+        item = {'label': labels.get(row['category'], row['category']), 'total': row['total']}
+        if row['category'] in FIXED_EXPENSE_CATEGORIES:
+            fixed_rows.append(item)
+            fixed += row['total']
+        else:
+            variable_rows.append(item)
+            variable += row['total']
+
+    pnl = income_statement(date_from, date_to)
+    revenue = pnl['net_revenue']
+    variable_costs = pnl['cogs'] + variable
+    margin = revenue - variable_costs
+    ratio = (margin / revenue) if revenue > 0 else None
+    break_even = (fixed / ratio) if ratio and ratio > 0 else None
+    days = (date_to - date_from).days + 1
+    return {
+        'flow': flow, 'pnl': pnl,
+        'non_cash_in': (flow['sales']['wallet'] or ZERO) + (flow['sales']['instapay'] or ZERO) + (flow['sales']['visa'] or ZERO),
+        'fixed_rows': fixed_rows, 'variable_rows': variable_rows, 'fixed': fixed, 'variable': variable,
+        'revenue': revenue, 'variable_costs': variable_costs, 'margin': margin,
+        'ratio_percent': (ratio * 100) if ratio is not None else None,
+        'break_even': break_even,
+        'break_even_daily': (break_even / days) if break_even is not None and days > 0 else None,
+        'reached': break_even is not None and revenue >= break_even,
+        'gap': (break_even - revenue) if break_even is not None else None,
+        'progress': min(100, int(revenue * 100 / break_even)) if break_even else 0,
+        'days': days,
     }

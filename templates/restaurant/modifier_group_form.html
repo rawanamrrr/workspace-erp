@@ -30,7 +30,7 @@
                 </label>
                 <label class="flex items-center gap-2 text-sm font-bold">
                     <input type="checkbox" name="show_on_receipt" {% if group.show_on_receipt or not group %}checked{% endif %}>
-                    يُطبع على فاتورة العميل (لو مش متفعل، يفضل يظهر للمطبخ بس)
+                    يُطبع على فاتورة العميل (إذا لم يُفعَّل، يظهر للتحضير فقط)
                 </label>
             </div>
             <div class="grid grid-cols-2 gap-4 mt-3">
@@ -47,7 +47,7 @@
 
         <div class="bg-white rounded-xl border p-4">
             <h2 class="font-semibold mb-2">مرتبطة بـ (اختر أصناف و/أو أقسام)</h2>
-            <p class="text-xs text-gray-500 mb-3">لو اخترت قسم كامل، هتظهر المجموعة تلقائياً لكل الأصناف اللي جواه.</p>
+            <p class="text-xs text-gray-500 mb-3">عند اختيار قسم كامل، تظهر المجموعة تلقائياً لجميع أصنافه.</p>
             <p class="text-xs text-gray-400 mb-3">اختر أكثر من صنف أو قسم بالضغط على أكثر من مربع — دون الحاجة لاستخدام Ctrl.</p>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>

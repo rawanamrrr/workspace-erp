@@ -1,3 +1,4 @@
+import time
 import traceback
 import sys
 from django.core.exceptions import PermissionDenied
@@ -117,3 +118,33 @@ class SystemErrorCaptureMiddleware:
             send_alert_email(f"[POS] خطأ 500: {err.exception_type}", html)
         except Exception:
             pass
+
+
+class SessionTouchMiddleware:
+    """Keep the "24 hours since the last activity" login without a DB write per request.
+
+    SESSION_SAVE_EVERY_REQUEST used to rewrite the session row on EVERY request — pages,
+    and also the board / barista screens that poll every few seconds — which is a
+    transaction commit each time. The session is now saved only when it really changes,
+    and this middleware bumps a timestamp in it at most once every TOUCH_EVERY seconds,
+    which is what pushes the expiry forward. A user who stays active is never logged
+    out; the idle limit is still SESSION_COOKIE_AGE (give or take TOUCH_EVERY).
+    """
+    TOUCH_EVERY = 300  # seconds
+    KEY = '_last_touch'
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        session = getattr(request, 'session', None)
+        if session is not None:
+            try:
+                # Anonymous visitors have no session row; never create one just for this.
+                if not session.is_empty():
+                    now = int(time.time())
+                    if now - int(session.get(self.KEY) or 0) >= self.TOUCH_EVERY:
+                        session[self.KEY] = now
+            except Exception:
+                pass
+        return self.get_response(request)

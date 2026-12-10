@@ -214,18 +214,20 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
             {% if request.user|can_access:"workspace:view" or request.user.is_superuser %}
             <!-- مساحة العمل: اللوحة + القائمة -->
             {% with vn=request.resolver_match.view_name %}
-            <a href="{% url 'workspace:board' %}" class="tnav-link {% if vn == 'workspace:board' or vn == 'workspace:session' %}active{% endif %}">
-                <i class="fas fa-building-user text-xs"></i>
-                <span>المساحات</span>
+            {% comment %} The reception screen is the home of the workspace: every check-in, booking
+            and check-out happens there, so it sits directly in the bar (the old «المساحات» board is gone
+            from the menu). {% endcomment %}
+            <a href="{% url 'workspace:bookings' %}" class="tnav-link {% if vn == 'workspace:bookings' or vn == 'workspace:board' or vn == 'workspace:session' %}active{% endif %}">
+                <i class="fas fa-bell-concierge text-xs"></i>
+                <span>الاستقبال</span>
             </a>
             <div class="tnav-dropdown" id="dd-workspace">
-                <button type="button" class="tnav-link {% if request.resolver_match.namespace == 'workspace' and vn != 'workspace:board' and vn != 'workspace:session' %}active{% endif %}" onclick="toggleDd('dd-workspace')">
+                <button type="button" class="tnav-link {% if request.resolver_match.namespace == 'workspace' and vn != 'workspace:board' and vn != 'workspace:session' and vn != 'workspace:bookings' %}active{% endif %}" onclick="toggleDd('dd-workspace')">
                     <i class="fas fa-calendar-days text-xs"></i>
-                    <span>الحجوزات والاشتراكات</span>
+                    <span>الاشتراكات والسجل</span>
                     <i class="fas fa-chevron-down text-[9px] opacity-50"></i>
                 </button>
                 <div class="tnav-dropdown-menu" style="min-width:210px">
-                    {% if request.user|can_access:"workspace:bookings" or request.user.is_superuser %}<a href="{% url 'workspace:bookings' %}" class="tnav-sub {% if vn == 'workspace:bookings' %}active{% endif %}"><i class="fas fa-right-to-bracket text-violet-400 w-4"></i> تسجيل الدخول والحجوزات</a>{% endif %}
                     {% if request.user|can_access:"workspace:sell" or request.user.is_superuser %}<a href="{% url 'workspace:subscriptions' %}" class="tnav-sub {% if vn == 'workspace:subscriptions' or vn == 'workspace:subscription_detail' %}active{% endif %}"><i class="fas fa-id-card text-amber-400 w-4"></i> اشتراكات العملاء</a>{% endif %}
                     <a href="{% url 'workspace:history' %}" class="tnav-sub {% if vn == 'workspace:history' %}active{% endif %}"><i class="fas fa-clock-rotate-left text-slate-400 w-4"></i> سجل الزيارات</a>
                     {% if request.user|can_access:"workspace:reports" or request.user.is_superuser %}<a href="{% url 'workspace:reports' %}" class="tnav-sub {% if vn == 'workspace:reports' %}active{% endif %}"><i class="fas fa-chart-column text-teal-400 w-4"></i> تقارير مساحة العمل</a>{% endif %}
@@ -246,44 +248,12 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
             </a>
             {% endif %}
 
-            {% if request.user|can_access:"waiter:view" or request.user.is_superuser %}
-            <!-- شاشة الويتر -->
-            <a href="{% url 'restaurant:waiter_tables' %}" class="tnav-link {% with vn=request.resolver_match.view_name %}{% if vn == 'restaurant:waiter_tables' or vn == 'restaurant:waiter_order' %}active{% endif %}{% endwith %}">
-                <i class="fas fa-chair text-xs"></i>
-                <span>الويتر</span>
-            </a>
-            {% endif %}
-
-            {% comment %}
-            Both screens also honour their ثوابت النظام switch — a shop that doesn't use
-            one shouldn't have a link to a page that deliberately shows nothing.
-            {% endcomment %}
-            {% if policies.kitchen.enable_incoming_orders_screen %}
-                {% if request.user|can_do:"pos:cashier_inbound|pos:view" or request.user.is_superuser %}
-                <!-- شاشة الكاشير: قائمة الطلبات الواردة -->
-                <a href="{% url 'restaurant:cashier_dashboard' %}" class="tnav-link {% if request.resolver_match.view_name == 'restaurant:cashier_dashboard' %}active{% endif %}">
-                    <i class="fas fa-cash-register text-xs"></i>
-                    <span>الطلبات الواردة</span>
-                </a>
-                {% endif %}
-            {% endif %}
-
-            {% if policies.kitchen.enable_kds_screen %}
-                {% if request.user|can_access:"kitchen:view" or request.user.is_superuser %}
-                <!-- شاشة المطبخ -->
-                <a href="{% url 'restaurant:kds' %}" class="tnav-link {% if request.resolver_match.view_name == 'restaurant:kds' %}active{% endif %}">
-                    <i class="fas fa-kitchen-set text-xs"></i>
-                    <span>المطبخ</span>
-                </a>
-                {% endif %}
-            {% endif %}
-
             {% if request.user|can_access:"financial:view" or request.user|can_access:"products:view" or request.user|can_access:"settings:view" or request.user.is_superuser %}
             {% if request.user|can_do:"pos:custody|pos:view" or request.user.is_superuser %}
             <!-- تقارير الكافيه dropdown -->
             <div class="tnav-dropdown" id="dd-restaurant">
                 {% with vn=request.resolver_match.view_name %}
-                <button type="button" class="tnav-link {% if vn == 'restaurant:category_sales_report' or vn == 'restaurant:product_sales_report' or vn == 'restaurant:raw_material_usage_report' or vn == 'restaurant:setup' %}active{% endif %}" onclick="toggleDd('dd-restaurant')">
+                <button type="button" class="tnav-link {% if vn == 'restaurant:category_sales_report' or vn == 'restaurant:product_sales_report' or vn == 'restaurant:raw_material_usage_report' %}active{% endif %}" onclick="toggleDd('dd-restaurant')">
                     <i class="fas fa-mug-saucer text-xs"></i>
                     <span>تقارير الكافيه</span>
                     <i class="fas fa-chevron-down text-[9px] opacity-50"></i>
@@ -292,7 +262,6 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                     {% if request.user|can_access:"financial:view" or request.user.is_superuser %}<a href="{% url 'restaurant:category_sales_report' %}" class="tnav-sub {% if vn == 'restaurant:category_sales_report' %}active{% endif %}"><i class="fas fa-layer-group text-slate-400 w-4"></i> مبيعات كل قسم</a>{% endif %}
                     {% if request.user|can_access:"financial:view" or request.user.is_superuser %}<a href="{% url 'restaurant:product_sales_report' %}" class="tnav-sub {% if vn == 'restaurant:product_sales_report' %}active{% endif %}"><i class="fas fa-mug-hot text-slate-400 w-4"></i> أفضل الأصناف مبيعاً</a>{% endif %}
                     {% if request.user|can_access:"products:view" or request.user.is_superuser %}<a href="{% url 'restaurant:raw_material_usage_report' %}" class="tnav-sub {% if vn == 'restaurant:raw_material_usage_report' %}active{% endif %}"><i class="fas fa-flask text-teal-400 w-4"></i> استهلاك المواد الخام</a>{% endif %}
-                    {% if request.user|can_access:"settings:view" or request.user.is_superuser %}<a href="{% url 'restaurant:setup' %}" class="tnav-sub {% if vn == 'restaurant:setup' %}active{% endif %}"><i class="fas fa-gear text-slate-400 w-4"></i> إعداد الصالات والترابيزات</a>{% endif %}
                 </div>
                 {% endwith %}
             </div>
@@ -369,9 +338,6 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                     {% if request.user|can_do:"sales:returns_register|sales:refund" or request.user.is_superuser %}
                     <a href="{% url 'returns_register' %}" class="tnav-sub {% if vn == 'returns_register' %}active{% endif %}"><i class="fas fa-clock-rotate-left text-rose-400 w-4"></i> سجل المرتجعات</a>
                     {% endif %}
-                    {% if request.user|can_do:"sales:oversold|sales:view" or request.user.is_superuser %}
-                    <a href="{% url 'oversold_register' %}" class="tnav-sub {% if vn == 'oversold_register' %}active{% endif %}"><i class="fas fa-triangle-exclamation text-amber-500 w-4"></i> سجل مبيعات تجاوزت المخزون المتاح</a>
-                    {% endif %}
                     {% if request.user|can_do:"sales:expenses|financial:view" or request.user.is_superuser %}
                     <a href="{% url 'expense_list' %}" class="tnav-sub {% if vn == 'expense_list' %}active{% endif %}"><i class="fas fa-receipt text-orange-400 w-4"></i> المصروفات</a>
                     {% endif %}
@@ -387,7 +353,7 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                  financial:view but not sales access never saw it at all, and vice versa. -->
             <div class="tnav-dropdown" id="dd-reports">
                 {% with vn=request.resolver_match.view_name %}
-                <button type="button" class="tnav-link {% if vn == 'financial:deal_list' or vn == 'financial:daily_summary' or vn == 'financial:profitability' or vn == 'financial:sales_analytics' or vn == 'financial:financial_position' or vn == 'financial:income_statement' or vn == 'financial:trial_balance' or vn == 'financial:vat_report' %}active{% endif %}" onclick="toggleDd('dd-reports')">
+                <button type="button" class="tnav-link {% if vn == 'financial:deal_list' or vn == 'financial:daily_summary' or vn == 'financial:profitability' or vn == 'financial:sales_analytics' or vn == 'financial:financial_position' or vn == 'financial:income_statement' or vn == 'financial:trial_balance' or vn == 'financial:balance_sheet' or vn == 'financial:vat_report' %}active{% endif %}" onclick="toggleDd('dd-reports')">
                     <i class="fas fa-chart-pie text-xs"></i>
                     <span>التقارير</span>
                     <i class="fas fa-chevron-down text-[9px] opacity-50"></i>
@@ -402,7 +368,9 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                     {% if can_view_profit %}<a href="{% url 'financial:sales_analytics' %}" class="tnav-sub {% if vn == 'financial:sales_analytics' %}active{% endif %}"><i class="fas fa-chart-line text-blue-400 w-4"></i> تحليلات المبيعات</a>{% endif %}
                     <a href="{% url 'financial:financial_position' %}" class="tnav-sub {% if vn == 'financial:financial_position' %}active{% endif %}"><i class="fas fa-scale-unbalanced text-slate-400 w-4"></i> المركز المالي</a>
                     {% if can_view_profit %}<a href="{% url 'financial:income_statement' %}" class="tnav-sub {% if vn == 'financial:income_statement' %}active{% endif %}"><i class="fas fa-chart-pie text-fuchsia-400 w-4"></i> قائمة الدخل</a>{% endif %}
+                    {% if can_view_profit %}<a href="{% url 'financial:cash_flow' %}" class="tnav-sub {% if vn == 'financial:cash_flow' %}active{% endif %}"><i class="fas fa-money-bill-transfer text-emerald-400 w-4"></i> التدفقات النقدية ونقطة التعادل</a>{% endif %}
                     <a href="{% url 'financial:trial_balance' %}" class="tnav-sub {% if vn == 'financial:trial_balance' %}active{% endif %}"><i class="fas fa-balance-scale text-slate-400 w-4"></i> ميزان المراجعة</a>
+                    {% if can_view_profit %}<a href="{% url 'financial:balance_sheet' %}" class="tnav-sub {% if vn == 'financial:balance_sheet' %}active{% endif %}"><i class="fas fa-landmark text-slate-400 w-4"></i> الميزانية العمومية</a>{% endif %}
                     <a href="{% url 'financial:vat_report' %}" class="tnav-sub {% if vn == 'financial:vat_report' %}active{% endif %}"><i class="fas fa-percent text-amber-400 w-4"></i> تقرير ضريبة القيمة المضافة</a>
                     {% endif %}
                 </div>
@@ -411,38 +379,24 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
             {% endif %}
 
             {% if request.user|can_access:"products:view" or request.user.is_superuser %}
-            <!-- إدارة المستودعات dropdown -->
-            <div class="tnav-dropdown" id="dd-warehouses">
+            <!-- المشتريات والموردين dropdown -->
+            <div class="tnav-dropdown" id="dd-purchasing">
                 {% with vn=request.resolver_match.view_name %}
-                <button type="button" class="tnav-link {% if vn == 'warehouse_list' or vn == 'warehouse_create' or vn == 'stock_transfer' or vn == 'transaction_list' or vn == 'transaction_create' or vn == 'stocktake_list' or vn == 'stock_alerts' or vn == 'stock_valuation' or vn == 'expiry_report' %}active{% endif %}" onclick="toggleDd('dd-warehouses')">
-                    <i class="fas fa-warehouse text-xs"></i>
-                    <span>إدارة المستودعات</span>
+                <button type="button" class="tnav-link {% if vn == 'raw_material_list' or vn == 'transaction_list' or vn == 'transaction_create' or vn == 'stocktake_list' or vn == 'stock_alerts' or vn == 'stock_valuation' or vn == 'expiry_report' or vn == 'supplier_list' or vn == 'supplier_create' or vn == 'supplier_price_comparison' or vn == 'purchase_invoice_create' or vn == 'purchase_invoice_list' or vn == 'purchase_return_create' or vn == 'purchase_order_list' or vn == 'purchase_order_create' or vn == 'ap_aging' %}active{% endif %}" onclick="toggleDd('dd-purchasing')">
+                    <i class="fas fa-truck-loading text-xs"></i>
+                    <span>مشتريات ومخزون الكافيه</span>
                     <i class="fas fa-chevron-down text-[9px] opacity-50"></i>
                 </button>
                 <div class="tnav-dropdown-menu" style="min-width:220px; max-height:70vh; overflow-y:auto;">
+                    <p class="px-3 pt-1 pb-0.5 text-[10px] font-black text-gray-400">مخزون الكافيه</p>
                     <a href="{% url 'raw_material_list' %}" class="tnav-sub {% if vn == 'raw_material_list' %}active{% endif %}"><i class="fas fa-flask text-teal-400 w-4"></i> المواد الخام (خامات)</a>
-                    <a href="{% url 'warehouse_list' %}" class="tnav-sub {% if vn == 'warehouse_list' %}active{% endif %}"><i class="fas fa-warehouse text-emerald-400 w-4"></i> قائمة المستودعات</a>
-                    <a href="{% url 'warehouse_create' %}" class="tnav-sub {% if vn == 'warehouse_create' %}active{% endif %}"><i class="fas fa-plus text-emerald-400 w-4"></i> إضافة مخزن</a>
-                    <a href="{% url 'stock_transfer' %}" class="tnav-sub {% if vn == 'stock_transfer' %}active{% endif %}"><i class="fas fa-right-left text-blue-400 w-4"></i> تحويل بين المستودعات</a>
                     <a href="{% url 'transaction_list' %}" class="tnav-sub {% if vn == 'transaction_list' %}active{% endif %}"><i class="fas fa-arrows-rotate text-blue-400 w-4"></i> حركة المخزون</a>
                     <a href="{% url 'transaction_create' %}" class="tnav-sub {% if vn == 'transaction_create' %}active{% endif %}"><i class="fas fa-plus text-blue-400 w-4"></i> إضافة حركة مخزون</a>
                     <a href="{% url 'stocktake_list' %}" class="tnav-sub {% if vn == 'stocktake_list' %}active{% endif %}"><i class="fas fa-clipboard-check text-purple-400 w-4"></i> الجرد</a>
                     {% if request.user|can_do:"products:alerts|products:view" or request.user.is_superuser %}<a href="{% url 'stock_alerts' %}" class="tnav-sub {% if vn == 'stock_alerts' %}active{% endif %}"><i class="fas fa-triangle-exclamation text-red-400 w-4"></i> تنبيهات النواقص</a>{% endif %}
-                    <a href="{% url 'stock_valuation' %}" class="tnav-sub {% if vn == 'stock_valuation' %}active{% endif %}"><i class="fas fa-coins text-amber-400 w-4"></i> تقييم المخزون</a>
                     <a href="{% url 'expiry_report' %}" class="tnav-sub {% if vn == 'expiry_report' %}active{% endif %}"><i class="fas fa-hourglass-end text-rose-400 w-4"></i> تقرير الصلاحية</a>
-                </div>
-                {% endwith %}
-            </div>
-
-            <!-- المشتريات والموردين dropdown -->
-            <div class="tnav-dropdown" id="dd-purchasing">
-                {% with vn=request.resolver_match.view_name %}
-                <button type="button" class="tnav-link {% if vn == 'supplier_list' or vn == 'supplier_create' or vn == 'supplier_price_comparison' or vn == 'purchase_invoice_create' or vn == 'purchase_invoice_list' or vn == 'purchase_return_create' or vn == 'purchase_order_list' or vn == 'purchase_order_create' or vn == 'ap_aging' %}active{% endif %}" onclick="toggleDd('dd-purchasing')">
-                    <i class="fas fa-truck-loading text-xs"></i>
-                    <span>المشتريات والموردين</span>
-                    <i class="fas fa-chevron-down text-[9px] opacity-50"></i>
-                </button>
-                <div class="tnav-dropdown-menu" style="min-width:220px; max-height:70vh; overflow-y:auto;">
+                    <a href="{% url 'stock_valuation' %}" class="tnav-sub {% if vn == 'stock_valuation' %}active{% endif %}"><i class="fas fa-coins text-amber-400 w-4"></i> تقييم المخزون</a>
+                    <p class="px-3 pt-2 pb-0.5 text-[10px] font-black text-gray-400 border-t border-gray-100 mt-1">المشتريات والموردين</p>
                     <a href="{% url 'supplier_list' %}" class="tnav-sub {% if vn == 'supplier_list' %}active{% endif %}"><i class="fas fa-truck text-orange-400 w-4"></i> قائمة الموردين</a>
                     <a href="{% url 'supplier_create' %}" class="tnav-sub {% if vn == 'supplier_create' %}active{% endif %}"><i class="fas fa-plus text-orange-400 w-4"></i> إضافة مورد</a>
                     <a href="{% url 'supplier_price_comparison' %}" class="tnav-sub {% if vn == 'supplier_price_comparison' %}active{% endif %}"><i class="fas fa-scale-balanced text-orange-400 w-4"></i> مقارنة أسعار الموردين</a>

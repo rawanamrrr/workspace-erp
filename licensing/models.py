@@ -128,6 +128,10 @@ class SystemLicense(models.Model):
     last_updated_at = models.DateTimeField(auto_now=True, verbose_name="Last Updated At")
     device_id = models.UUIDField(blank=True, null=True, verbose_name="Local Device ID")
     
+    # How many paid periods (EXTEND_SUBSCRIPTION tokens) have been applied. The first one
+    # replaces the free trial a fresh install starts with instead of adding to it.
+    paid_extensions = models.PositiveIntegerField(default=0, verbose_name="Paid Periods Applied")
+
     # Grace period tracking
     grace_period_used = models.BooleanField(default=False, verbose_name="Has Used Grace Period")
     grace_period_started_at = models.DateTimeField(blank=True, null=True, verbose_name="Grace Period Started At")
@@ -206,6 +210,12 @@ class SystemLicense(models.Model):
             
         super().save(*args, **kwargs)
         
+    def _store_signed(self, fields):
+        """Write these fields plus a matching signature, without the save() logic."""
+        self.license_signature = self.get_full_signature()
+        SystemLicense.objects.filter(pk=self.pk).update(
+            license_signature=self.license_signature, **{f: getattr(self, f) for f in fields})
+
     def is_signature_valid(self):
         """Verify NO part of license has been tampered with"""
         if not self.store_id:
@@ -231,9 +241,11 @@ class SystemLicense(models.Model):
         # Check if grace period is active (only if grace not already used)
         if total_seconds < 0 and not self.grace_period_used:
             if not self.grace_period_started_at:
-                # Use update() to avoid triggering save() override and recursive loops
-                SystemLicense.objects.filter(pk=self.pk).update(grace_period_started_at=now)
+                # Saved WITH a fresh signature: a bare update() left the stored signature
+                # stale, so the very next request saw the license as tampered and locked
+                # the system at once instead of after the grace days.
                 self.grace_period_started_at = now
+                self._store_signed(['grace_period_started_at'])
                 
             grace_end = self.grace_period_started_at + timedelta(days=5)
             grace_delta = grace_end - now
@@ -321,12 +333,12 @@ class SystemLicense(models.Model):
             return True
         if self.system_locked:
             return True
-            
+
         if not self.subscription_expires_at:
-            return False
-            
+            return True       # never activated: no days granted yet, so nothing runs
+
         now = timezone.now()
-        
+
         if now <= self.subscription_expires_at:
             return False
             
@@ -340,13 +352,11 @@ class SystemLicense(models.Model):
 
         grace_end = self.grace_period_started_at + timedelta(days=5)
         if now > grace_end:
-            # Grace period over — use update() to avoid recursive save() loop
-            SystemLicense.objects.filter(pk=self.pk).update(
-                grace_period_used=True,
-                system_locked=True
-            )
+            # Grace period over — locked, and re-signed so the screen says «expired»
+            # (a stale signature made it say «tampered» instead).
             self.grace_period_used = True
             self.system_locked = True
+            self._store_signed(['grace_period_used', 'system_locked'])
             return True
 
         # Still inside grace window

@@ -7,9 +7,10 @@
             <a href="{% url 'workspace:subscriptions' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
             <div>
                 <h1 class="text-xl md:text-2xl font-black text-gray-800">الخطط المعروضة للبيع</h1>
-                <p class="text-xs font-bold text-gray-400">باقات ساعات، اشتراكات شهرية، وتذاكر يوم — الخطة تغطي الوقت فقط، ويمكن منح المشترك خصماً على الكافيه.</p>
+                <p class="text-xs font-bold text-gray-400">باقات ساعات، باقات زيارات، اشتراكات شهرية، وتذاكر يوم — الخطة تغطي الوقت فقط، ويمكن منح المشترك خصماً على الكافيه.</p>
             </div>
         </div>
+        <a href="{% url 'workspace:codes' %}" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-white text-gray-700 text-sm font-black flex items-center gap-1.5 self-start hover:bg-gray-50"><i class="fa-solid fa-ticket text-xs"></i> أكواد الخصم</a>
         <button @click="openNew()" class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black flex items-center gap-1.5 self-start"><i class="fa-solid fa-plus text-xs"></i> خطة جديدة</button>
     </div>
 
@@ -24,7 +25,7 @@
                 <p class="text-lg font-black text-teal-700 whitespace-nowrap tabular-nums">{{ p.price|floatformat:"-2" }} <span class="text-[10px] text-gray-400">ج.م</span></p>
             </div>
             <ul class="text-xs font-bold text-gray-600 space-y-1">
-                <li><i class="fa-solid fa-clock text-gray-300 w-4"></i> {% if p.included_hours is None %}ساعات غير محدودة{% else %}{{ p.included_hours|floatformat:"-2" }} ساعة{% endif %}</li>
+                <li><i class="fa-solid fa-clock text-gray-300 w-4"></i> {% if p.plan_type == 'visits' %}{{ p.included_visits }} زيارة (كل زيارة مهما طالت){% elif p.included_hours is None %}ساعات غير محدودة{% else %}{{ p.included_hours|floatformat:"-2" }} ساعة{% endif %}</li>
                 <li><i class="fa-solid fa-calendar text-gray-300 w-4"></i> صالحة {{ p.validity_days }} يوم</li>
                 <li><i class="fa-solid fa-building text-gray-300 w-4"></i> {% if p.type_labels %}{{ p.type_labels|join:"، " }}{% else %}كل أنواع المساحات{% endif %}</li>
                 {% if p.cafe_discount_percent %}<li><i class="fa-solid fa-mug-hot text-gray-300 w-4"></i> خصم كافيه {{ p.cafe_discount_percent|floatformat:"-2" }}%</li>{% endif %}
@@ -35,7 +36,7 @@
                 <div class="flex gap-1.5">
                     <button class="px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50"
                             data-p='{"id": {{ p.pk }}, "plan_type": "{{ p.plan_type }}", "validity_days": {{ p.validity_days }}, "max_freeze_days": {{ p.max_freeze_days }}, "is_active": {{ p.is_active|yesno:"true,false" }}, "space_types": "{{ p.space_types }}"}'
-                            data-name="{{ p.name }}" data-price="{{ p.price|stringformat:'s' }}" data-hours="{% if p.included_hours is not None %}{{ p.included_hours|stringformat:'s' }}{% endif %}" data-discount="{{ p.cafe_discount_percent|stringformat:'s' }}"
+                            data-name="{{ p.name }}" data-price="{{ p.price|stringformat:'s' }}" data-hours="{% if p.included_hours is not None %}{{ p.included_hours|stringformat:'s' }}{% endif %}" data-visits="{{ p.included_visits|default_if_none:'' }}" data-discount="{{ p.cafe_discount_percent|stringformat:'s' }}"
                             @click="openEdit($el)">تعديل</button>
                     <form method="post" onsubmit="return confirm('حذف / إيقاف هذه الخطة؟')">{% csrf_token %}
                         <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ p.pk }}">
@@ -80,16 +81,20 @@
                         <label class="block text-xs font-black text-gray-600 mb-1">السعر</label>
                         <input type="number" step="0.01" min="0" name="price" x-model="p.price" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                     </div>
-                    <div>
+                    <div x-show="p.plan_type !== 'visits'">
                         <label class="block text-xs font-black text-gray-600 mb-1">عدد الساعات</label>
                         <input type="number" step="0.5" min="0" name="included_hours" x-model="p.included_hours" placeholder="غير محدود" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div x-show="p.plan_type === 'visits'" x-cloak>
+                        <label class="block text-xs font-black text-gray-600 mb-1">عدد الزيارات</label>
+                        <input type="number" step="1" min="1" name="included_visits" x-model="p.included_visits" dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                     </div>
                     <div>
                         <label class="block text-xs font-black text-gray-600 mb-1">الصلاحية (أيام)</label>
                         <input type="number" min="1" name="validity_days" x-model="p.validity_days" required dir="ltr" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                     </div>
                 </div>
-                <p class="text-[11px] font-bold text-gray-400 -mt-1">اترك «عدد الساعات» فارغاً لساعات غير محدودة طوال مدة الصلاحية.</p>
+                <p class="text-[11px] font-bold text-gray-400 -mt-1" x-text="p.plan_type === 'visits' ? 'كل دخول للعميل يخصم زيارة واحدة من الباقة، مهما كانت مدة الزيارة.' : 'اترك «عدد الساعات» فارغاً لساعات غير محدودة طوال مدة الصلاحية.'"></p>
 
                 <div>
                     <label class="block text-xs font-black text-gray-600 mb-1.5">المساحات المشمولة <span class="font-bold text-gray-400">(بدون اختيار = الكل)</span></label>
@@ -126,7 +131,7 @@
 {% block extra_scripts %}
 <script>
     function wsPlans() {
-        const blank = () => ({id: null, name: '', plan_type: 'package', price: '', included_hours: '', validity_days: 30,
+        const blank = () => ({id: null, name: '', plan_type: 'package', price: '', included_hours: '', included_visits: '', validity_days: 30,
                               space_types: [], cafe_discount_percent: 0, max_freeze_days: 0, is_active: true});
         return {
             open: false, p: blank(),
@@ -134,7 +139,7 @@
             openEdit(el) {
                 const d = JSON.parse(el.dataset.p);
                 this.p = Object.assign(blank(), d, {
-                    name: el.dataset.name, price: el.dataset.price, included_hours: el.dataset.hours,
+                    name: el.dataset.name, price: el.dataset.price, included_hours: el.dataset.hours, included_visits: el.dataset.visits,
                     cafe_discount_percent: el.dataset.discount, space_types: d.space_types ? d.space_types.split(',') : [],
                 });
                 this.open = true;

@@ -1,12 +1,16 @@
 from django.urls import path
 
-from . import views
+from . import api_v1, views
 
 app_name = 'workspace'
 
 urlpatterns = [
     # Floor board
     path('', views.board, name='board'),
+    path('api/v1/spaces/', api_v1.spaces, name='api_v1_spaces'),
+    path('api/v1/live/', api_v1.live, name='api_v1_live'),
+    path('api/v1/bookings/', api_v1.bookings, name='api_v1_bookings'),
+    path('api/v1/summary/', api_v1.summary, name='api_v1_summary'),
     path('api/board/', views.board_data, name='board_data'),
     path('api/customers/search/', views.customer_search, name='customer_search'),
     path('api/customers/create/', views.customer_create, name='customer_create'),
@@ -14,15 +18,26 @@ urlpatterns = [
     # Visits
     path('api/check-in/', views.check_in, name='check_in'),
     path('session/<int:pk>/', views.session_detail, name='session'),
+    path('session/<int:pk>/ticket/', views.session_ticket, name='session_ticket'),
     path('session/<int:pk>/preview/', views.session_preview, name='session_preview'),
+    path('session/<int:pk>/bill/', views.session_bill, name='session_bill'),
+    path('api/menu/', views.cafe_menu, name='cafe_menu'),
     path('session/<int:pk>/pause/', views.session_pause, name='session_pause'),
     path('session/<int:pk>/resume/', views.session_resume, name='session_resume'),
     path('session/<int:pk>/move/', views.session_move, name='session_move'),
+    path('session/<int:pk>/extend/', views.session_extend, name='session_extend'),
     path('session/<int:pk>/add-seat/', views.session_add_seat, name='session_add_seat'),
     path('session/<int:pk>/leave-seat/', views.session_leave_seat, name='session_leave_seat'),
     path('session/<int:pk>/use-subscription/', views.session_use_subscription, name='session_use_subscription'),
     path('session/<int:pk>/checkout/', views.session_checkout, name='session_checkout'),
     path('session/<int:pk>/reopen/', views.session_reopen, name='session_reopen'),
+    path('session/<int:pk>/undo-checkout/', views.session_undo_checkout, name='session_undo_checkout'),
+    path('session/<int:pk>/split/', views.session_split, name='session_split'),
+    path('session/<int:pk>/code/', views.session_code, name='session_code'),
+    path('booking/<int:pk>/confirm/', views.booking_confirm, name='booking_confirm'),
+    path('booking/<int:pk>/deposit/', views.booking_deposit, name='booking_deposit'),
+    path('codes/', views.codes, name='codes'),
+    path('session/<int:pk>/deposit/', views.session_deposit, name='session_deposit'),
     path('session/<int:pk>/cancel/', views.session_cancel, name='session_cancel'),
     path('history/', views.history, name='history'),
 

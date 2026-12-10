@@ -113,6 +113,23 @@
                         {% endif %}
                         <p class="text-xs text-gray-500 mt-1">النظام سيمنع البيع الآجل إذا تجاوز العميل هذا الحد.</p>
                     </div>
+                    <!-- Standing price break on workspace time -->
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">
+                            خصم خاص على سعر الوقت %
+                            <span class="text-gray-400 text-xs">(0 = السعر العادي)</span>
+                        </label>
+                        {{ form.time_discount_percent }}
+                        {% if form.time_discount_percent.errors %}
+                        <p class="text-red-500 text-xs mt-1 font-semibold">{{ form.time_discount_percent.errors.0 }}</p>
+                        {% endif %}
+                        <p class="text-xs text-gray-500 mt-1">يُخصم تلقائياً من حساب الوقت في كل زيارة لهذا العميل.</p>
+                    </div>
+                    <!-- Notes -->
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">ملاحظات عن العميل</label>
+                        {{ form.notes }}
+                    </div>
                 </div>
             </div>
 

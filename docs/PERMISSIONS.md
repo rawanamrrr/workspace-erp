@@ -21,6 +21,37 @@ action in that module.
 | `users` | view, create, edit, delete | (pre-existing) account management |
 | `settings` | view | (pre-existing) |
 
+## Workspace module (`workspace`)
+
+Every action `workspace/views.py` checks has its own tick-box on the role / user screen
+(الصلاحيات → «مساحة العمل (الجلسات والحجوزات)»), so reception can run the floor without
+being able to change prices, undo a closed visit or see revenue.
+
+| Action | Tick-box label | What it unlocks |
+|--------|----------------|-----------------|
+| `view` | (module access) | The live floor board, a visit's page (read only), visit history, customer search |
+| `checkin` | تسجيل دخول / إيقاف / نقل | Open the reception screen, «بدء الآن», register a new customer there, start a booked visit («وصل — بدء الآن»), pause / resume, move to another place, add or remove a person, attach a subscription |
+| `checkout` | إنهاء الجلسة والحساب | «إنهاء وحساب»: close the time and put it on the visit's bill |
+| `manage_sessions` | تعديل وقت الخروج / إعادة فتح / إلغاء جلسة | Type a different leaving time at checkout, reopen a closed visit, cancel a visit |
+| `bookings` | الحجز لموعد لاحق (إنشاء / تعديل / إلغاء) | Open the reception screen, book a later time, edit / cancel a booking, mark «لم يحضر» |
+| `sell` | بيع وتجديد الاشتراكات والباقات | Customer subscriptions list and page, sell, renew |
+| `manage_subscriptions` | تجميد / تعديل / إيقاف اشتراك | Freeze / unfreeze, adjust hours, cancel, reactivate |
+| `setup` | إعداد المساحات والخطط والأسعار | Spaces (type, capacity, hourly rate, per-person or whole-space, bookable) and plans |
+| `reports` | تقارير مساحة العمل | Workspace revenue / occupancy reports |
+
+Notes:
+
+- **The reception screen opens with `checkin` OR `bookings`.** It is one screen for both
+  jobs; what a person can do on it still follows the table (check-in-only staff see
+  today's bookings and can start them, but the «حجز لموعد لاحق» button and the
+  edit / cancel buttons are hidden and the server refuses them).
+- **Cafe items on a visit** go through the bill screen, which needs `waiter.view`
+  (the «طلب كافيه» button is hidden without it). **Taking payment** uses the normal
+  invoice permissions (`pos`).
+- Suggested roles: *Reception* = `view, checkin, checkout, bookings, sell` + `waiter.view`
+  + `pos.view, pos.create`. *Floor manager* = reception + `manage_sessions,
+  manage_subscriptions, reports`. *Owner / admin* = also `setup`.
+
 ## Design rules
 
 - **Destructive / money-moving actions** (`sales.delete`, `sales.refund`, `sales.edit`,

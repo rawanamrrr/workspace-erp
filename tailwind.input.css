@@ -1,0 +1,5 @@
+/* Source for static/css/app.css — build with:  npm run css
+   Do not edit static/css/app.css by hand. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

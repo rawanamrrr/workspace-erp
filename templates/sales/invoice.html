@@ -1,4 +1,4 @@
-{% load qr_tags %}
+{% load qr_tags ws_tags %}
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 
@@ -7,7 +7,6 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>إيصال #{{ order.id }}</title>
     <!-- Tailwind CSS -->
-    <script src="/static/vendor/js/tailwind.js"></script>
     <link rel="stylesheet" href="/static/vendor/fonts/cairo.css">
 
     <style>
@@ -303,6 +302,7 @@
             }
         }
     </style>
+    <link rel="stylesheet" href="/static/css/app.css">
 </head>
 
 <body>
@@ -314,6 +314,8 @@
             {% if print_style == 'a4' %}A4{% elif print_style == 'a5' %}A5{% else %}Thermal{% endif %}
         </div>
         <div class="flex gap-2 px-4">
+            {% invoice_whatsapp order as wa_link %}{% if wa_link %}<a href="{{ wa_link }}" target="_blank" rel="noopener"
+                class="px-3 py-1 bg-green-600 text-white rounded text-sm hover:bg-green-700 font-bold transition">إرسال واتساب</a>{% endif %}
             <button onclick="closePrintPage()"
                 class="px-3 py-1 bg-gray-200 text-gray-700 rounded text-sm hover:bg-gray-300 font-bold transition">إغلاق</button>
             <button onclick="window.print()"

@@ -720,8 +720,8 @@ def main():
 
         # WebView2 missing → pywebview silently falls back to the ANCIENT Internet
         # Explorer engine (MSHTML) instead of refusing to start. IE cannot run the modern
-        # JavaScript this app is built on: the whole UI is styled by tailwind.js at
-        # runtime, and the POS/waiter/kitchen screens are Alpine + fetch + websockets.
+        # CSS and JavaScript this app is built on: the styling is modern Tailwind CSS
+        # (CSS variables), and the POS/waiter/kitchen screens are Alpine + fetch + websockets.
         # The result is a window that opens and looks catastrophically broken — raw
         # unstyled HTML with giant icons — with nothing anywhere saying why. That is
         # exactly what happened on a customer's Windows 10 machine, which (unlike

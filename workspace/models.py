@@ -16,6 +16,7 @@ How the pieces fit:
   customer's purchased plan. Every change to a subscription is written to
   ``SubscriptionLog``.
 """
+from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
@@ -91,13 +92,48 @@ class Space(models.Model):
         return self.TYPE_ICONS.get(self.space_type, 'fa-chair')
 
 
+class SpaceRate(models.Model):
+    """A different hourly price for a space on some days / hours (e.g. evenings or Fridays).
+    Time inside the window is charged at this price, the rest at the space's normal price."""
+    DAY_CHOICES = [(5, 'السبت'), (6, 'الأحد'), (0, 'الاثنين'), (1, 'الثلاثاء'), (2, 'الأربعاء'),
+                   (3, 'الخميس'), (4, 'الجمعة')]   # Python weekday numbers, Saturday first
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name='rates', verbose_name="المساحة")
+    name = models.CharField(max_length=80, blank=True, default='', verbose_name="الاسم")
+    days = models.CharField(max_length=20, blank=True, default='', verbose_name="الأيام",
+                            help_text="أرقام الأيام مفصولة بفاصلة؛ فارغ = كل الأيام.")
+    start_time = models.TimeField(verbose_name="من الساعة")
+    end_time = models.TimeField(verbose_name="إلى الساعة",
+                                help_text="إذا كان أصغر من «من» فإن الفترة تمتد بعد منتصف الليل.")
+    hourly_rate = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="سعر الساعة")
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name = "سعر حسب الوقت"
+        verbose_name_plural = "أسعار حسب الوقت"
+        ordering = ['space', 'start_time']
+
+    @property
+    def day_list(self):
+        return [int(d) for d in (self.days or '').split(',') if d.strip().isdigit()]
+
+    @property
+    def days_label(self):
+        days = self.day_list
+        if not days or len(days) == 7:
+            return 'كل الأيام'
+        names = dict(self.DAY_CHOICES)
+        return '، '.join(names[d] for d, _ in self.DAY_CHOICES if d in days)
+
+
 class Plan(models.Model):
     """Something sold to a customer that covers workspace time."""
     TYPE_PACKAGE = 'package'
     TYPE_MEMBERSHIP = 'membership'
     TYPE_DAY_PASS = 'day_pass'
+    TYPE_VISITS = 'visits'
     TYPE_CHOICES = [
         (TYPE_PACKAGE, 'باقة ساعات'),
+        (TYPE_VISITS, 'باقة زيارات'),
         (TYPE_MEMBERSHIP, 'اشتراك'),
         (TYPE_DAY_PASS, 'تذكرة يوم'),
     ]
@@ -109,6 +145,8 @@ class Plan(models.Model):
     included_hours = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True,
                                          verbose_name="عدد الساعات",
                                          help_text="اتركه فارغاً لساعات غير محدودة خلال مدة الصلاحية.")
+    # A visits package: each visit uses one, whatever its length.
+    included_visits = models.PositiveIntegerField(null=True, blank=True, verbose_name="عدد الزيارات")
     validity_days = models.PositiveIntegerField(default=30, verbose_name="مدة الصلاحية (أيام)")
     # Comma-separated Space.space_type keys; empty = every type.
     space_types = models.CharField(max_length=120, blank=True, default='',
@@ -169,6 +207,9 @@ class Subscription(models.Model):
     # Snapshot of what was bought (the plan may be edited later). None = unlimited.
     minutes_total = models.PositiveIntegerField(null=True, blank=True, verbose_name="إجمالي الدقائق")
     minutes_used = models.PositiveIntegerField(default=0, verbose_name="الدقائق المستخدمة")
+    # A visits package counts visits instead of minutes. None = not a visits package.
+    visits_total = models.PositiveIntegerField(null=True, blank=True, verbose_name="إجمالي الزيارات")
+    visits_used = models.PositiveIntegerField(default=0, verbose_name="الزيارات المستخدمة")
     price_paid = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'),
                                      verbose_name="السعر وقت البيع")
     cafe_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'),
@@ -202,7 +243,24 @@ class Subscription(models.Model):
         return self.status != self.STATUS_FROZEN and self.end_date < timezone.localdate()
 
     @property
+    def visits_remaining(self):
+        """None = this is not a visits package."""
+        if self.visits_total is None:
+            return None
+        return max(0, self.visits_total - self.visits_used)
+
+    @property
+    def left_label(self):
+        if self.visits_total is not None:
+            return '%d زيارة' % self.visits_remaining
+        if self.minutes_total is None:
+            return 'غير محدود'
+        return '%d:%02d س' % divmod(self.minutes_remaining, 60)
+
+    @property
     def is_exhausted(self):
+        if self.visits_total is not None and self.visits_used >= self.visits_total:
+            return True
         return self.minutes_total is not None and self.minutes_used >= self.minutes_total
 
     @property
@@ -302,8 +360,21 @@ class Session(models.Model):
     # People in the visit. For a space priced per person this follows the open seats; for a
     # space priced as a whole it is only informational (capacity check, reports).
     party_size = models.PositiveIntegerField(default=1, verbose_name="عدد الأفراد")
+    # How long the person said they would stay (optional). It only drives the "time is
+    # nearly up / time is over" warnings on the reception screens — the bill is always the
+    # time actually spent.
+    planned_minutes = models.PositiveIntegerField(null=True, blank=True, verbose_name="المدة المتوقعة (دقائق)")
     # Member cafe discount put on the invoice at checkout (removed again on re-open).
     cafe_discount_applied = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    # A discount code typed at the desk, and what it (plus the customer's own price break)
+    # took off the time charge when the visit ended.
+    discount_code = models.ForeignKey('DiscountCode', on_delete=models.SET_NULL, null=True, blank=True,
+                                      related_name='sessions', verbose_name="كود الخصم")
+    time_discount_applied = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    # This visit used up one visit of a visits package.
+    visit_consumed = models.BooleanField(default=False)
+    wifi_user = models.CharField(max_length=32, blank=True, default='', verbose_name="كود الواي فاي")
+    wifi_password = models.CharField(max_length=32, blank=True, default='', verbose_name="باسورد الواي فاي")
     # Filled at checkout.
     billed_minutes = models.PositiveIntegerField(default=0, verbose_name="دقائق محسوبة")
     covered_minutes = models.PositiveIntegerField(default=0, verbose_name="دقائق مغطاة بالاشتراك")
@@ -325,6 +396,17 @@ class Session(models.Model):
 
     def __str__(self):
         return f"جلسة #{self.pk} — {self.display_name}"
+
+    @property
+    def planned_end(self):
+        """When this visit is expected to end, or None for an open-ended one: the planned
+        length if one was given (or extended), otherwise the end of the booking it came from."""
+        if self.planned_minutes:
+            return self.started_at + timedelta(minutes=self.planned_minutes)
+        booking = self.booking if self.booking_id else None
+        if booking is not None and booking.end_at > self.started_at:
+            return booking.end_at
+        return None
 
     @property
     def display_name(self):
@@ -400,6 +482,79 @@ class SessionLine(models.Model):
     is_early_leave = models.BooleanField(default=False)
 
 
+class SessionDeposit(models.Model):
+    """Money taken during a visit that is still going on ("pay 200 now, we are staying").
+    Each one is its own small paid invoice, so the cash drawer, the shift and the books see
+    the money the moment it is received; the visit's final bill is reduced by the same
+    amount at checkout. It only counts once its invoice has actually been paid."""
+    session = models.ForeignKey(Session, on_delete=models.CASCADE, related_name='deposits')
+    order = models.OneToOneField('sales.Order', on_delete=models.CASCADE, related_name='workspace_deposit')
+    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="المبلغ المدفوع")
+    # The same amount before tax — what comes off the final bill's subtotal.
+    net = models.DecimalField(max_digits=10, decimal_places=2)
+    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+    @property
+    def is_paid(self):
+        return not self.order.is_open and self.order.close_type != ''
+
+
+class DiscountCode(models.Model):
+    """A code the customer says at the desk for money off the time charge of a visit."""
+    code = models.CharField(max_length=30, unique=True, verbose_name="الكود")
+    description = models.CharField(max_length=150, blank=True, default='', verbose_name="الوصف")
+    percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'),
+                                  verbose_name="نسبة الخصم %")
+    amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'),
+                                 verbose_name="أو مبلغ ثابت")
+    valid_from = models.DateField(null=True, blank=True, verbose_name="يبدأ من")
+    valid_to = models.DateField(null=True, blank=True, verbose_name="ينتهي في")
+    max_uses = models.PositiveIntegerField(null=True, blank=True, verbose_name="أقصى عدد مرات")
+    used_count = models.PositiveIntegerField(default=0, verbose_name="مرات الاستخدام")
+    is_active = models.BooleanField(default=True, verbose_name="مفعّل")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "كود خصم"
+        verbose_name_plural = "أكواد الخصم"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.code
+
+    @property
+    def problem(self):
+        """Why the code cannot be used right now ('' = it can)."""
+        today = timezone.localdate()
+        if not self.is_active:
+            return 'الكود موقوف.'
+        if self.valid_from and today < self.valid_from:
+            return 'الكود لم يبدأ بعد.'
+        if self.valid_to and today > self.valid_to:
+            return 'الكود انتهت صلاحيته.'
+        if self.max_uses is not None and self.used_count >= self.max_uses:
+            return 'الكود استُخدم العدد المسموح.'
+        return ''
+
+    @property
+    def label(self):
+        if self.percent > 0:
+            return ('%f' % self.percent).rstrip('0').rstrip('.') + '%'
+        return ('%f' % self.amount).rstrip('0').rstrip('.') + ' ج.م'
+
+    def discount_on(self, base):
+        base = Decimal(base or 0)
+        if self.percent > 0:
+            off = base * self.percent / Decimal('100')
+        else:
+            off = self.amount
+        return max(Decimal('0.00'), min(off, base)).quantize(Decimal('0.01'))
+
+
 class SessionEvent(models.Model):
     """Timeline of what happened in a visit (shown on the session page and in history)."""
     KIND_CHOICES = [
@@ -447,6 +602,14 @@ class Booking(models.Model):
     status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_BOOKED,
                               db_index=True, verbose_name="الحالة")
     notes = models.CharField(max_length=255, blank=True, default='', verbose_name="ملاحظات")
+    # False = «معلق»: the slot is held but the customer has not confirmed yet.
+    is_confirmed = models.BooleanField(default=True, verbose_name="مؤكد")
+    # Money taken in advance (عربون). It is a small paid invoice of its own, and comes off
+    # the visit's bill when the customer arrives.
+    deposit_amount = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'),
+                                         verbose_name="العربون")
+    deposit_order = models.OneToOneField('sales.Order', on_delete=models.SET_NULL, null=True, blank=True,
+                                         related_name='workspace_booking_deposit')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     cancelled_reason = models.CharField(max_length=200, blank=True, default='')

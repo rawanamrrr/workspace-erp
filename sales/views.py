@@ -201,19 +201,40 @@ def pos_view(request):
     dine_in_tables = (Table.objects.filter(branch=active_warehouse, is_active=True)
                        .order_by('number') if active_warehouse else Table.objects.none())
 
-    # Build customer balance map for POS display. Calls each customer's own
-    # get_balance() directly instead of a hand-rolled reimplementation of its formula,
-    # so this dropdown can never drift from the balance the CRM profile page shows.
-    customer_balances = {c.id: round(float(c.get_balance()), 2) for c in customers}
+    # Build customer balance map for POS display. Customer.balances_for() is the same
+    # formula get_balance() uses (get_balance() is that method for one customer), so this
+    # dropdown can never drift from the balance the CRM profile page shows — it just does
+    # it for everyone in 3 queries instead of 4 per customer.
+    from crm.models import Customer as _Customer
+    customer_balances = {cid: round(float(bal), 2)
+                         for cid, bal in _Customer.balances_for(customers).items()}
+
+    # One query for the menu instead of three more per product (its category, its first
+    # picture and its stock row): with a 100-item menu that was 300 extra queries every
+    # time the cashier screen opened.
+    from django.db.models import OuterRef, Subquery
+    from products.models import ProductImage
+    pos_products = (
+        Product.objects.filter(is_active=True, is_raw_material=False)
+        .select_related('category', 'sub_unit')
+        .prefetch_related('price_breaks')
+        # Product.thumbnail reads this instead of querying (first picture only — the
+        # pictures are stored as base64 text, so the others are deliberately not loaded).
+        .annotate(thumb_data=Subquery(
+            ProductImage.objects.filter(product=OuterRef('pk'))
+            .order_by('order', 'created_at').values('image_data')[:1]))
+    )
 
     products_data = []
     if active_warehouse:
         # Fetch products and annotate with stock from the SELECTED warehouse
-        active_products = Product.objects.filter(is_active=True, is_raw_material=False).prefetch_related('price_breaks')
+        active_products = pos_products
+        stock_by_product = {}
+        for row in WarehouseStock.objects.filter(warehouse=active_warehouse).order_by('pk'):
+            stock_by_product.setdefault(row.product_id, row.quantity)
         for p in active_products:
             # Get stock for this specific warehouse
-            ws = WarehouseStock.objects.filter(product=p, warehouse=active_warehouse).first()
-            qty = ws.quantity if ws else 0
+            qty = stock_by_product.get(p.id, 0)
 
             # Always show the product (searchable/findable) — the "نفد" badge already
             # renders when stock_quantity <= 0. Whether it can actually be ADDED to the cart
@@ -222,7 +243,7 @@ def pos_view(request):
             products_data.append(p)
     else:
         # Fallback if no warehouse set up yet
-        products_data = Product.objects.filter(is_active=True, is_raw_material=False)
+        products_data = pos_products
     # ---------------------------------
 
     # Shift Info for POS Header — GLOBAL shift
@@ -2112,7 +2133,7 @@ def financial_statement(request):
     # strip sales back to box units so strips aren't overstated (Phase 4.2 fix).
     from .models import OrderItem
     total_cogs = sum(
-        (it.cogs for it in OrderItem.objects.filter(order__in=orders).select_related('product')),
+        (it.cogs for it in OrderItem.objects.filter(order__in=orders, is_void=False).select_related('product')),
         Decimal('0.00'),
     )
 
@@ -2341,6 +2362,9 @@ def delete_order_ajax(request):
                         reference=str(order.id),
                         note=f"إلغاء فاتورة مبيعات {item.sell_unit} #{order.id} - السبب: {reason}",
                     )
+                    from .services import restore_item_recipe
+                    restore_item_recipe(item, item.quantity, request.user,
+                                        f"إلغاء فاتورة مبيعات #{order.id} - السبب: {reason}")
                 
                 # 3. Reverse Financials
                 from .utils import reverse_order_financials
@@ -2509,6 +2533,8 @@ def edit_order_ajax(request):
                     reference=str(order.id),
                     note=f"عكس مخزون قبل تعديل الفاتورة #{order.id}",
                 )
+                from .services import restore_item_recipe   # the rebuild below deducts them again
+                restore_item_recipe(item, item.quantity, request.user, f"عكس مخزون قبل تعديل الفاتورة #{order.id}")
 
             # Remove prior OUT movements for this order to avoid duplication on re-issue.
             StockTransaction.objects.filter(

@@ -7,12 +7,13 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from . import billing
 from .models import (
     Booking, Plan, Session, SessionEvent, SessionLine, SessionPause, SessionSeat,
-    SessionSegment, Space, Subscription, SubscriptionLog,
+    SessionSegment, Space, Subscription, SubscriptionLog, SessionDeposit, DiscountCode,
 )
 
 SERVICE_CATEGORY_NAME = 'خدمات مساحة العمل'
@@ -20,6 +21,11 @@ SERVICE_CATEGORY_NAME = 'خدمات مساحة العمل'
 
 class WorkspaceError(Exception):
     """A rule was broken; the message is safe to show to the user (Arabic)."""
+
+
+class OverCapacity(WorkspaceError):
+    """The shared space would go over its seats. Not a hard stop: the screen asks the
+    employee, and if they agree the call is sent again with over_capacity=True."""
 
 
 # ── settings ────────────────────────────────────────────────────────────────────────────
@@ -198,21 +204,26 @@ def next_booking(space, after=None, within_minutes=None):
     return qs.order_by('start_at').first()
 
 
-def _check_room_for(space, people, *, ignore_session=None, ignore_booking=None):
-    """Raise if `people` more cannot enter `space` right now."""
+def _check_room_for(space, people, *, ignore_session=None, ignore_booking=None, over_capacity=False):
+    """Raise if `people` more cannot enter `space` right now. In a shared space, going over
+    the seats is only a warning (OverCapacity) that the employee may accept."""
     if not space.is_active:
         raise WorkspaceError('هذه المساحة غير مفعّلة.')
     if space.is_per_person:
         used = occupancy(space)
         if ignore_session is not None and ignore_session.space_id == space.pk:
             used -= ignore_session.people_count
+        if over_capacity:
+            return
         if used + people > space.capacity:
-            raise WorkspaceError('المساحة ممتلئة: %d من %d مقعد مشغول.' % (used, space.capacity))
+            raise OverCapacity('%s بها %d من %d، ودخول %d سيجعل العدد %d — أكثر من السعة. '
+                               'هل تريد إدخالهم رغم ذلك؟ (يُحتسب كل فرد كالمعتاد)'
+                               % (space.name, used, space.capacity, people, used + people))
         held = seats_held_now(space, ignore_booking)
         if used + held + people > space.capacity:
-            raise WorkspaceError('باقي المقاعد محجوزة الآن (%d مقعد محجوز، %d مشغول من %d). '
-                                 'لو صاحب الحجز لم يحضر سجّل «لم يحضر» لتحرير المقاعد.'
-                                 % (held, used, space.capacity))
+            raise OverCapacity('باقي المقاعد محجوزة الآن (%d محجوز، %d مشغول من %d). '
+                               'هل تريد إدخالهم رغم ذلك؟ وإذا لم يحضر صاحب الحجز فسجّل «لم يحضر».'
+                               % (held, used, space.capacity))
     else:
         other = Session.objects.filter(space=space, status__in=Session.RUNNING_STATUSES)
         if ignore_session is not None:
@@ -262,11 +273,11 @@ def _close_open_segments(session, at):
 
 @transaction.atomic
 def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
-             subscription=None, booking=None, notes=''):
+             subscription=None, booking=None, notes='', planned_minutes=None, over_capacity=False):
     # Lock the space row so two receptionists cannot both take the last seat / the same room.
     space = Space.objects.select_for_update().get(pk=space.pk)
     people = max(1, int(people or 1))
-    _check_room_for(space, people, ignore_booking=booking)
+    _check_room_for(space, people, ignore_booking=booking, over_capacity=over_capacity)
     if customer is not None:
         already = Session.objects.filter(customer=customer, status__in=Session.RUNNING_STATUSES).first()
         if already:
@@ -284,7 +295,8 @@ def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
     session = Session.objects.create(
         branch=branch, space=space, customer=customer, guest_name=(guest_name or '').strip(),
         started_at=now, order=order, subscription=subscription, booking=booking,
-        party_size=people, notes=(notes or '').strip(), opened_by=user)
+        party_size=people, notes=(notes or '').strip(), opened_by=user,
+        planned_minutes=_clean_planned(planned_minutes))
     _open_segment(session, space, now)
     seat_count = people if space.is_per_person else 1
     for i in range(seat_count):
@@ -294,6 +306,9 @@ def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
         booking.status = Booking.STATUS_CHECKED_IN
         booking.save(update_fields=['status'])
     _log(session, 'checkin', user, '%s — %d فرد' % (space.name, people))
+    from . import wifi
+    if wifi.enabled():
+        transaction.on_commit(lambda: wifi.create_for(session))
     return session
 
 
@@ -332,14 +347,14 @@ def resume(session, user):
 
 
 @transaction.atomic
-def move(session, new_space, user):
+def move(session, new_space, user, over_capacity=False):
     session = Session.objects.select_for_update().get(pk=session.pk)
     _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED)
     if new_space.pk == session.space_id:
         raise WorkspaceError('الجلسة موجودة في هذه المساحة بالفعل.')
     new_space = Space.objects.select_for_update().get(pk=new_space.pk)
     people = session.people_count if session.space.is_per_person else session.party_size
-    _check_room_for(new_space, people)
+    _check_room_for(new_space, people, over_capacity=over_capacity)
     now = timezone.now()
     old_name = session.space.name
     was_per_person = session.space.is_per_person
@@ -358,11 +373,12 @@ def move(session, new_space, user):
 
 
 @transaction.atomic
-def add_seat(session, user, label=''):
+def add_seat(session, user, label='', over_capacity=False):
     session = Session.objects.select_for_update().get(pk=session.pk)
     _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED)
     space = Space.objects.select_for_update().get(pk=session.space_id)
-    _check_room_for(space, 1, ignore_session=None if space.is_per_person else session)
+    _check_room_for(space, 1, ignore_session=None if space.is_per_person else session,
+                    over_capacity=over_capacity)
     session.party_size += 1
     session.save(update_fields=['party_size'])
     if space.is_per_person:
@@ -371,17 +387,67 @@ def add_seat(session, user, label=''):
     return session
 
 
+def _rate_windows(rates, start, end):
+    """[(window_start, window_end, rate)] of the space's special-price windows that touch
+    start..end, in local time (a window may run past midnight)."""
+    from datetime import datetime as _dt
+    tz = timezone.get_current_timezone()
+    out = []
+    day = timezone.localtime(start).date() - timedelta(days=1)
+    last = timezone.localtime(end).date()
+    while day <= last:
+        for r in rates:
+            days = r.day_list
+            if days and day.weekday() not in days:
+                continue
+            w_start = timezone.make_aware(_dt.combine(day, r.start_time), tz)
+            end_day = day + timedelta(days=1) if r.end_time <= r.start_time else day
+            w_end = timezone.make_aware(_dt.combine(end_day, r.end_time), tz)
+            if w_end > start and w_start < end:
+                out.append((w_start, w_end, r.hourly_rate))
+        day += timedelta(days=1)
+    return out
+
+
+def _split_by_rates(seg_start, seg_end, base_rate, rates):
+    """Cut one stretch of time into pieces, each with its hourly price."""
+    if not rates:
+        return [(seg_start, seg_end, base_rate)]
+    windows = _rate_windows(rates, seg_start, seg_end)
+    if not windows:
+        return [(seg_start, seg_end, base_rate)]
+    cuts = {seg_start, seg_end}
+    for w_start, w_end, _r in windows:
+        for t in (w_start, w_end):
+            if seg_start < t < seg_end:
+                cuts.add(t)
+    cuts = sorted(cuts)
+    pieces = []
+    for a, b in zip(cuts, cuts[1:]):
+        mid = a + (b - a) / 2
+        rate = next((r for ws, we, r in windows if ws <= mid < we), base_rate)
+        if pieces and pieces[-1][2] == rate and pieces[-1][1] == a:
+            pieces[-1] = (pieces[-1][0], b, rate)
+        else:
+            pieces.append((a, b, rate))
+    return pieces
+
+
 def _segments_for(session, until):
     out = []
+    rates_by_space = {}
     for seg in session.segments.select_related('space').all():
         end = seg.ended_at or until
         if end <= seg.started_at:
             continue
-        out.append(billing.Segment(
-            start=seg.started_at, end=end,
-            per_person=(seg.pricing_mode == Space.PRICING_PER_PERSON),
-            hourly_rate=seg.hourly_rate, day_rate=seg.day_rate,
-            space_type=seg.space.space_type, space_name=seg.space.name))
+        if seg.space_id not in rates_by_space:
+            rates_by_space[seg.space_id] = list(seg.space.rates.filter(is_active=True))
+        for start, stop, rate in _split_by_rates(seg.started_at, end, seg.hourly_rate, rates_by_space[seg.space_id]):
+            out.append(billing.Segment(
+                start=start, end=stop,
+                per_person=(seg.pricing_mode == Space.PRICING_PER_PERSON),
+                hourly_rate=rate, day_rate=seg.day_rate,
+                space_type=seg.space.space_type, space_name=seg.space.name))
     return out
 
 
@@ -466,10 +532,80 @@ def _use_subscription(session, minutes, user):
         return
     sub = Subscription.objects.select_for_update().get(pk=session.subscription_id)
     sub.minutes_used += minutes
-    sub.save(update_fields=['minutes_used'])
+    note = 'جلسة #%d' % session.pk
+    if sub.visits_total is not None and not session.visit_consumed:
+        # a visits package: the whole visit costs one visit, however long it was
+        sub.visits_used += 1
+        session.visit_consumed = True
+        Session.objects.filter(pk=session.pk).update(visit_consumed=True)
+        note += ' — زيارة %d من %d' % (sub.visits_used, sub.visits_total)
+    sub.save(update_fields=['minutes_used', 'visits_used'])
     SubscriptionLog.objects.create(subscription=sub, action=SubscriptionLog.ACTION_USE,
-                                   minutes_delta=minutes, session=session, user=user,
-                                   note='جلسة #%d' % session.pk)
+                                   minutes_delta=minutes, session=session, user=user, note=note)
+
+
+def time_discount_for(session, time_total):
+    """(amount, description) taken off a visit's time charge: the customer's standing price
+    break first, then the discount code on what is left."""
+    base = Decimal(time_total or 0)
+    off, why = Decimal('0.00'), []
+    customer = session.customer if session.customer_id else None
+    pct = getattr(customer, 'time_discount_percent', None) or Decimal('0.00')
+    if pct > 0 and base > 0:
+        part = (base * pct / Decimal('100')).quantize(billing.CENT)
+        off += part
+        why.append('خصم العميل %s%%' % ('%f' % pct).rstrip('0').rstrip('.'))
+    code = session.discount_code if session.discount_code_id else None
+    if code is not None and not code.problem and base - off > 0:
+        part = code.discount_on(base - off)
+        if part > 0:
+            off += part
+            why.append('كود %s (%s)' % (code.code, code.label))
+    return off, ' + '.join(why)
+
+
+@transaction.atomic
+def set_discount_code(session, user, text):
+    """Put a discount code on a visit (or take it off with an empty text). While the visit
+    runs it is only remembered; once the time is on the invoice it is applied at once."""
+    session = Session.objects.select_for_update().get(pk=session.pk)
+    text = (text or '').strip()
+    if session.status == Session.STATUS_CHECKOUT:
+        if session.order is None or not session.order.is_open:
+            raise WorkspaceError('تم دفع الفاتورة.')
+        code = _find_code(text) if text else None
+        order = session.order
+        old_off = session.time_discount_applied or Decimal('0.00')
+        if old_off > 0 and session.discount_code_id:
+            DiscountCode.objects.filter(pk=session.discount_code_id, used_count__gt=0).update(
+                used_count=F('used_count') - 1)
+        session.discount_code = code
+        new_off, _why = time_discount_for(session, session.time_amount)
+        fixed = order.discount if order.discount_type == 'fixed' else Decimal('0.00')
+        order.discount = max(Decimal('0.00'), (fixed or Decimal('0.00')) - old_off + new_off)
+        order.discount_type = 'fixed'
+        order.save(update_fields=['discount', 'discount_type'])
+        _recompute(order)
+        if code is not None and new_off > 0:
+            DiscountCode.objects.filter(pk=code.pk).update(used_count=F('used_count') + 1)
+        session.time_discount_applied = new_off
+        session.save(update_fields=['discount_code', 'time_discount_applied'])
+        _log(session, 'note', user, ('كود خصم: %s' % code.code) if code else 'إلغاء كود الخصم')
+        return session
+    _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED)
+    session.discount_code = _find_code(text) if text else None
+    session.save(update_fields=['discount_code'])
+    _log(session, 'note', user, ('كود خصم: %s' % session.discount_code.code) if session.discount_code else 'إلغاء كود الخصم')
+    return session
+
+
+def _find_code(text):
+    code = DiscountCode.objects.filter(code__iexact=text).first()
+    if code is None:
+        raise WorkspaceError('كود الخصم غير صحيح.')
+    if code.problem:
+        raise WorkspaceError(code.problem)
+    return code
 
 
 @transaction.atomic
@@ -518,6 +654,9 @@ def checkout(session, user, ended_at=None, reason=''):
     _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED)
     if session.order is None or not session.order.is_open:
         raise WorkspaceError('فاتورة الجلسة غير مفتوحة.')
+    if session.wifi_user:
+        from . import wifi
+        transaction.on_commit(lambda: wifi.remove_for(session))
     now = timezone.now()
     overridden = False
     if ended_at is not None and ended_at < now - timedelta(minutes=1):
@@ -579,6 +718,22 @@ def checkout(session, user, ended_at=None, reason=''):
             order.discount = discount
             order.discount_type = 'fixed'
             order.save(update_fields=['discount', 'discount_type'])
+    # The customer's own price break and/or a discount code: off the time charge only.
+    time_discount, _why = time_discount_for(session, total)
+    if time_discount > 0:
+        order.discount = (order.discount if order.discount_type == 'fixed' else Decimal('0.00')) + time_discount
+        order.discount_type = 'fixed'
+        order.save(update_fields=['discount', 'discount_type'])
+        if session.discount_code_id and not session.discount_code.problem:
+            DiscountCode.objects.filter(pk=session.discount_code_id).update(used_count=F('used_count') + 1)
+    session.time_discount_applied = time_discount
+    # Money already taken during the visit comes off the bill (before tax, so the amount
+    # the customer still owes drops by exactly what they paid).
+    deposit_net = paid_deposits(session)[1]
+    if deposit_net > 0:
+        order.discount = (order.discount if order.discount_type == 'fixed' else Decimal('0.00')) + deposit_net
+        order.discount_type = 'fixed'
+        order.save(update_fields=['discount', 'discount_type'])
     _recompute(order)
 
     session.status = Session.STATUS_CHECKOUT
@@ -625,13 +780,23 @@ def reopen(session, user):
     if refund and session.subscription_id:
         sub = Subscription.objects.select_for_update().get(pk=session.subscription_id)
         sub.minutes_used = max(0, sub.minutes_used - refund)
-        sub.save(update_fields=['minutes_used'])
+        if session.visit_consumed:
+            sub.visits_used = max(0, sub.visits_used - 1)
+            session.visit_consumed = False
+        sub.save(update_fields=['minutes_used', 'visits_used'])
         SubscriptionLog.objects.create(subscription=sub, action=SubscriptionLog.ACTION_REFUND_USE,
                                        minutes_delta=-refund, session=session, user=user,
                                        note='إعادة فتح جلسة #%d' % session.pk)
-    if session.cafe_discount_applied:
-        order.discount = Decimal('0.00')
+    deposit_net = paid_deposits(session)[1]
+    time_off = session.time_discount_applied or Decimal('0.00')
+    if session.cafe_discount_applied or deposit_net > 0 or time_off > 0:
+        # checkout() added these; it adds them again next time the visit ends
+        order.discount = max(Decimal('0.00'), (order.discount or Decimal('0.00'))
+                             - (session.cafe_discount_applied or Decimal('0.00')) - deposit_net - time_off)
         order.save(update_fields=['discount'])
+    if time_off > 0 and session.discount_code_id:
+        DiscountCode.objects.filter(pk=session.discount_code_id, used_count__gt=0).update(
+            used_count=F('used_count') - 1)
     _recompute(order)
     SessionPause.objects.create(session=session, started_at=ended, ended_at=now,
                                 reason='إعادة فتح بعد إنهاء', user=user)
@@ -640,6 +805,7 @@ def reopen(session, user):
     session.ended_at = None
     session.billed_minutes = session.covered_minutes = 0
     session.time_amount = session.cafe_discount_applied = Decimal('0.00')
+    session.time_discount_applied = Decimal('0.00')
     session.end_overridden = False
     session.end_override_reason = ''
     session.save()
@@ -717,7 +883,7 @@ def _validate_booking_window(space, start_at, end_at, people, exclude_id=None):
 
 @transaction.atomic
 def create_booking(*, space, start_at, end_at, user, customer=None, contact_name='',
-                   contact_phone='', title='', people=1, notes=''):
+                   contact_phone='', title='', people=1, notes='', confirmed=True):
     space = Space.objects.select_for_update().get(pk=space.pk)   # serialises competing bookings
     people = max(1, int(people or 1))
     if end_at <= timezone.now():
@@ -727,7 +893,68 @@ def create_booking(*, space, start_at, end_at, user, customer=None, contact_name
         space=space, customer=customer, contact_name=(contact_name or '').strip()[:120],
         contact_phone=(contact_phone or '').strip()[:30], title=(title or '').strip()[:150],
         start_at=start_at, end_at=end_at, people_count=people,
-        notes=(notes or '').strip()[:255], created_by=user)
+        notes=(notes or '').strip()[:255], created_by=user, is_confirmed=bool(confirmed))
+
+
+def booking_cost(booking):
+    """What the booked time will cost at today's price (the final bill follows the real time)."""
+    space = booking.space
+    minutes = max(0, int((booking.end_at - booking.start_at).total_seconds() // 60))
+    people = booking.people_count if space.is_per_person else 1
+    cost = billing.price(minutes, space.hourly_rate) * people
+    if space.day_rate and space.day_rate > 0:
+        cost = min(cost, Decimal(space.day_rate) * people)
+    return cost.quantize(billing.CENT)
+
+
+def confirm_booking(booking, user, confirmed=True):
+    if booking.status != Booking.STATUS_BOOKED:
+        raise WorkspaceError('الحجز «%s».' % booking.get_status_display())
+    booking.is_confirmed = bool(confirmed)
+    booking.save(update_fields=['is_confirmed'])
+    return booking
+
+
+def booking_deposit_paid(booking):
+    order = booking.deposit_order if booking.deposit_order_id else None
+    return order is not None and not order.is_open and (order.close_type or '') != ''
+
+
+@transaction.atomic
+def start_booking_deposit(booking, user, branch, amount):
+    """Prepare a small invoice for the booking's عربون (what the customer hands over, tax
+    included). It is paid like any invoice and comes off the visit's bill on arrival."""
+    booking = Booking.objects.select_for_update().get(pk=booking.pk)
+    if booking.status != Booking.STATUS_BOOKED:
+        raise WorkspaceError('الحجز «%s».' % booking.get_status_display())
+    if booking_deposit_paid(booking):
+        raise WorkspaceError('تم دفع عربون لهذا الحجز بالفعل.')
+    try:
+        amount = Decimal(str(amount)).quantize(billing.CENT)
+    except Exception:
+        raise WorkspaceError('اكتب مبلغ العربون.')
+    if amount <= 0:
+        raise WorkspaceError('اكتب مبلغ العربون.')
+    old = booking.deposit_order if booking.deposit_order_id else None
+    if old is not None:           # prepared earlier and never paid
+        booking.deposit_order = None
+        booking.save(update_fields=['deposit_order'])
+        for item in old.items.all():
+            _remove_invoice_line(item)
+        old.delete()
+    note = 'عربون حجز #%d — %s' % (booking.pk, booking.space.name)
+    order = open_invoice(branch, user, booking.customer)
+    item = _add_invoice_line(order, deposit_product(), 1, amount, note=note, user=user)
+    _recompute(order)
+    if order.total_amount != amount and order.total_amount > 0:
+        net = (amount * amount / order.total_amount).quantize(billing.CENT)
+        _remove_invoice_line(item)
+        _add_invoice_line(order, deposit_product(), 1, net, note=note, user=user)
+        _recompute(order)
+    booking.deposit_order = order
+    booking.deposit_amount = order.total_amount
+    booking.save(update_fields=['deposit_order', 'deposit_amount'])
+    return booking
 
 
 @transaction.atomic
@@ -756,12 +983,49 @@ def cancel_booking(booking, user, reason='', no_show=False):
     return booking
 
 
-def check_in_booking(booking, user, branch):
+MAX_PLANNED_MINUTES = 24 * 60
+
+
+def _clean_planned(minutes):
+    """A planned visit length in whole minutes, or None for an open-ended visit."""
+    try:
+        minutes = int(minutes or 0)
+    except (TypeError, ValueError):
+        return None
+    return min(minutes, MAX_PLANNED_MINUTES) if minutes > 0 else None
+
+
+@transaction.atomic
+def extend_plan(session, user, minutes):
+    """Push the expected end of a running visit later (the person decided to stay longer).
+    Counted from the planned end, or from now if that has already passed."""
+    if session.status not in Session.RUNNING_STATUSES:
+        raise WorkspaceError('الجلسة ليست جارية.')
+    minutes = _clean_planned(minutes)
+    if not minutes:
+        raise WorkspaceError('حدد مدة التمديد.')
+    now = timezone.now()
+    base = max(session.planned_end or now, now)
+    total = int(round((base + timedelta(minutes=minutes) - session.started_at).total_seconds() / 60))
+    session.planned_minutes = min(max(total, 1), MAX_PLANNED_MINUTES)
+    session.save(update_fields=['planned_minutes'])
+    _log(session, 'note', user, 'تمديد الوقت المتوقع %d دقيقة — حتى %s' % (
+        minutes, timezone.localtime(session.planned_end).strftime('%H:%M')))
+    return session
+
+
+def check_in_booking(booking, user, branch, over_capacity=False):
     if booking.status != Booking.STATUS_BOOKED:
         raise WorkspaceError('الحجز «%s».' % booking.get_status_display())
-    return check_in(branch=branch, space=booking.space, user=user, customer=booking.customer,
-                    guest_name=booking.contact_name or booking.title, people=booking.people_count,
-                    booking=booking, notes=booking.notes)
+    session = check_in(branch=branch, space=booking.space, user=user, customer=booking.customer,
+                       guest_name=booking.contact_name or booking.title, people=booking.people_count,
+                       booking=booking, notes=booking.notes, over_capacity=over_capacity)
+    if booking_deposit_paid(booking):
+        # the عربون was paid in advance: it comes off this visit's bill like any part payment
+        order = booking.deposit_order
+        SessionDeposit.objects.get_or_create(order=order, defaults={
+            'session': session, 'amount': order.total_amount, 'net': order.subtotal_amount, 'user': user})
+    return session
 
 
 # ── plans and subscriptions ─────────────────────────────────────────────────────────────
@@ -785,7 +1049,9 @@ def sell_plan(*, customer, plan, user, branch, space=None, start_date=None):
     sub = Subscription.objects.create(
         customer=customer, plan=plan, space=space, start_date=start,
         end_date=start + timedelta(days=max(plan.validity_days, 1) - 1),
-        minutes_total=plan.included_minutes, price_paid=plan.price,
+        minutes_total=None if plan.plan_type == Plan.TYPE_VISITS else plan.included_minutes,
+        visits_total=plan.included_visits if plan.plan_type == Plan.TYPE_VISITS else None,
+        price_paid=plan.price,
         cafe_discount_percent=plan.cafe_discount_percent, order=order, created_by=user)
     SubscriptionLog.objects.create(subscription=sub, action=SubscriptionLog.ACTION_PURCHASE, user=user,
                                    note='%s — %s ج.م' % (plan.name, plan.price))
@@ -903,3 +1169,64 @@ def renew_subscription(subscription, user, branch):
     SubscriptionLog.objects.create(subscription=old, action=SubscriptionLog.ACTION_RENEW, user=user,
                                    note='تم التجديد باشتراك #%d' % new.pk)
     return new, order
+
+
+# ── paying part of the bill while the visit goes on ────────────────────────────────────
+def deposit_product():
+    return _service_product('WS-DEPOSIT', 'دفعة من حساب الجلسة')
+
+
+def paid_deposits(session):
+    """(gross, net) of the money already taken for this visit."""
+    gross = net = Decimal('0.00')
+    for d in session.deposits.select_related('order'):
+        if d.is_paid:
+            gross += d.amount
+            net += d.net
+    return gross, net
+
+
+def _drop_unpaid_deposits(session):
+    """A deposit whose invoice was never paid (the cashier backed out) is thrown away."""
+    for d in session.deposits.select_related('order'):
+        if d.is_paid:
+            continue
+        order = d.order
+        for item in order.items.all():
+            _remove_invoice_line(item)
+        d.delete()
+        order.delete()
+
+
+@transaction.atomic
+def start_deposit(session, user, amount):
+    """Prepare a small invoice for `amount` (what the customer hands over, tax included).
+    It is paid like any other invoice; until then it changes nothing on the visit."""
+    session = Session.objects.select_for_update().get(pk=session.pk)
+    _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED)
+    try:
+        amount = Decimal(str(amount)).quantize(billing.CENT)
+    except Exception:
+        raise WorkspaceError('اكتب المبلغ المدفوع.')
+    if amount <= 0:
+        raise WorkspaceError('اكتب المبلغ المدفوع.')
+    _drop_unpaid_deposits(session)
+    order = open_invoice(session.branch, user, session.customer)
+    item = _add_invoice_line(order, deposit_product(), 1, amount, note='جلسة #%d' % session.pk, user=user)
+    _recompute(order)
+    if order.total_amount != amount and order.total_amount > 0:
+        # Tax is added on top here: price the line so that the customer pays exactly `amount`.
+        net = (amount * amount / order.total_amount).quantize(billing.CENT)
+        _remove_invoice_line(item)
+        _add_invoice_line(order, deposit_product(), 1, net, note='جلسة #%d' % session.pk, user=user)
+        _recompute(order)
+    # Never take more than the visit has cost so far.
+    pv = preview(session)
+    time_ids = set(session.lines.values_list('order_item_id', flat=True))
+    cafe = sum((i.subtotal for i in session.order.items.filter(is_void=False) if i.pk not in time_ids),
+               Decimal('0.00')) if session.order else Decimal('0.00')
+    already = paid_deposits(session)[1]
+    if order.subtotal_amount > pv['time_total'] + cafe - already + Decimal('0.01'):
+        raise WorkspaceError('المبلغ أكبر من حساب الجلسة حتى الآن.')
+    return SessionDeposit.objects.create(session=session, order=order, amount=order.total_amount,
+                                         net=order.subtotal_amount, user=user)

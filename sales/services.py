@@ -41,29 +41,88 @@ def _deduct_recipe(recipe, qty, warehouse, user, order, product_name):
     item — expanding any SubRecipe rows (e.g. "عجينة") into their own ingredients too,
     scaled by both the sub-recipe's quantity-per-item and the line quantity sold.
     Never blocks the sale: a cafe still serves the item even if an ingredient runs short.
+    Returns the total cost of the ingredients used.
     """
+    total_cost = Decimal('0')
+    for amount, ingredient, note in _recipe_needs(recipe, qty, product_name):
+        try:
+            unit_cost = issue_stock(ingredient, warehouse, amount, user=user, reference=str(order.id),
+                                    note=note, allow_negative=True)
+            total_cost += (unit_cost or Decimal('0')) * amount
+        except ValueError:
+            pass
+    return total_cost
+
+
+def _recipe_needs(recipe, qty, product_name):
+    """(amount, ingredient, note) for every ingredient `qty` units of a recipe use,
+    with sub-recipes expanded."""
     for ri in recipe.items.select_related('ingredient', 'sub_recipe').all():
         if ri.ingredient_id:
-            try:
-                issue_stock(
-                    ri.ingredient, warehouse, ri.base_quantity * qty,
-                    user=user, reference=str(order.id),
-                    note=f"استهلاك وصفة: {product_name}",
-                    allow_negative=True,
-                )
-            except ValueError:
-                pass
+            yield ri.base_quantity * qty, ri.ingredient, f"استهلاك وصفة: {product_name}"
         elif ri.sub_recipe_id:
             for sub_item in ri.sub_recipe.items.select_related('ingredient').all():
-                try:
-                    issue_stock(
-                        sub_item.ingredient, warehouse, sub_item.base_quantity * ri.quantity * qty,
-                        user=user, reference=str(order.id),
-                        note=f"استهلاك وصفة فرعية ({ri.sub_recipe.name}): {product_name}",
-                        allow_negative=True,
-                    )
-                except ValueError:
-                    pass
+                yield (sub_item.base_quantity * ri.quantity * qty, sub_item.ingredient,
+                       f"استهلاك وصفة فرعية ({ri.sub_recipe.name}): {product_name}")
+
+
+def _item_recipes(item):
+    """The recipe of the item itself plus those of its chosen add-ons, with a label each."""
+    from restaurant.models import Recipe
+    recipe = Recipe.for_product(item.product, size_id=item.variant.size_id if item.variant_id else None)
+    if recipe:
+        yield recipe, item.product.name
+    for mod in (item.modifiers or []):
+        mod_id = mod.get('id') if isinstance(mod, dict) else None
+        mod_recipe = Recipe.for_modifier(mod_id) if mod_id else None
+        if mod_recipe:
+            yield mod_recipe, f"{item.product.name} — {mod.get('option', '')}"
+
+
+def deduct_item_recipe(item, user):
+    """Consume a sold item's recipe ingredients (and those of its add-ons) at the moment
+    of sale. There is no kitchen screen any more to do it on «جاهز», so this runs when the
+    line is added to the invoice. Idempotent via recipe_deducted. When the item has no cost
+    of its own (made to order), its cost becomes the ingredients' cost, so the profit
+    reports and the cost-of-goods entry are right."""
+    if item.recipe_deducted or item.is_void or not item.product_id or not item.order.warehouse_id:
+        return
+    cost = Decimal('0')
+    for recipe, label in _item_recipes(item):
+        cost += _deduct_recipe(recipe, item.quantity, item.order.warehouse, user, item.order, label)
+    item.recipe_deducted = True
+    fields = ['recipe_deducted']
+    if cost > 0 and not item.cost_price and item.quantity:
+        item.cost_price = (cost / item.quantity).quantize(Decimal('0.01'))
+        fields.append('cost_price')
+    item.save(update_fields=fields)
+
+
+def restore_item_stock(item, qty, user, reason=''):
+    """Put back what selling `qty` of this line took out: the product itself and, when
+    it was made from a recipe, its ingredients. Used when a line or an invoice is cancelled."""
+    from products.inventory_services import restore_stock
+    warehouse = item.order.warehouse
+    if not warehouse or not item.product_id or not qty:
+        return
+    ref = str(item.order_id)
+    note = f"إلغاء صنف من الفاتورة #{item.order_id}" + (f" — {reason}" if reason else '')
+    restore_stock(item.product, warehouse, qty, user=user, reference=ref, note=note)
+    if item.variant_id:
+        item.variant.stock_quantity = item.variant.stock_quantity + qty
+        item.variant.save(update_fields=['stock_quantity'])
+    restore_item_recipe(item, qty, user, note)
+
+
+def restore_item_recipe(item, qty, user, note):
+    """Return the ingredients selling `qty` of this line used (only if they were taken)."""
+    from products.inventory_services import restore_stock
+    warehouse = item.order.warehouse
+    if not item.recipe_deducted or not warehouse or not qty:
+        return
+    for recipe, label in _item_recipes(item):
+        for amount, ingredient, _ in _recipe_needs(recipe, qty, label):
+            restore_stock(ingredient, warehouse, amount, user=user, reference=str(item.order_id), note=note)
 
 
 def _to_decimal(v, default='0'):
@@ -201,7 +260,7 @@ def issue_cart_items(order, cart_items, warehouse, user, applied_deal=None, note
                 allow_negative=True,
             )
 
-            OrderItem.objects.create(
+            sold = OrderItem.objects.create(
                 order=order, product=product, variant=variant, quantity=qty, price=price,
                 sell_unit=sell_unit, cost_price=item_cost_price,
                 serial_number=(item.get('serial_number') or '')[:100],
@@ -209,12 +268,7 @@ def issue_cart_items(order, cart_items, warehouse, user, applied_deal=None, note
                 modifiers=item.get('modifiers') or [],
                 note=(item.get('note') or '').strip(),
             )
-
-            # Recipe ingredients are NOT deducted here — the kitchen hasn't actually made
-            # the item yet. They're deducted once, when kitchen_status is set to "جاهز"
-            # (see restaurant/views.py kds_set_status/kds_set_order_status), so raw
-            # material stock reflects what's actually been consumed, not what's merely
-            # been ordered.
+            deduct_item_recipe(sold, user)     # ingredients go at the moment of sale
 
             line_total = qty * price
             subtotal += line_total
@@ -260,7 +314,7 @@ def issue_cart_items(order, cart_items, warehouse, user, applied_deal=None, note
             allow_negative=allow_negative_stock or is_menu_item,
         )
 
-        OrderItem.objects.create(
+        sold = OrderItem.objects.create(
             order=order, product=product, quantity=qty, price=price,
             sell_unit=sell_unit, cost_price=item_cost_price,
             serial_number=(item.get('serial_number') or '')[:100],
@@ -268,11 +322,7 @@ def issue_cart_items(order, cart_items, warehouse, user, applied_deal=None, note
             modifiers=item.get('modifiers') or [],
             note=(item.get('note') or '').strip(),
         )
-
-        # Recipe ingredients are NOT deducted here — the kitchen hasn't actually made the
-        # item yet. They're deducted once, when kitchen_status is set to "جاهز" (see
-        # restaurant/views.py kds_set_status/kds_set_order_status), so raw material stock
-        # reflects what's actually been consumed, not what's merely been ordered.
+        deduct_item_recipe(sold, user)     # ingredients go at the moment of sale
 
         line_total = qty * price
         subtotal += line_total

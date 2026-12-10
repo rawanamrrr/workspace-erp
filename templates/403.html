@@ -5,7 +5,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>غير مصرح (403) | النظام</title>
-    <script src="/static/vendor/js/tailwind.js"></script>
     <link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap');
@@ -24,6 +23,7 @@
         .modal-enter { opacity: 0; transform: scale(0.9) translateY(20px); }
         .modal-enter-active { opacity: 1; transform: scale(1) translateY(0); transition: all 0.3s ease-out; }
     </style>
+    <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body class="bg-slate-50 flex items-center justify-center min-h-screen selection:bg-indigo-200 overflow-x-hidden">
     <!-- Background Patterns -->
@@ -104,26 +104,6 @@
                             <span class="font-bold text-slate-700">نقطة البيع (الكاشير)</span>
                         </div>
                         <a href="{% url 'pos_view' %}" class="text-xs bg-emerald-500 text-white px-3 py-1 rounded-lg font-bold hover:bg-emerald-600 transition">دخول</a>
-                    </div>
-                    {% endif %}
-
-                    {% if request.user|can_access:"waiter:view" or su %}
-                    <div class="p-4 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-                        <div class="flex items-center gap-3">
-                            <span class="w-8 h-8 bg-teal-100 text-teal-600 rounded-lg flex items-center justify-center"><i class="fas fa-chair"></i></span>
-                            <span class="font-bold text-slate-700">الويتر</span>
-                        </div>
-                        <a href="{% url 'restaurant:waiter_tables' %}" class="text-xs bg-teal-500 text-white px-3 py-1 rounded-lg font-bold hover:bg-teal-600 transition">دخول</a>
-                    </div>
-                    {% endif %}
-
-                    {% if request.user|can_access:"kitchen:view" or su %}
-                    <div class="p-4 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
-                        <div class="flex items-center gap-3">
-                            <span class="w-8 h-8 bg-orange-100 text-orange-600 rounded-lg flex items-center justify-center"><i class="fas fa-kitchen-set"></i></span>
-                            <span class="font-bold text-slate-700">المطبخ</span>
-                        </div>
-                        <a href="{% url 'restaurant:kds' %}" class="text-xs bg-orange-500 text-white px-3 py-1 rounded-lg font-bold hover:bg-orange-600 transition">دخول</a>
                     </div>
                     {% endif %}
 

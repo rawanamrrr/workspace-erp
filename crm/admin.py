@@ -53,5 +53,5 @@ class CustomerAdmin(admin.ModelAdmin):
             return f"{balance} (عليه)"
         elif balance < 0:
             return f"{abs(balance)} (له)"
-        return "0 (خالص)"
+        return "0 (مسدَّد)"
     get_balance_display.short_description = "رصيد الحساب"

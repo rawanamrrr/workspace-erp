@@ -14,6 +14,11 @@
         } catch (e) {
             return {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'};
         }
+        if (body.status === 'confirm' && !(data && data.over_capacity)) {   // e.g. shared space over its seats: the employee decides
+            if (await wsConfirm('أكثر من السعة', body.message, 'نعم، أدخِلهم'))
+                return wsPost(url, Object.assign({}, data || {}, {over_capacity: true}));
+            return {status: 'error', message: 'لم يتم تسجيل الدخول.'};
+        }
         if (!body.status) body.status = res.ok ? 'ok' : 'error';
         if (body.status !== 'ok' && !body.message) body.message = body.error || 'حدث خطأ غير متوقع.';
         return body;
@@ -40,6 +45,88 @@
             inputValidator: (v) => (required !== false && !String(v || '').trim()) ? 'هذا الحقل مطلوب' : undefined,
         });
         return res.isConfirmed ? String(res.value || '').trim() : null;
+    }
+
+    // Pay a whole invoice right here (subscription sale / renewal): pick how it was paid,
+    // or «آجل» to put it on the customer's account. Returns true once it is recorded.
+    /* Entry ticket: print it from a hidden frame, then carry on. Resolves when the print
+       dialog closes (or straight away when the setting is off and there is no url). */
+    function wsPrintTicket(url) {
+        if (!url) return Promise.resolve();
+        return new Promise(resolve => {
+            const f = document.createElement('iframe');
+            f.style.cssText = 'position:fixed;width:0;height:0;border:0;left:-9999px';
+            let done = false;
+            const finish = () => { if (!done) { done = true; resolve(); } };
+            f.onload = () => {
+                try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {}
+                setTimeout(finish, 300);
+            };
+            setTimeout(finish, 8000);  // never hold up the screen if the page fails to load
+            f.src = url;
+            document.body.appendChild(f);
+        });
+    }
+
+    async function wsPayOrder(orderId, total, customerId, title, onVisit) {
+        if (onVisit) {   // the customer is inside: it went on their visit bill, paid with it at the end
+            await Swal.fire({icon: 'success', title: 'أُضيف إلى حساب زيارته', text: 'العميل موجود بالداخل حالياً — يُدفع المبلغ مع حسابه من الاستقبال.', confirmButtonColor: '#0d9488'});
+            return true;
+        }
+        // Cash: the receptionist types what the customer handed over and sees the change to
+        // give back from the drawer. Only the bill's own amount is recorded — the change never
+        // becomes credit on the customer's account.
+        const r = await Swal.fire({
+            title: title || 'الدفع',
+            html: '<div class="text-2xl font-black mb-3">' + wsMoney(total) + ' ج</div>'
+                + '<select id="ws-pay-method" class="swal2-select" style="display:flex;width:80%;margin:0 auto 12px">'
+                + '<option value="cash">كاش</option><option value="visa">فيزا</option><option value="wallet">محفظة</option>'
+                + '<option value="instapay">إنستا باي</option><option value="cl">آجل (على حساب العميل)</option></select>'
+                + '<div id="ws-pay-cash"><label class="block text-sm font-bold text-gray-600 mb-1">المبلغ المستلم من العميل</label>'
+                + '<input id="ws-pay-received" type="number" min="0" step="any" dir="ltr" class="swal2-input" style="margin:0 auto;width:80%" placeholder="' + wsMoney(total) + '">'
+                + '<div id="ws-pay-change" class="mt-3 text-lg font-black"></div></div>',
+            didOpen: () => {
+                const m = document.getElementById('ws-pay-method'), inp = document.getElementById('ws-pay-received'),
+                      out = document.getElementById('ws-pay-change'), box = document.getElementById('ws-pay-cash');
+                const upd = () => {
+                    box.style.display = m.value === 'cash' ? '' : 'none';
+                    const got = parseFloat(inp.value);
+                    if (!inp.value || isNaN(got)) { out.textContent = ''; return; }
+                    const diff = Math.round((got - total) * 100) / 100;
+                    out.className = 'mt-3 text-lg font-black ' + (diff >= 0 ? 'text-teal-700' : 'text-red-600');
+                    out.textContent = diff >= 0 ? 'الباقي للعميل: ' + wsMoney(diff) + ' ج' : 'المبلغ أقل من الفاتورة بـ ' + wsMoney(-diff) + ' ج';
+                };
+                m.addEventListener('change', upd); inp.addEventListener('input', upd);
+                setTimeout(() => inp.focus(), 50);
+            },
+            preConfirm: () => {
+                const m = document.getElementById('ws-pay-method').value, v = document.getElementById('ws-pay-received').value;
+                if (m === 'cash' && v && parseFloat(v) < total) {
+                    Swal.showValidationMessage('المبلغ المستلم أقل من الفاتورة — اختر «آجل» للمتبقي أو سجّل دفعة جزئية.');
+                    return false;
+                }
+                return m;
+            },
+            showCancelButton: true, confirmButtonText: 'تسجيل الدفع', cancelButtonText: 'لاحقاً', confirmButtonColor: '#0d9488',
+        });
+        if (!r.isConfirmed) return false;
+        const form = {close_type: r.value, received_amount: r.value === 'cl' ? '0' : String(total)};
+        if (r.value === 'cl' && customerId) form.customer_id = String(customerId);
+        let body;
+        try {
+            const res = await fetch('/restaurant/order/' + orderId + '/close/', {
+                method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                body: new URLSearchParams(form),
+            });
+            body = await res.json();
+        } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+        if (body.status !== 'ok') { await Swal.fire({icon: 'error', title: 'لم يُسجَّل الدفع', text: body.message || ''}); return false; }
+        if (!body.invoice_printed_directly) {
+            const p = await Swal.fire({icon: 'success', title: 'تم الدفع', showCancelButton: true,
+                confirmButtonText: 'طباعة الفاتورة', cancelButtonText: 'حسناً', confirmButtonColor: '#0d9488'});
+            if (p.isConfirmed) window.open('/sales/invoice/' + orderId + '/?style=thermal&autoprint=1', '_blank');
+        }
+        return true;
     }
 
     async function wsConfirm(title, text, confirmText, danger) {

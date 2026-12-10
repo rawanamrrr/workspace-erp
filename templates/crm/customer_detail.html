@@ -115,6 +115,48 @@
         </div>
     </div>
 
+    <!-- Workspace history: visits, hours, packages -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div class="p-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between gap-2">
+            <h3 class="font-bold text-gray-800"><i class="fa-solid fa-couch text-teal-600 ml-1"></i> زياراته لمساحة العمل</h3>
+            {% if customer.time_discount_percent > 0 %}<span class="text-xs font-bold text-violet-700 bg-violet-50 rounded-full px-3 py-1">خصم خاص على الوقت {{ customer.time_discount_percent|floatformat:"-2" }}%</span>{% endif %}
+        </div>
+        <div class="p-4 grid grid-cols-2 md:grid-cols-5 gap-3 text-center">
+            <div><div class="text-xs text-gray-500">عدد الزيارات</div><div class="text-xl font-bold text-gray-800">{{ ws.visits }}</div></div>
+            <div><div class="text-xs text-gray-500">إجمالي الساعات</div><div class="text-xl font-bold text-gray-800" dir="ltr">{{ ws.hours }}</div></div>
+            <div><div class="text-xs text-gray-500">مدفوع عن الوقت</div><div class="text-xl font-bold text-gray-800">{{ ws.time_paid|floatformat:2 }}</div></div>
+            <div><div class="text-xs text-gray-500">أول زيارة</div><div class="text-base font-bold text-gray-800">{% if ws.first %}{{ ws.first|date:"Y-m-d" }}{% else %}-{% endif %}</div></div>
+            <div><div class="text-xs text-gray-500">آخر زيارة</div><div class="text-base font-bold text-gray-800">{% if ws.last %}{{ ws.last|date:"Y-m-d" }}{% else %}-{% endif %}</div></div>
+        </div>
+        {% if customer.notes %}
+        <div class="px-4 pb-3"><div class="rounded-lg bg-amber-50 border border-amber-100 text-amber-900 text-sm px-3 py-2"><b>ملاحظات:</b> {{ customer.notes|linebreaksbr }}</div></div>
+        {% endif %}
+        {% if ws.subs %}
+        <div class="px-4 pb-3">
+            <div class="text-xs font-bold text-gray-500 mb-1">الباقات والاشتراكات</div>
+            <div class="flex flex-wrap gap-2">
+                {% for s in ws.subs %}
+                <a href="{% url 'workspace:subscription_detail' s.pk %}" class="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-bold text-gray-700 hover:bg-gray-50">
+                    {{ s.plan.name }} · <span class="{% if s.is_usable %}text-teal-700{% else %}text-gray-400{% endif %}">{{ s.state_label }}</span> · متبقي {{ s.left_label }} · حتى {{ s.end_date|date:"Y-m-d" }}
+                </a>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+        {% if ws.recent %}
+        <div class="overflow-x-auto border-t border-gray-100">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 text-xs text-gray-500"><tr><th class="px-4 py-2 text-right">التاريخ</th><th class="px-4 py-2 text-right">المكان</th><th class="px-4 py-2 text-right">الحالة</th><th class="px-4 py-2 text-right">حساب الوقت</th></tr></thead>
+                <tbody class="divide-y divide-gray-50">
+                    {% for v in ws.recent %}
+                    <tr><td class="px-4 py-2" dir="ltr">{{ v.started_at|date:"Y-m-d g:i A" }}</td><td class="px-4 py-2">{{ v.space.name }}</td><td class="px-4 py-2">{{ v.get_status_display }}</td><td class="px-4 py-2 font-bold">{{ v.time_amount|floatformat:2 }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+
     <!-- Saved Orders (recurring) — Phase 6.11 -->
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
         <div class="p-4 border-b border-gray-100 bg-gray-50 flex items-center gap-2">

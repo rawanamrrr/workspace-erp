@@ -16,12 +16,12 @@
     {% endif %}
 
     <p class="text-sm text-gray-500 bg-gray-50 border rounded-xl p-3 mb-4">
-        لو حددت خامات هنا، كل مرة يتم اختيار "{{ modifier.name }}" مع أي طلب هيتم خصم الكمية دي من رصيد المخزون تلقائياً — بنفس طريقة خصم وصفة الصنف الأساسي، وقت ما الطلب يتحدد "جاهز" في شاشة المطبخ.
+        عند تحديد خامات هنا، في كل مرة يتم اختيار "{{ modifier.name }}" مع أي طلب تُخصم هذه الكمية من رصيد المخزون تلقائياً — بنفس طريقة خصم وصفة الصنف الأساسي، عند إتمام البيع.
     </p>
 
     {% if recipe %}
     <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-4 flex items-center justify-between">
-        <span class="text-sm text-amber-800">هذه الإضافة لها وصفة مفعّلة حالياً — اختيارها بيخصم الخامات تلقائياً.</span>
+        <span class="text-sm text-amber-800">هذه الإضافة لها وصفة مفعّلة حالياً — اختيارها يخصم الخامات تلقائياً.</span>
         <form method="post" onsubmit="return confirm('تأكيد إلغاء وصفة الإضافة؟');">
             {% csrf_token %}
             <input type="hidden" name="action" value="remove_recipe">

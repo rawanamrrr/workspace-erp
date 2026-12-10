@@ -39,8 +39,8 @@
     <div class="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p class="text-sm font-bold text-amber-900"><i class="fa-solid fa-receipt ml-1"></i> تم إنهاء الجلسة وإضافة الوقت للفاتورة — بانتظار الدفع.</p>
         {% if order and can_order %}
-        <a href="{% url 'restaurant:waiter_order_no_table' order.pk %}" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black text-center">
-            <i class="fa-solid fa-cash-register ml-1"></i> الذهاب للدفع
+        <a href="{% url 'workspace:bookings' %}" class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-black text-center">
+            <i class="fa-solid fa-cash-register ml-1"></i> الدفع من الاستقبال
         </a>
         {% endif %}
     </div>
@@ -57,7 +57,7 @@
                         <p class="text-[11px] font-black text-gray-400 mb-1">الوقت المحسوب</p>
                         <p class="text-4xl font-black tabular-nums {% if session.status == 'active' %}text-teal-700{% else %}text-gray-500{% endif %}" dir="ltr" x-text="wsClock(seconds)"></p>
                         <p class="text-[11px] font-bold text-gray-400 mt-1">
-                            دخول {{ session.started_at|date:"H:i" }}{% if session.ended_at %} · خروج {{ session.ended_at|date:"H:i" }}{% endif %}
+                            دخول {{ session.started_at|date:"g:i A" }}{% if session.ended_at %} · خروج {{ session.ended_at|date:"g:i A" }}{% endif %}
                             <span class="block">{{ session.started_at|date:"Y-m-d" }}</span>
                         </p>
                     </div>
@@ -88,8 +88,8 @@
                 {% if session.is_running %}
                 <div class="mt-5 pt-4 border-t border-gray-100 flex flex-wrap gap-2">
                     {% if can_order and order %}
-                    <a href="{% url 'restaurant:waiter_order_no_table' order.pk %}" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black flex items-center gap-1.5">
-                        <i class="fa-solid fa-mug-hot text-xs"></i> طلب من الكافيه
+                    <a href="{% url 'workspace:bookings' %}" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black flex items-center gap-1.5">
+                        <i class="fa-solid fa-mug-hot text-xs"></i> طلب كافيه من الاستقبال
                     </a>
                     {% endif %}
                     {% if can_checkin %}
@@ -130,7 +130,7 @@
                 {% if open_pause %}
                 <p class="mt-3 text-xs font-bold text-gray-600 bg-gray-50 rounded-xl px-3 py-2">
                     <i class="fa-solid fa-pause text-gray-400 ml-1"></i>
-                    متوقفة منذ {{ open_pause.started_at|date:"H:i" }} — السبب: {{ open_pause.reason }}
+                    متوقفة منذ {{ open_pause.started_at|date:"g:i A" }} — السبب: {{ open_pause.reason }}
                 </p>
                 {% endif %}
             </div>
@@ -231,7 +231,7 @@
                 {% if session.booking %}
                 <p class="text-[11px] font-bold text-violet-700 bg-violet-50 rounded-xl px-3 py-2">
                     <i class="fa-solid fa-calendar-check ml-1"></i>
-                    حجز {{ session.booking.start_at|date:"H:i" }}–{{ session.booking.end_at|date:"H:i" }}{% if session.booking.title %} · {{ session.booking.title }}{% endif %}
+                    حجز {{ session.booking.start_at|date:"g:i A" }}–{{ session.booking.end_at|date:"g:i A" }}{% if session.booking.title %} · {{ session.booking.title }}{% endif %}
                 </p>
                 {% endif %}
                 {% if session.notes %}<p class="text-xs font-bold text-gray-500 bg-gray-50 rounded-xl px-3 py-2">{{ session.notes }}</p>{% endif %}
@@ -254,7 +254,7 @@
                         <span class="mt-1 w-2 h-2 rounded-full shrink-0
                             {% if ev.kind == 'pause' %}bg-gray-400{% elif ev.kind == 'checkout' or ev.kind == 'close' %}bg-amber-500{% elif ev.kind == 'cancel' %}bg-red-500{% else %}bg-teal-500{% endif %}"></span>
                         <div class="min-w-0">
-                            <p class="text-xs font-black text-gray-700">{{ ev.get_kind_display }} <span class="font-bold text-gray-400" dir="ltr">{{ ev.created_at|date:"H:i" }}</span></p>
+                            <p class="text-xs font-black text-gray-700">{{ ev.get_kind_display }} <span class="font-bold text-gray-400" dir="ltr">{{ ev.created_at|date:"g:i A" }}</span></p>
                             {% if ev.detail %}<p class="text-[11px] font-bold text-gray-500 break-words">{{ ev.detail }}</p>{% endif %}
                             {% if ev.user %}<p class="text-[10px] font-bold text-gray-300">{{ ev.user.username }}</p>{% endif %}
                         </div>
@@ -287,7 +287,7 @@
                     <div class="flex justify-between"><span>الكافيه</span><span class="tabular-nums font-black text-gray-800" x-text="wsMoney(cafeTotal)"></span></div>
                     <div class="flex justify-between pt-1.5 border-t border-gray-200 text-gray-800"><span class="font-black">الإجمالي التقريبي</span><span class="tabular-nums font-black" x-text="wsMoney(timeTotal + cafeTotal)"></span></div>
                 </div>
-                <p class="text-[11px] font-bold text-gray-400">سيُضاف الوقت كبند على نفس الفاتورة، ثم تنتقل لشاشة الدفع (نقدي / فيزا / تقسيم / آجل).</p>
+                <p class="text-[11px] font-bold text-gray-400">سيُضاف الوقت كبند على نفس الفاتورة، وبعدها الدفع من شاشة الاستقبال (نقدي / فيزا / تقسيم / آجل).</p>
 
                 {% if can_manage %}
                 <label class="flex items-center gap-2 text-xs font-black text-gray-600 cursor-pointer">

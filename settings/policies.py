@@ -26,17 +26,19 @@ until something reads it — defaults are chosen to preserve current behavior.
 # specific to one module rather than a store-wide constant. Both pages write into the
 # exact same SystemPolicy.values store, so nothing about storage/reading changes.
 POLICY_GROUPS = {
-    'sales':     'المبيعات',
-    'cashier':   'نقطة البيع (الكاشير)',
-    'tax':       'الضريبة ورسوم الخدمة',
-    'inventory': 'المخزون',
-    'purchases': 'المشتريات',
+    'sales':     'المبيعات والحسابات',
+    'cashier':   'كاشير الكافيه',
+    'tax':       'الضريبة',
+    'inventory': 'مخزون الكافيه',
+    'purchases': 'مشتريات الكافيه',
     'customers': 'العملاء',
-    'receipts':  'الإيصالات والفواتير',
+    'receipts':  'الفواتير والإيصالات',
     'shifts':    'الورديات والخزنة',
-    'kitchen':   'شاشة المطبخ والطلبات الواردة',
-    'workspace': 'مساحة العمل (حساب الوقت)',
+    'workspace': 'مساحة العمل والاستقبال',
+    'wifi':      'الواي فاي (راوتر MikroTik)',
+    'api':       'الربط مع أنظمة أخرى (API)',
     'expenses':  'المصاريف اليومية',
+    'targets':   'الأهداف الشهرية (التارجت)',
     'backups':   'النسخ الاحتياطي التلقائي',
 }
 
@@ -58,12 +60,6 @@ POLICY_REGISTRY = {
         group='sales', type='bool', default=False,
         label='إظهار الربح على الفواتير والتقارير',
         help='يعرض هامش الربح للمستخدمين المصرّح لهم.'),
-    'sales.default_price_tier': dict(
-        group='sales', type='choice', default='retail',
-        choices=[('retail', 'قطاعي'), ('semi_wholesale', 'نص جملة'), ('wholesale', 'جملة')],
-        label='شريحة السعر الافتراضية في الكاشير',
-        help='السعر المختار تلقائياً عند إضافة منتج للسلة.'),
-
     # ── Cashier / POS ──────────────────────────────────────────────────────
     'cashier.allow_discount': dict(
         group='cashier', type='bool', default=True,
@@ -88,16 +84,6 @@ POLICY_REGISTRY = {
         label='الضريبة مضمنة في الأسعار',
         help='مفعّلة (الافتراضي): الأسعار شاملة الضريبة بالفعل — الفاتورة تعرض جزء الضريبة دون تغيير الإجمالي. '
              'غير مفعّلة: الأسعار بدون ضريبة، وتُضاف الضريبة فوق الإجمالي في الفاتورة.'),
-    'tax.service_charge_percent': dict(
-        group='tax', type='decimal', default='0.00',
-        label='نسبة رسوم الخدمة % (صالة فقط)',
-        help='0 = غير مفعّلة. تُطبّق على طلبات الصالة (Dine-in) فقط — لا تُحسب أبداً على تيك أواي أو دليفري.'),
-    'tax.service_charge_included_in_price': dict(
-        group='tax', type='bool', default=False,
-        label='رسوم الخدمة مضمنة في الأسعار',
-        help='مفعّلة: الأسعار شاملة رسوم الخدمة بالفعل. غير مفعّلة (الافتراضي): تُضاف الرسوم فوق إجمالي '
-             'الأصناف في فاتورة الصالة فقط.'),
-
     # ── Inventory ──────────────────────────────────────────────────────────
     'inventory.warn_low_stock': dict(
         group='inventory', type='bool', default=True,
@@ -136,21 +122,33 @@ POLICY_REGISTRY = {
     'receipts.auto_print_invoice': dict(
         group='receipts', type='bool', default=True,
         label='طباعة الفاتورة تلقائياً (بدون الضغط على "طباعة")',
-        help='عند تفعيلها تُطبع الفاتورة من تلقاء نفسها بمجرد ظهورها بعد إتمام الدفع. عند إيقافها تظهر الفاتورة وتنتظر ضغط الكاشير أو الويتر على زر "طباعة" — مفيد لمراجعة الفاتورة قبل طباعتها أو للطلبات التي لا تحتاج إيصالاً مطبوعاً.'),
+        help='عند تفعيلها تُطبع الفاتورة من تلقاء نفسها بمجرد ظهورها بعد إتمام الدفع. عند إيقافها تظهر الفاتورة وتنتظر ضغط موظف الاستقبال أو الكاشير على زر "طباعة" — مفيد لمراجعة الفاتورة قبل طباعتها أو للطلبات التي لا تحتاج إيصالاً مطبوعاً.'),
 
     # ── Shifts / Cash Register ───────────────────────────────────────────────
     'shifts.require_open_shift_before_sales': dict(
         group='shifts', type='bool', default=True,
-        label='إلزام فتح وردية قبل البيع',
-        help='يمنع أي عملية بيع/مرتجع في نقطة البيع بدون وردية مفتوحة أولاً (لا يشمل المالك/الأدمن).'),
+        label='إلزام فتح وردية قبل البيع في كاشير الكافيه',
+        help='يمنع أي عملية بيع أو مرتجع في كاشير الكافيه دون وردية مفتوحة (لا يشمل المالك/المدير). أما تسجيل دخول الزوار في الاستقبال فيتطلب وردية مفتوحة دائماً.'),
+    'shifts.shortage_alert_amount': dict(
+        group='shifts', type='decimal', default='0',
+        label='تنبيه المالك عند عجز الوردية الذي يتجاوز (ج)',
+        help='عند إغلاق وردية بعجز في الدرج أكبر من هذا المبلغ يصل إشعار فوري (الجرس بأعلى الشاشة) لكل مالك/مدير، مع رابط تقرير الوردية. اتركه 0 للتنبيه عند أي عجز.'),
+    'targets.monthly_revenue': dict(
+        group='targets', type='decimal', default='0',
+        label='هدف الإيراد الشهري (ج)',
+        help='يظهر في الصفحة الرئيسية شريط تقدّم بما تحقق هذا الشهر مقابل الهدف، والمعدل المطلوب يومياً لبلوغه. اتركه 0 لإخفائه.'),
+    'targets.monthly_subscriptions': dict(
+        group='targets', type='int', default=0,
+        label='هدف عدد الاشتراكات والباقات المُباعة شهرياً',
+        help='عدد الاشتراكات/الباقات المطلوب بيعها في الشهر. اتركه 0 لإخفائه.'),
     'shifts.cashier_can_open_shift': dict(
         group='shifts', type='bool', default=True,
-        label='السماح للكاشير بفتح وردية',
-        help='عند التفعيل يظهر للكاشير زر/نافذة فتح الوردية في شاشة الكاشير (تحدّه أيضاً صلاحية المستخدم). عند الإيقاف لا يظهر لأي كاشير، ويبقى فتح الوردية متاحاً للمالك/الأدمن دائماً.'),
+        label='السماح للموظف بفتح وردية',
+        help='عند التفعيل يظهر لموظف الاستقبال أو الكاشير زر فتح الوردية (تحدّه أيضاً صلاحية المستخدم). عند الإيقاف لا يظهر لأي موظف، ويبقى فتح الوردية متاحاً للمالك/المدير دائماً.'),
     'shifts.cashier_can_close_shift': dict(
         group='shifts', type='bool', default=True,
-        label='السماح للكاشير بإغلاق وردية',
-        help='عند التفعيل يظهر للكاشير زر إغلاق الوردية في شاشة الكاشير (تحدّه أيضاً صلاحية المستخدم). عند الإيقاف لا يظهر لأي كاشير، ويبقى إغلاق الوردية متاحاً للمالك/الأدمن دائماً.'),
+        label='السماح للموظف بإغلاق وردية',
+        help='عند التفعيل يظهر لموظف الاستقبال أو الكاشير زر إغلاق الوردية (تحدّه أيضاً صلاحية المستخدم). عند الإيقاف لا يظهر لأي موظف، ويبقى إغلاق الوردية متاحاً للمالك/المدير دائماً.'),
 
     # ── Daily Expenses (مصاريف يومية) ─────────────────────────────────────────
     'expenses.approval_threshold': dict(
@@ -162,11 +160,11 @@ POLICY_REGISTRY = {
     'backups.daily_enabled': dict(
         group='backups', type='bool', default=True,
         label='نسخة احتياطية يومية تلقائية',
-        help='ينشئ البرنامج نسخة كاملة من قاعدة البيانات مرة واحدة كل يوم في الموعد المحدد أدناه، بدون أي تدخل. إذا كان البرنامج مغلقاً وقت الموعد، تُؤخذ النسخة أول ما يُفتح في نفس اليوم.'),
+        help='ينشئ البرنامج نسخة كاملة من قاعدة البيانات مرة واحدة كل يوم في الموعد المحدد أدناه، بدون أي تدخل. إذا كان البرنامج مغلقاً وقت الموعد، تُؤخذ النسخة فور فتحه في اليوم نفسه.'),
     'backups.daily_time': dict(
         group='backups', type='time', default='02:00',
         label='موعد النسخة اليومية',
-        help='اختر وقتاً يكون المحل فيه هادئاً — أخذ النسخة يستغرق ثوانيَ ويقرأ من قاعدة البيانات أثناء عمل البرنامج.'),
+        help='اختر وقتاً تكون فيه المساحة هادئة — أخذ النسخة يستغرق ثوانيَ ويقرأ من قاعدة البيانات أثناء عمل البرنامج.'),
     'backups.folder': dict(
         group='backups', type='path', default='',
         label='مكان حفظ النسخ الاحتياطية',
@@ -208,35 +206,43 @@ POLICY_REGISTRY = {
         group='workspace', type='int', default=30,
         label='تنبيه قرب موعد حجز (بالدقائق)',
         help='عند تسجيل دخول إلى غرفة لها حجز يبدأ خلال هذه المدة يظهر تنبيه لموظف الاستقبال.'),
+    'workspace.print_entry_ticket': dict(
+        group='workspace', type='bool', default=False,
+        label='طباعة تذكرة دخول عند «بدء الآن»',
+        help='تُطبع تذكرة صغيرة (مقاس 80 مم) لكل زائر فور تسجيل دخوله، فيها اسمه ورقم الزيارة ورقم هاتفه وكود الواي فاي وكلمة مروره.'),
 
-    'kitchen.enable_kds_screen': dict(
-        group='kitchen', type='bool', default=True,
-        label='تفعيل شاشة المطبخ',
-        help='عند إيقافها: لا تُرسل الطلبات لشاشة المطبخ إطلاقاً، وتختفي الشاشة من القائمة.'),
-    'kitchen.enable_incoming_orders_screen': dict(
-        group='kitchen', type='bool', default=True,
-        label='تفعيل شاشة الطلبات الواردة',
-        help='عند إيقافها: لا تُرسل الطلبات لشاشة الطلبات الواردة إطلاقاً، وتختفي الشاشة من القائمة.'),
-    'kitchen.orders_per_page': dict(
-        group='kitchen', type='choice', default='8',
-        choices=[('4', '4 قبل التمرير (بطاقات كبيرة)'), ('8', '8 قبل التمرير'),
-                 ('12', '12 قبل التمرير'), ('16', '16 قبل التمرير'),
-                 ('20', '20 قبل التمرير (بطاقات صغيرة)')],
-        label='عدد الطلبات الظاهرة قبل الحاجة للتمرير (شاشة المطبخ)',
-        help='كل الطلبات المفتوحة تظل معروضة دائماً ويمكن الوصول لها بالتمرير — هذا فقط يتحكم في حجم البطاقات: رقم أقل = بطاقات أكبر وأوضح، رقم أكبر = بطاقات أصغر تعرض أصنافاً أكثر بنظرة واحدة.'),
-    # Two separate questions, deliberately not one setting:
-    #   1. Should sending an order produce a kitchen ticket at all?
-    #   2. If so, should it print by itself or wait for someone to press طباعة?
-    # Direct printing to the kitchen printer belongs to (2), not (1) — printing straight
-    # to a printer IS the automatic behaviour, so it must not happen while (2) is off.
-    'kitchen.print_ticket_on_order': dict(
-        group='kitchen', type='bool', default=True,
-        label='طباعة تذكرة المطبخ عند إرسال الطلب',
-        help='عند تفعيلها: كل طلب جديد فيه صنف من قسم المطبخ تُصدر له تذكرة. عند إيقافها لا تُصدر تذكرة إطلاقاً — لا تُطبع ولا تظهر صفحة — ويظل بإمكان الويتر طباعتها يدوياً من زر "تذكرة المطبخ" وقت ما يحتاج.'),
-    'kitchen.auto_print_ticket': dict(
-        group='kitchen', type='bool', default=True,
-        label='طباعة تذكرة المطبخ تلقائياً (بدون الضغط على "طباعة")',
-        help='يعمل فقط عند تفعيل الإعداد السابق. عند تفعيله تخرج التذكرة من تلقاء نفسها: مباشرة على طابعة المطبخ إذا كانت مضبوطة في الإعدادات، وإلا تُفتح صفحة التذكرة وتطبع نفسها. عند إيقافه تظهر صفحة التذكرة وتنتظر الضغط على زر "طباعة".'),
+    'wifi.enabled': dict(
+        group='wifi', type='bool', default=False,
+        label='إنشاء كود واي فاي لكل زائر تلقائياً',
+        help='عند التفعيل: مع كل تسجيل دخول يُنشأ للزائر كود وكلمة مرور على راوتر MikroTik ويظهران في بطاقة الجلسة، ويُحذفان تلقائياً عند إنهاء الجلسة. وإذا تعذّر الوصول إلى الراوتر تُفتح الجلسة كالمعتاد دون كود.'),
+    'wifi.router_url': dict(
+        group='wifi', type='text', default='',
+        label='عنوان الراوتر',
+        help='مثال: http://192.168.88.1 — يجب تفعيل خدمة www (أو www-ssl) على الراوتر (RouterOS 7).'),
+    'wifi.router_user': dict(
+        group='wifi', type='text', default='',
+        label='اسم مستخدم الراوتر',
+        help='يُفضَّل مستخدم مخصص للنظام بصلاحيات read/write/api فقط.'),
+    'wifi.router_password': dict(
+        group='wifi', type='text', default='',
+        label='كلمة مرور مستخدم الراوتر', help=''),
+    'wifi.profile': dict(
+        group='wifi', type='text', default='',
+        label='ملف تعريف الـ Hotspot (Profile)',
+        help='اسم User Profile على الراوتر (للسرعة والحدود). فارغ = default.'),
+    'wifi.code_hours': dict(
+        group='wifi', type='int', default=12,
+        label='أقصى مدة للكود (بالساعات)',
+        help='يتوقف الكود بعد هذه المدة حتى لو كانت الجلسة ما زالت مفتوحة. 0 = حتى إنهاء الجلسة.'),
+
+    'api.enabled': dict(
+        group='api', type='bool', default=False,
+        label='تفعيل الربط (API)',
+        help='يسمح لموقعكم أو لتطبيق حجز أو لنظام محاسبة بقراءة المساحات والإشغال والحجوزات وإضافة حجوزات (تُسجَّل «معلقة» حتى يؤكدها الاستقبال). العناوين ضمن /workspace/api/v1/ — التفاصيل في دليل مساحة العمل.'),
+    'api.key': dict(
+        group='api', type='text', default='',
+        label='مفتاح الربط',
+        help='كلمة سر طويلة (16 حرفاً على الأقل) تُرسل مع كل طلب: Authorization: Bearer <المفتاح>. غيّرها إذا تسرّبت.'),
 
     # ── Payroll ──────────────────────────────────────────────────────────────
     'payroll.absence_deduction_percent': dict(
@@ -360,13 +366,20 @@ def _coerce(meta, raw):
         return default
 
 
-def _stored_values():
+def _load_stored_values():
     try:
         from .models import SystemPolicy
         obj = SystemPolicy.objects.first()
         return (obj.values or {}) if obj else {}
     except Exception:
         return {}
+
+
+def _stored_values():
+    # Read once per request instead of once per get_policy() call (the dashboard alone
+    # asked 351 times). See textile_pos/request_cache.py — saving the row drops the memo.
+    from textile_pos.request_cache import POLICY, cached
+    return cached(POLICY, _load_stored_values)
 
 
 def get_policy(key):

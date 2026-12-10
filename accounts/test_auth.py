@@ -9,10 +9,10 @@ from accounts.forms import CreateUserForm
 
 
 class RegistrationFieldTests(TestCase):
-    def test_email_required(self):
+    def test_email_optional(self):
+        # Not every staff member has an email, so it no longer blocks creating the account.
         form = CreateUserForm(data={'username': 'nu', 'password': 'secret1', 'is_active': True})
-        self.assertFalse(form.is_valid())
-        self.assertIn('email', form.errors)
+        self.assertTrue(form.is_valid(), form.errors)
 
     def test_email_must_be_unique(self):
         User.objects.create_user('existing', email='dup@x.com', password='x')

@@ -10,6 +10,9 @@ urlpatterns = [
     # Financial statements (Phase 4.6 — derived from the general journal)
     path('reports/trial-balance/', views.trial_balance_view, name='trial_balance'),
     path('reports/income-statement/', views.income_statement_view, name='income_statement'),
+    path('reports/balance-sheet/', views.balance_sheet_view, name='balance_sheet'),
+    path('reports/export-excel/', views.export_tables_excel, name='export_tables_excel'),
+    path('reports/cash-flow/', views.cash_flow_view, name='cash_flow'),
     path('period-lock/', views.period_lock_view, name='period_lock'),
     path('reports/daily-summary/', views.daily_summary_view, name='daily_summary'),
     path('reports/profitability/', views.profitability_view, name='profitability'),

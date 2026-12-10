@@ -683,7 +683,7 @@ def user_sidebar_permissions(request, pk):
                 {'id': 'workspace:checkout', 'name': 'إنهاء الجلسة والحساب', 'icon': 'fas fa-flag-checkered'},
                 {'id': 'workspace:manage_sessions', 'name': 'تعديل وقت الخروج / إعادة فتح / إلغاء جلسة',
                  'icon': 'fas fa-user-shield'},
-                {'id': 'workspace:bookings', 'name': 'حجوزات الغرف', 'icon': 'fas fa-calendar-days'},
+                {'id': 'workspace:bookings', 'name': 'الحجز لموعد لاحق (إنشاء / تعديل / إلغاء)', 'icon': 'fas fa-calendar-days'},
                 {'id': 'workspace:sell', 'name': 'بيع وتجديد الاشتراكات والباقات', 'icon': 'fas fa-id-card'},
                 {'id': 'workspace:manage_subscriptions', 'name': 'تجميد / تعديل / إيقاف اشتراك',
                  'icon': 'fas fa-snowflake'},

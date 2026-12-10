@@ -1,9 +1,11 @@
 """Tests for workspace time billing and the visit / booking / subscription rules."""
+import json
 from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.urls import reverse
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
@@ -466,3 +468,723 @@ class BookingTests(WorkspaceDbTestCase):
         self.assertEqual(b.status, Booking.STATUS_CHECKED_IN)
         self.assertEqual(s.booking, b)
         self.assertEqual(s.party_size, 3)
+
+
+class ReceptionScreenPermissionTests(WorkspaceDbTestCase):
+    """The reception screen is both the walk-in screen and the booking screen, so either
+    permission opens it — but each one only unlocks its own actions."""
+
+    def _login(self, username, actions):
+        user = User.objects.create_user(username, password='x')
+        profile = user.profile
+        profile.direct_permissions = {'workspace': actions}
+        profile.onboarding_completed = True
+        profile.save()
+        self.client.force_login(user)
+        return user
+
+    def test_check_in_only_staff_can_open_it_but_not_book(self):
+        self._login('desk', ['view', 'checkin'])
+        page = self.client.get(reverse('workspace:bookings') + '?mode=later&date=2030-01-01')
+        self.assertEqual(page.status_code, 200)
+        self.assertFalse(page.context['can_book'])
+        self.assertTrue(page.context['can_checkin'])
+        # No booking permission: the screen stays on "today, now" whatever the URL asks.
+        self.assertEqual(page.context['payload']['mode'], '')
+        self.assertEqual(page.context['payload']['day'], page.context['payload']['today'])
+
+        saved = self.client.post(reverse('workspace:booking_save'), data='{}',
+                                 content_type='application/json')
+        self.assertEqual(saved.status_code, 403)
+
+    def test_booking_only_staff_can_open_it_but_not_check_in(self):
+        self._login('planner', ['view', 'bookings'])
+        page = self.client.get(reverse('workspace:bookings'))
+        self.assertEqual(page.status_code, 200)
+        self.assertTrue(page.context['can_book'])
+        self.assertFalse(page.context['can_checkin'])
+
+        started = self.client.post(reverse('workspace:check_in'), data='{}',
+                                   content_type='application/json')
+        self.assertEqual(started.status_code, 403)
+
+    def test_staff_with_neither_permission_are_refused(self):
+        self._login('viewer', ['view'])
+        self.assertEqual(self.client.get(reverse('workspace:bookings')).status_code, 403)
+
+
+class ExpectedEndTests(WorkspaceDbTestCase):
+    """The optional "how long will you stay" on a visit: it drives the nearly-up / over
+    warnings only, never the bill."""
+
+    def _card(self, session, minutes):
+        from . import views
+        with self.clock(minutes):
+            payload = views._board_payload(self.branch)
+        return next(c for sp in payload['spaces'] for c in sp['sessions'] if c['id'] == session.pk)
+
+    def test_open_ended_visit_has_no_countdown(self):
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        self.assertIsNone(s.planned_end)
+        card = self._card(s, 30)
+        self.assertIsNone(card['left'])
+        self.assertEqual(card['ends'], '')
+
+    def test_planned_visit_counts_down_then_goes_over(self):
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                  guest_name='A', planned_minutes=60)
+        self.assertEqual(s.planned_end, at(60))
+        self.assertEqual(self._card(s, 20)['left'], 40 * 60)
+        near = self._card(s, 55)
+        self.assertLessEqual(near['left'], near['warn'])      # inside the warning window
+        self.assertEqual(self._card(s, 75)['left'], -15 * 60)  # 15 minutes over
+
+    def test_the_bill_ignores_the_planned_length(self):
+        with self.clock(0):
+            planned = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                        guest_name='A', planned_minutes=60)
+            open_ended = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                           guest_name='B')
+        with self.clock(150):
+            self.assertEqual(services.preview(planned)['time_total'],
+                             services.preview(open_ended)['time_total'])
+
+    def test_extending_moves_the_end_from_the_plan_or_from_now_if_late(self):
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                  guest_name='A', planned_minutes=60)
+        with self.clock(50):   # still inside the hour: 60 + 30
+            services.extend_plan(s, self.user, 30)
+        self.assertEqual(s.planned_end, at(90))
+        with self.clock(120):  # already 30 minutes late: counted from now
+            services.extend_plan(s, self.user, 30)
+        self.assertEqual(s.planned_end, at(150))
+
+    def test_visit_started_from_a_booking_ends_with_the_booking(self):
+        with self.clock(0):
+            booking = services.create_booking(
+                space=self.room, user=self.user, start_at=at(0), end_at=at(120),
+                contact_name='Team', people=4)
+            s = services.check_in_booking(booking, self.user, self.branch)
+        self.assertEqual(s.planned_end, at(120))
+        self.assertEqual(self._card(s, 115)['left'], 5 * 60)
+
+    def test_room_card_says_who_has_it_booked_next(self):
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.room, user=self.user, guest_name='Now')
+            services.create_booking(space=self.room, user=self.user, start_at=at(60), end_at=at(120),
+                                  contact_name='Later', people=2)
+        self.assertIsNone(self._card(s, 10)['next'])            # 50 minutes away: not yet
+        nxt = self._card(s, 45)['next']                          # 15 minutes away
+        self.assertEqual(nxt['name'], 'Later')
+        self.assertEqual(nxt['left'], 15 * 60)
+
+
+class InPageBillTests(WorkspaceDbTestCase):
+    """Closing a visit from the reception screen: the bill, cafe extras and payment are
+    all served to that one page."""
+
+    def _login(self):
+        user = User.objects.create_user('front', password='x')
+        profile = user.profile
+        profile.direct_permissions = {'workspace': ['view', 'checkin', 'checkout'], 'waiter': ['view', 'create', 'edit']}
+        profile.onboarding_completed = True
+        profile.save()
+        self.client.force_login(user)
+
+    def test_bill_is_an_estimate_while_inside_and_exact_after_the_time_ends(self):
+        self._login()
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(60):
+            running = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            self.assertFalse(running['ended'])
+            self.assertGreater(running['time_total'], 0)
+            self.assertEqual(running['total'], running['time_total'] + running['cafe_total'])
+            done = self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}',
+                                    content_type='application/json').json()
+            self.assertEqual(done['status'], 'ok')
+            ended = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        self.assertTrue(ended['ended'])
+        self.assertTrue(ended['order_open'])
+        self.assertEqual(ended['total'], done['total'])
+        self.assertEqual(ended['time_total'], running['time_total'])
+
+    def test_paying_from_the_screen_closes_the_visit(self):
+        self._login()
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(60):
+            self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            bill = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            paid = self.client.post(reverse('restaurant:close_check', args=[bill['order_id']]),
+                                    {'close_type': 'cash', 'received_amount': str(bill['total'])}).json()
+            after = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        self.assertEqual(paid['status'], 'ok')
+        s.refresh_from_db()
+        self.assertEqual(s.status, Session.STATUS_CLOSED)
+        self.assertFalse(after['order_open'])
+
+    def test_menu_lists_cafe_items_but_not_time_charges(self):
+        self._login()
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(60):
+            services.checkout(s, self.user)   # creates the time-charge product
+        menu = self.client.get(reverse('workspace:cafe_menu')).json()
+        self.assertEqual(menu['status'], 'ok')
+        time_product = services.time_product(self.open_space.space_type)
+        self.assertNotIn(time_product.pk, [i['id'] for i in menu['items']])
+
+    def test_screen_tells_the_page_what_this_user_may_do(self):
+        self._login()
+        page = self.client.get(reverse('workspace:bookings'))
+        self.assertTrue(page.context['can_add_cafe'])
+        self.assertTrue(page.context['can_pay'])
+
+    def _ended_visit(self):
+        self._login()
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A', people=2)
+        return s
+
+    def test_closing_the_window_without_paying_puts_the_visit_back_to_counting(self):
+        s = self._ended_visit()
+        with self.clock(60):
+            self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            undone = self.client.post(reverse('workspace:session_undo_checkout', args=[s.pk]), data='{}',
+                                      content_type='application/json').json()
+            bill = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        self.assertEqual(undone['status'], 'ok')
+        s.refresh_from_db()
+        self.assertEqual(s.status, Session.STATUS_ACTIVE)
+        self.assertIsNone(s.ended_at)
+        self.assertFalse(bill['ended'])
+        self.assertEqual(bill['lines'], [])          # the time charge is off the invoice again
+
+    def test_split_quotes_first_then_pays_part_and_leaves_the_rest(self):
+        s = self._ended_visit()
+        with self.clock(60):
+            self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            bill = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            line = bill['lines'][0]
+            url = reverse('workspace:session_split', args=[s.pk])
+            half = {str(line['id']): line['qty'] / 2}
+            quote = self.client.post(url, data=json.dumps({'items': half}), content_type='application/json').json()
+            self.assertEqual(quote['status'], 'ok')
+            self.assertAlmostEqual(quote['amount'] + quote['rest'], bill['total'], places=1)
+            # a quote changes nothing
+            self.assertEqual(self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()['total'], bill['total'])
+            paid = self.client.post(url, data=json.dumps({'items': half, 'method': 'cash', 'confirm': True}),
+                                    content_type='application/json').json()
+            self.assertEqual(paid['status'], 'ok')
+            self.assertTrue(paid['order_open'])
+            self.assertAlmostEqual(paid['amount'], quote['amount'], places=2)
+            after = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            self.assertAlmostEqual(after['total'], quote['rest'], places=1)
+            # once part is paid the visit can no longer go back to counting
+            undo = self.client.post(reverse('workspace:session_undo_checkout', args=[s.pk]), data='{}',
+                                    content_type='application/json').json()
+            self.assertEqual(undo['status'], 'error')
+            # paying the rest the same way closes the visit
+            rest = {str(l['id']): l['qty'] for l in after['lines']}
+            done = self.client.post(url, data=json.dumps({'items': rest, 'method': 'visa', 'confirm': True}),
+                                    content_type='application/json').json()
+        self.assertEqual(done['status'], 'ok')
+        self.assertFalse(done['order_open'])
+        s.refresh_from_db()
+        self.assertEqual(s.status, Session.STATUS_CLOSED)
+
+    def test_part_payment_puts_the_rest_on_the_customers_account(self):
+        from crm.models import Customer
+        s = self._ended_visit()
+        debtor = Customer.objects.create(first_name='Mona', phone='01000000991')
+        with self.clock(60):
+            self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            bill = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            close = reverse('restaurant:close_check', args=[bill['order_id']])
+            # less than the total with nobody to owe it: refused
+            refused = self.client.post(close, {'close_type': 'cash', 'received_amount': '1'})
+            self.assertEqual(refused.status_code, 400)
+            paid = self.client.post(close, {'close_type': 'cash', 'received_amount': '1', 'customer_id': debtor.pk}).json()
+        self.assertEqual(paid['status'], 'ok')
+        s.refresh_from_db()
+        self.assertEqual(s.status, Session.STATUS_CLOSED)
+        self.assertEqual(s.order.customer_id, debtor.pk)
+        self.assertEqual(s.order.received_amount, Decimal('1'))
+
+    def test_menu_carries_each_items_choice_groups(self):
+        self._login()
+        menu = self.client.get(reverse('workspace:cafe_menu')).json()
+        self.assertEqual(menu['status'], 'ok')
+        for item in menu['items']:
+            self.assertIn('groups', item)
+            self.assertIn('sizes', item)
+
+    def test_reception_list_shows_each_visits_cafe_orders_but_not_its_time_charge(self):
+        self._login()
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        item = services.deposit_product()      # any sellable product stands in for a cafe item
+        with self.clock(30):
+            services._add_invoice_line(s.order, item, 2, Decimal('20.00'), user=self.user)
+            services._add_invoice_line(s.order, item, 1, Decimal('20.00'), user=self.user)
+            card = self._card(s)
+            self.assertEqual(card['cafe'], [{'name': item.name, 'qty': 3.0}])
+            self.assertAlmostEqual(card['cafe_total'], 60.0, places=2)
+        with self.clock(60):
+            services.checkout(s, self.user)    # the time charge joins the invoice
+            card = self._card(s)
+            self.assertEqual(card['cafe'], [{'name': item.name, 'qty': 3.0}])
+            self.assertAlmostEqual(card['cafe_total'], 60.0, places=2)
+
+    def _card(self, session):
+        from workspace.views import _board_payload
+        data = json.loads(json.dumps(_board_payload(self.branch), default=str))
+        return [c for sp in data['spaces'] for c in sp['sessions'] if c['id'] == session.pk][0]
+
+    def _pay_deposit(self, session, amount, method='cash'):
+        d = self.client.post(reverse('workspace:session_deposit', args=[session.pk]),
+                             data=json.dumps({'amount': amount}), content_type='application/json').json()
+        self.assertEqual(d['status'], 'ok', d)
+        paid = self.client.post(reverse('restaurant:close_check', args=[d['order_id']]),
+                                {'close_type': method, 'received_amount': str(d['amount'])}).json()
+        self.assertEqual(paid['status'], 'ok', paid)
+        return d
+
+    def test_paying_part_keeps_the_visit_running_and_comes_off_the_final_bill(self):
+        s = self._ended_visit()            # still inside (two people)
+        with self.clock(120):
+            before = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            part = round(before['total'] / 2, 2)
+            d = self._pay_deposit(s, part)
+            self.assertAlmostEqual(d['amount'], part, places=2)      # the customer pays exactly that
+            mid = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        s.refresh_from_db()
+        self.assertEqual(s.status, Session.STATUS_ACTIVE)            # the visit goes on
+        self.assertFalse(mid['ended'])
+        self.assertAlmostEqual(mid['paid'], part, places=2)
+        self.assertAlmostEqual(mid['total'], before['total'] - part, places=1)
+        with self.clock(240):                                        # they stayed longer
+            later = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            self.assertGreater(later['total'], mid['total'])
+            done = self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}',
+                                    content_type='application/json').json()
+            final = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        s.refresh_from_db()
+        # what is left to pay = the whole visit minus what was already taken
+        self.assertAlmostEqual(float(final['total']) + part, float(s.time_amount), delta=0.05)
+        self.assertEqual(done['total'], final['total'])
+
+    def test_a_deposit_that_was_never_paid_does_not_count(self):
+        s = self._ended_visit()
+        with self.clock(120):
+            before = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            self.client.post(reverse('workspace:session_deposit', args=[s.pk]),
+                             data=json.dumps({'amount': 5}), content_type='application/json')
+            after = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        self.assertEqual(after['paid'], 0)
+        self.assertEqual(after['total'], before['total'])
+
+    def test_cannot_take_more_than_the_visit_costs_so_far(self):
+        s = self._ended_visit()
+        with self.clock(60):
+            bill = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            r = self.client.post(reverse('workspace:session_deposit', args=[s.pk]),
+                                 data=json.dumps({'amount': bill['total'] * 3}), content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_ending_then_backing_out_keeps_the_deposit_for_next_time(self):
+        s = self._ended_visit()
+        with self.clock(120):
+            before = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            part = round(before['total'] / 2, 2)
+            self._pay_deposit(s, part)
+            self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            self.client.post(reverse('workspace:session_undo_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            again = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+            self.client.post(reverse('workspace:session_checkout', args=[s.pk]), data='{}', content_type='application/json')
+            final = self.client.get(reverse('workspace:session_bill', args=[s.pk])).json()
+        self.assertFalse(again['ended'])
+        self.assertAlmostEqual(again['paid'], part, places=2)
+        self.assertAlmostEqual(final['total'], before['total'] - part, delta=0.05)   # taken off once, not twice
+
+
+class DashboardSummaryTests(WorkspaceDbTestCase):
+    """The main dashboard leads with the workspace: people inside, rooms, bookings."""
+
+    def test_counts_people_inside_and_time_earned(self):
+        from .dashboard import summary
+        with self.clock(0):
+            a = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A', people=2)
+            services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='B')
+            live = summary(self.branch)
+        self.assertTrue(live['has_spaces'])
+        self.assertEqual(live['inside'], 3)
+        self.assertEqual(live['visits'], 2)
+        self.assertEqual(live['time_revenue'], Decimal('0.00'))
+        with self.clock(60):
+            services.checkout(a, self.user)
+            after = summary(self.branch)
+        self.assertEqual(after['inside'], 1)
+        self.assertEqual(after['waiting_pay'], 1)
+        a.refresh_from_db()
+        self.assertEqual(after['time_revenue'], a.time_amount)
+
+    def test_dashboard_page_shows_the_workspace_section(self):
+        admin = User.objects.create_superuser('boss', password='x')
+        admin.profile.onboarding_completed = True
+        admin.profile.save()
+        self.client.force_login(admin)
+        page = self.client.get(reverse('dashboard'))
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('ws', page.context)
+        if page.context['ws']['has_spaces']:      # the admin's active branch is the one with spaces
+            self.assertContains(page, 'الموجودين الآن')
+
+
+class ClientExtrasTests(WorkspaceDbTestCase):
+    """Visits packages, discount codes, a customer's own price break, and booking deposits."""
+
+    def test_visits_package_uses_one_visit_however_long_the_stay(self):
+        plan = Plan.objects.create(name='5 visits', plan_type=Plan.TYPE_VISITS, price=Decimal('200'),
+                                   included_visits=2, validity_days=30)
+        with self.clock(0):
+            sub, _ = services.sell_plan(customer=self.customer, plan=plan, user=self.user, branch=self.branch)
+            self.assertEqual(sub.visits_total, 2)
+            self.assertIsNone(sub.minutes_total)
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                  customer=self.customer, subscription=sub)
+        with self.clock(200):
+            s = services.checkout(s, self.user)
+        sub.refresh_from_db()
+        self.assertEqual(s.time_amount, Decimal('0.00'))      # the whole stay is covered
+        self.assertEqual(sub.visits_used, 1)
+        self.assertEqual(sub.visits_remaining, 1)
+        with self.clock(201):
+            s = services.reopen(s, self.user)                  # not leaving after all
+        sub.refresh_from_db()
+        self.assertEqual(sub.visits_used, 0)
+        with self.clock(260):
+            s = services.checkout(s, self.user)
+        sub.refresh_from_db()
+        self.assertEqual(sub.visits_used, 1)
+        services.mark_closed(s, self.user)
+        with self.clock(300):
+            s2 = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                   customer=self.customer, subscription=sub)
+        with self.clock(330):
+            services.checkout(s2, self.user)
+        sub.refresh_from_db()
+        self.assertTrue(sub.is_exhausted)                      # both visits are gone
+        self.assertFalse(sub.is_usable)
+
+    def test_discount_code_comes_off_the_time_only_and_reopen_undoes_it(self):
+        from .models import DiscountCode
+        code = DiscountCode.objects.create(code='HALF', percent=Decimal('50'))
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+            services._add_invoice_line(s.order, services._service_product('T-COFFEE', 'Coffee'), 1, Decimal('50'))
+            services.set_discount_code(s, self.user, 'half')
+        with self.clock(120):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.time_amount, Decimal('80.00'))
+        self.assertEqual(s.time_discount_applied, Decimal('40.00'))
+        s.order.refresh_from_db()
+        self.assertEqual(s.order.discount, Decimal('40.00'))   # nothing off the coffee
+        code.refresh_from_db()
+        self.assertEqual(code.used_count, 1)
+        with self.clock(121):
+            s = services.reopen(s, self.user)
+        s.order.refresh_from_db()
+        code.refresh_from_db()
+        self.assertEqual(s.order.discount, Decimal('0.00'))
+        self.assertEqual(code.used_count, 0)
+
+    def test_code_typed_after_the_time_is_on_the_invoice_applies_at_once(self):
+        from .models import DiscountCode
+        DiscountCode.objects.create(code='TEN', amount=Decimal('10'))
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(60):
+            s = services.checkout(s, self.user)
+            before = s.order.total_amount
+            s = services.set_discount_code(s, self.user, 'TEN')
+            s.order.refresh_from_db()
+            self.assertEqual(s.time_discount_applied, Decimal('10.00'))
+            self.assertLess(s.order.total_amount, before)
+            s = services.set_discount_code(s, self.user, '')          # taken off again
+            s.order.refresh_from_db()
+            self.assertEqual(s.order.total_amount, before)
+
+    def test_a_bad_or_stopped_code_is_refused(self):
+        from .models import DiscountCode
+        DiscountCode.objects.create(code='OFF', percent=Decimal('10'), is_active=False)
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+            with self.assertRaises(WorkspaceError):
+                services.set_discount_code(s, self.user, 'NOPE')
+            with self.assertRaises(WorkspaceError):
+                services.set_discount_code(s, self.user, 'OFF')
+
+    def test_customers_own_price_break_applies_to_every_visit(self):
+        self.customer.time_discount_percent = Decimal('25')
+        self.customer.save()
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, customer=self.customer)
+        with self.clock(60):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.time_amount, Decimal('40.00'))
+        self.assertEqual(s.time_discount_applied, Decimal('10.00'))
+
+    def test_booking_deposit_comes_off_the_bill_when_the_customer_arrives(self):
+        with self.clock(0):
+            b = services.create_booking(space=self.room, start_at=at(60), end_at=at(180), user=self.user,
+                                        contact_name='Team', people=4, confirmed=False)
+            self.assertFalse(b.is_confirmed)
+            self.assertEqual(services.booking_cost(b), Decimal('200.00'))
+            services.confirm_booking(b, self.user)
+            b = services.start_booking_deposit(b, self.user, self.branch, 50)
+            self.assertFalse(services.booking_deposit_paid(b))
+            order = b.deposit_order
+            self.assertEqual(order.total_amount, Decimal('50.00'))
+            order.is_open = False                 # paid at the desk
+            order.close_type = 'cash'
+            order.save()
+            b.refresh_from_db()
+            self.assertTrue(b.is_confirmed)
+            self.assertTrue(services.booking_deposit_paid(b))
+            with self.assertRaises(WorkspaceError):
+                services.start_booking_deposit(b, self.user, self.branch, 20)
+        with self.clock(60):
+            s = services.check_in_booking(b, self.user, self.branch)
+            self.assertEqual(services.paid_deposits(s)[0], Decimal('50.00'))
+        with self.clock(180):
+            s = services.checkout(s, self.user)
+        s.order.refresh_from_db()
+        self.assertEqual(s.time_amount, Decimal('200.00'))
+        self.assertEqual(s.order.subtotal_amount - s.order.discount, Decimal('150.00'))
+
+    def test_dashboard_lists_who_is_inside_with_what_they_owe(self):
+        from .dashboard import summary
+        with self.clock(0):
+            services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(60):
+            live = summary(self.branch)
+        self.assertEqual([p['name'] for p in live['people']], ['A'])
+        self.assertEqual(live['people'][0]['owed'], Decimal('40.00'))
+        self.assertEqual(live['open_total'], Decimal('40.00'))
+        self.assertIsNotNone(live['cash'])
+
+    def test_new_pages_open(self):
+        admin = User.objects.create_superuser('boss', password='x')
+        admin.profile.onboarding_completed = True
+        admin.profile.save()
+        self.client.force_login(admin)
+        for name in ('workspace:codes', 'workspace:reports', 'workspace:plans', 'financial:cash_flow'):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
+        self.assertEqual(self.client.get(reverse('customer_detail', args=[self.customer.pk])).status_code, 200)
+
+
+class RemainingFeaturesTests(WorkspaceDbTestCase):
+    """Prices by time of day, the API, Wi-Fi codes when no router is set, WhatsApp links."""
+
+    def test_time_window_price_applies_only_inside_the_window(self):
+        from .models import SpaceRate
+        start = timezone.localtime(at(60)).time()
+        end = timezone.localtime(at(600)).time()
+        SpaceRate.objects.create(space=self.open_space, start_time=start, end_time=end, hourly_rate=Decimal('80'))
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(120):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.time_amount, Decimal('120.00'))    # 1h at 40 + 1h at 80
+
+    def test_day_price_still_caps_a_split_visit(self):
+        from .models import SpaceRate
+        start = timezone.localtime(at(60)).time()
+        end = timezone.localtime(at(900)).time()
+        SpaceRate.objects.create(space=self.open_space, start_time=start, end_time=end, hourly_rate=Decimal('80'))
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(300):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.time_amount, Decimal('150.00'))    # 40 + 4×80 = 360, capped at 150
+
+    def test_other_days_keep_the_normal_price(self):
+        from .models import SpaceRate
+        other = (timezone.localtime(at(0)).weekday() + 3) % 7
+        SpaceRate.objects.create(space=self.open_space, days=str(other), start_time=timezone.localtime(at(0)).time(),
+                                 end_time=timezone.localtime(at(600)).time(), hourly_rate=Decimal('80'))
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        with self.clock(60):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.time_amount, Decimal('40.00'))
+
+    def test_api_needs_the_key_and_lists_and_books(self):
+        import json as _json
+        from django.test import Client
+        key = 'k' * 20
+        vals = {'api.enabled': True, 'api.key': key}
+        with mock.patch('workspace.api_v1.get_policy', side_effect=lambda k: vals.get(k)), \
+             mock.patch('workspace.api_v1._branch', return_value=self.branch):
+            c = Client()
+            self.assertEqual(c.get('/workspace/api/v1/spaces/').status_code, 401)
+            auth = {'HTTP_AUTHORIZATION': 'Bearer ' + key}
+            r = c.get('/workspace/api/v1/spaces/', **auth)
+            self.assertEqual(r.status_code, 200)
+            self.assertIn('Open', [s['name'] for s in r.json()['spaces']])
+            self.assertEqual(c.get('/workspace/api/v1/live/', **auth).status_code, 200)
+            self.assertEqual(c.get('/workspace/api/v1/summary/', **auth).status_code, 200)
+            start = timezone.now() + timedelta(days=1)
+            room = Space.objects.filter(branch=self.branch, is_bookable=True, space_type=Space.TYPE_MEETING).first()
+            r = c.post('/workspace/api/v1/bookings/', data=_json.dumps({
+                'space': room.pk, 'start': start.isoformat(), 'end': (start + timedelta(hours=2)).isoformat(),
+                'name': 'Online', 'phone': '01000000000'}), content_type='application/json', **auth)
+            self.assertEqual(r.status_code, 201, r.content)
+            self.assertFalse(r.json()['booking']['confirmed'])   # waits for reception to confirm
+        with mock.patch('workspace.api_v1.get_policy', return_value=None):
+            self.assertEqual(Client().get('/workspace/api/v1/spaces/', HTTP_AUTHORIZATION='Bearer ' + key).status_code, 403)
+
+    def test_wifi_off_means_no_code_and_no_router_calls(self):
+        from . import wifi
+        with mock.patch('workspace.wifi.get_policy', return_value=None), \
+             mock.patch('requests.request') as req, self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+        self.assertEqual(s.wifi_user, '')
+        req.assert_not_called()
+        self.assertFalse(wifi.enabled())
+
+    def test_wifi_router_down_does_not_block_the_visit(self):
+        from . import wifi
+        vals = {'wifi.enabled': True, 'wifi.router_url': 'http://192.0.2.1', 'wifi.code_hours': 12}
+        with mock.patch('workspace.wifi.get_policy', side_effect=lambda k: vals.get(k)), \
+             mock.patch('requests.request', side_effect=OSError('down')), self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+            self.assertFalse(wifi.create_for(s))
+        s.refresh_from_db()
+        self.assertEqual(s.wifi_user, '')
+
+    def test_wifi_code_is_made_when_router_answers(self):
+        from . import wifi
+        vals = {'wifi.enabled': True, 'wifi.router_url': 'http://192.0.2.1', 'wifi.code_hours': 12}
+        resp = mock.Mock(content=b'{}', json=lambda: {}, raise_for_status=lambda: None)
+        with mock.patch('workspace.wifi.get_policy', side_effect=lambda k: vals.get(k)), \
+             mock.patch('requests.request', return_value=resp) as req, self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
+            self.assertTrue(wifi.create_for(s))
+        s.refresh_from_db()
+        self.assertEqual(len(s.wifi_user), 6)
+        self.assertEqual(req.call_args.kwargs['json']['limit-uptime'], '12h')
+
+    def test_whatsapp_reminder_link(self):
+        from .templatetags.ws_tags import subscription_whatsapp
+        plan = Plan.objects.create(name='Month', plan_type=Plan.TYPE_PACKAGE, price=Decimal('500'),
+                                   included_hours=10, validity_days=30)
+        self.customer.phone = '01012345678'
+        self.customer.save()
+        sub, _ = services.sell_plan(customer=self.customer, plan=plan, user=self.user, branch=self.branch)
+        link = subscription_whatsapp(sub)
+        self.assertTrue(link.startswith('https://wa.me/201012345678?text='))
+
+
+class OverCapacityTests(WorkspaceDbTestCase):
+    """Shared space over its seats: a warning the employee may accept, and everyone is charged."""
+
+    def _fill(self, n):
+        with self.clock(0):
+            return services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                     guest_name='Group', people=n, over_capacity=True)
+
+    def test_going_over_warns_then_lets_them_in_and_charges_each(self):
+        cap = self.open_space.capacity
+        self._fill(cap - 2)
+        with self.clock(0):
+            with self.assertRaises(services.OverCapacity):
+                services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='B', people=3)
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                  guest_name='B', people=3, over_capacity=True)
+        self.assertEqual(s.seats.count(), 3)
+        with self.clock(60):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.time_amount, Decimal('120.00'))    # 3 people × 1h × 40
+
+    def test_screen_gets_a_question_not_an_error(self):
+        from django.urls import reverse
+        self._fill(self.open_space.capacity)
+        self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        url = reverse('workspace:check_in')
+        body = {'space_id': self.open_space.pk, 'guest_name': 'C', 'people': 1}
+        with mock.patch('workspace.views._branch', return_value=self.branch):
+            r = self.client.post(url, data=json.dumps(body), content_type='application/json')
+            self.assertEqual(r.json()['status'], 'confirm')
+            body['over_capacity'] = True
+            r = self.client.post(url, data=json.dumps(body), content_type='application/json')
+            self.assertEqual(r.json()['status'], 'ok')
+
+    def test_add_person_over_seats_also_asks(self):
+        s = self._fill(self.open_space.capacity)
+        with self.clock(5):
+            with self.assertRaises(services.OverCapacity):
+                services.add_seat(s, self.user)
+            services.add_seat(s, self.user, over_capacity=True)
+        self.assertEqual(s.seats.count(), self.open_space.capacity + 1)
+
+
+class TreasuryPeriodTests(WorkspaceDbTestCase):
+    """Treasury page period filter: packages count in month views, not in the day."""
+
+    def test_package_counts_in_the_month_not_today(self):
+        from django.test import RequestFactory
+        from financial.views import _treasury_period
+        plan = Plan.objects.create(name='Month', plan_type=Plan.TYPE_MEMBERSHIP, price=Decimal('1500'),
+                                   validity_days=30)
+        services.sell_plan(customer=self.customer, plan=plan, user=self.user, branch=self.branch)
+        rf = RequestFactory()
+        day = _treasury_period(rf.get('/financial/', {'p': 'today'}))
+        month = _treasury_period(rf.get('/financial/', {'p': 'month'}))
+        self.assertEqual(day['packages'], Decimal('1500'))
+        self.assertFalse(day['packages_in_revenue'])
+        self.assertTrue(month['packages_in_revenue'])
+        self.assertEqual(month['revenue'] - day['revenue'], Decimal('1500'))
+
+    def test_every_period_opens(self):
+        self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        for p in ('today', 'yesterday', 'week', 'month', 'last_month', 'year', 'all'):
+            self.assertEqual(self.client.get('/financial/', {'p': p}).status_code, 200, p)
+        self.assertEqual(self.client.get('/financial/', {'from': '2026-01-01', 'to': '2026-01-31'}).status_code, 200)
+
+
+class EntryTicketTests(WorkspaceDbTestCase):
+    """«طباعة تذكرة دخول»: off by default; when on, check-in returns a ticket link that prints name, number and Wi-Fi."""
+
+    def _check_in(self):
+        from django.urls import reverse
+        self.user.is_superuser = True
+        self.user.save()
+        self.client.force_login(self.user)
+        body = {'space_id': self.open_space.pk, 'guest_name': 'Mona', 'people': 1}
+        with mock.patch('workspace.views._branch', return_value=self.branch):
+            return self.client.post(reverse('workspace:check_in'), data=json.dumps(body),
+                                    content_type='application/json').json()
+
+    def test_off_by_default(self):
+        self.assertIsNone(self._check_in()['ticket_url'])
+
+    def test_on_prints_name_number_and_wifi(self):
+        with mock.patch('workspace.views.get_policy', side_effect=lambda k: k == 'workspace.print_entry_ticket'):
+            r = self._check_in()
+        self.assertTrue(r['ticket_url'])
+        s = Session.objects.get(pk=r['session_id'])
+        s.wifi_user, s.wifi_password = 'ab12cd', 'zz99xx'
+        s.save()
+        html = self.client.get(r['ticket_url']).content.decode()
+        for text in ('Mona', '#%d' % s.pk, 'ab12cd', 'zz99xx'):
+            self.assertIn(text, html)

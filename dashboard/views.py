@@ -143,12 +143,37 @@ def dashboard(request):
     total_sales_ops = sales_qs.count()
     total_items_sold = sales_qs.aggregate(total=Sum('quantity'))['total'] or 0
     
-    revenue = 0
-    for sale in sales_qs:
-        revenue += sale.total_price
-
+    # Revenue = what paid invoices earned, net of VAT — the same source the treasury and
+    # the books use. (Summing stock movements counted cancelled lines, and counted a
+    # deposit twice: once when paid and again inside the full bill it was taken off.)
     from sales.models import Order
-    revenue = float(revenue)
+    paid_orders = Order.objects.active().filter(is_completed=True)
+    if date_from:
+        paid_orders = paid_orders.filter(created_at__date__gte=date_from)
+    if date_to:
+        paid_orders = paid_orders.filter(created_at__date__lte=date_to)
+    if shift_id:
+        paid_orders = paid_orders.filter(shift_id=shift_id)
+    revenue = float(sum(
+        (Decimal(str(o.total_amount or 0)) - Decimal(str((o.vat_breakdown() or {}).get('tax') or 0))
+         for o in paid_orders), Decimal('0')))
+
+    # Packages / subscriptions belong to the month: in a view shorter than a month (the
+    # default "today", yesterday, a week…) their price is shown apart, not in the revenue.
+    from datetime import date as _date
+    def _d(v):
+        try:
+            return _date.fromisoformat(v)
+        except (TypeError, ValueError):
+            return None
+    _span_from, _span_to = _d(date_from), _d(date_to) or timezone.localdate()
+    if not date_from and not date_to:
+        packages_apart = True                       # the default view is today
+    else:
+        packages_apart = _span_from is not None and (_span_to - _span_from).days < 27
+    packages_revenue = float(sum((s.total_price for s in sales_qs.filter(product__sku__startswith='WS-PLAN-')), 0))
+    if packages_apart:
+        revenue -= packages_revenue
 
     # Dine-in service charge is real earned income (unlike VAT, which is only ever
     # collected on the government's behalf) but never creates a StockTransaction line,
@@ -163,7 +188,7 @@ def dashboard(request):
         service_charge_filter &= Q(shift_id=shift_id)
     service_charge_revenue = Order.objects.filter(service_charge_filter, is_completed=True).exclude(status='void').aggregate(
         total=Sum('service_charge'))['total'] or 0
-    revenue = revenue + float(service_charge_revenue)
+    # (already inside the invoice totals above)
 
     # When VAT is configured as "included in price" (settings.policies
     # 'tax.vat_included_in_price'), the line prices summed into `revenue` above still have
@@ -182,7 +207,7 @@ def dashboard(request):
         (vb['tax'] for vb in (o.vat_breakdown() for o in orders_for_vat) if vb and vb['included']),
         Decimal('0'),
     )
-    revenue = revenue - float(included_vat_total)
+    # (VAT already taken out above)
 
     # Net out sales returns — otherwise this KPI only ever grows, even for goods that
     # came back (the income-statement report already nets this via post_refund's
@@ -358,6 +383,7 @@ def dashboard(request):
         'expired_batch_count': expired_batch_count, 'near_expiry_batch_count': near_expiry_batch_count,
         'stock_value': stock_value, 'total_sales_ops': total_sales_ops,
         'total_items_sold': total_items_sold, 'revenue': revenue,
+        'packages_revenue': packages_revenue, 'packages_apart': packages_apart,
         'total_returns': total_returns,
         'total_users': total_users,
         'recent_transactions': recent_transactions, 'products_widget_json': json.dumps(products_widget_data),
@@ -395,6 +421,16 @@ def dashboard(request):
     context['open_shift'] = open_shift
     context['can_open_shift'] = (open_shift is None) and cashier_can_open_shift(request.user)
     context['can_close_shift'] = (open_shift is not None) and cashier_can_close_shift(request.user)
+    if context.get('show_widget_revenue'):
+        from financial.reports import month_targets
+        context['targets'] = month_targets()
+    # Workspace first: who is inside, how full the place is, bookings and memberships.
+    if has_permission(request.user, 'workspace', 'view'):
+        from restaurant.views import _active_branch
+        from workspace.dashboard import summary as workspace_summary
+        context['ws'] = workspace_summary(_active_branch(request)[0], date_from, date_to)
+        context['can_reception'] = (has_permission(request.user, 'workspace', 'checkin')
+                                    or has_permission(request.user, 'workspace', 'bookings'))
     return render(request, 'dashboard.html', context)
 
 @login_required

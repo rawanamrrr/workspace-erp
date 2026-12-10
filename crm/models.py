@@ -37,6 +37,11 @@ class Customer(models.Model):
         help_text="أقصى مديونية مسموح بها. 0 يعني غير محدود."
     )
     
+    notes = models.TextField(blank=True, default='', verbose_name="ملاحظات عن العميل")
+    # A standing price break on workspace time for this customer (0 = normal price).
+    time_discount_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'),
+                                                verbose_name="خصم خاص على سعر الوقت %")
+
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاريخ الإضافة")
 
     def whatsapp_phone(self):
@@ -98,22 +103,62 @@ class Customer(models.Model):
         """إجمالي مشتريات العميل"""
         return self._real_orders().aggregate(total=Sum('total_amount'))['total'] or 0
 
+    @classmethod
+    def balances_for(cls, customers):
+        """{customer.pk: balance} for any number of customers, in 3 queries.
+
+        This is THE balance formula — get_balance() below is just this for one customer —
+        so a list of customers (the cashier's customer picker, the customers page) and a
+        single customer's page can never disagree. It used to be computed one customer at
+        a time, 4 queries each, every time the cashier screen opened.
+
+            balance = invoices + opening balance + manual debts - paid on invoices - payments
+
+        Only invoices that have line items and are not voided count (same rule as
+        _real_orders()). The "has items" test is an EXISTS, not a join, so an invoice with
+        several lines is still counted once.
+        """
+        from django.db.models import Exists, OuterRef
+        from sales.models import Order, OrderItem
+
+        customers = [c for c in customers if c.pk is not None]
+        ids = [c.pk for c in customers]
+        zero = Decimal('0.00')
+        due, paid, payments, debts = {}, {}, {}, {}
+        if ids:
+            order_rows = (
+                Order.objects.filter(customer_id__in=ids)
+                .filter(Exists(OrderItem.objects.filter(order=OuterRef('pk'))))
+                .exclude(status='void')
+                .values('customer_id')
+                .annotate(due=Sum('total_amount'), paid=Sum('received_amount'))
+            )
+            for row in order_rows:
+                due[row['customer_id']] = row['due'] or zero
+                paid[row['customer_id']] = row['paid'] or zero
+            log_rows = (
+                CustomerPayment.objects.filter(customer_id__in=ids,
+                                               transaction_type__in=('payment', 'debt'))
+                .values('customer_id', 'transaction_type')
+                .annotate(total=Sum('amount'))
+            )
+            for row in log_rows:
+                target = payments if row['transaction_type'] == 'payment' else debts
+                target[row['customer_id']] = row['total'] or zero
+
+        out = {}
+        for c in customers:
+            # Coerce opening_balance: a freshly-created (not-yet-reloaded) instance can
+            # hold the float field-default, which would break Decimal arithmetic.
+            opening = Decimal(str(c.opening_balance or '0.00'))
+            out[c.pk] = ((due.get(c.pk, zero) + opening + debts.get(c.pk, zero))
+                         - (paid.get(c.pk, zero) + payments.get(c.pk, zero)))
+        return out
+
     def get_balance(self):
         """رصيد العميل (ما له أو ما عليه)"""
-        # Exclude dummy orders that don't have items, and voided invoices.
-        real_orders = self._real_orders()
-
-        total_due = real_orders.aggregate(total=Sum('total_amount'))['total'] or Decimal('0.00')
-        total_paid = real_orders.aggregate(total=Sum('received_amount'))['total'] or Decimal('0.00')
-
-        # Sum transactions from new CustomerPayment model
-        payments_sum = self.payments_log.filter(transaction_type='payment').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-        manual_debt_sum = self.payments_log.filter(transaction_type='debt').aggregate(total=Sum('amount'))['total'] or Decimal('0.00')
-
-        # Coerce opening_balance: a freshly-created (not-yet-reloaded) instance can hold
-        # the float field-default, which would break Decimal arithmetic.
-        opening = Decimal(str(self.opening_balance or '0.00'))
-        return (total_due + opening + manual_debt_sum) - (total_paid + payments_sum)
+        return type(self).balances_for([self]).get(
+            self.pk, Decimal(str(self.opening_balance or '0.00')))
 
     # --- نظام الشرائح (Tier System) ---
 

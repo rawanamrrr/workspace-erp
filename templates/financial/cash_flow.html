@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% load humanize %}
+
+{% block title %}التدفقات النقدية ونقطة التعادل{% endblock %}
+
+{% block content %}
+<div class="space-y-6 max-w-5xl mx-auto">
+    <div class="flex items-center justify-between">
+        <h1 class="text-2xl font-black text-gray-800">التدفقات النقدية ونقطة التعادل</h1>
+        <a href="{% url 'financial:income_statement' %}?date_from={{ date_from }}&date_to={{ date_to }}" class="text-sm font-bold text-indigo-600 hover:underline">قائمة الدخل ←</a>
+    </div>
+
+    <form method="get" class="flex flex-wrap items-end gap-3 bg-white p-4 rounded-xl border">
+        <div>
+            <label class="block text-xs font-bold text-gray-500 mb-1">من تاريخ</label>
+            <input type="date" name="date_from" value="{{ date_from }}" class="p-2 border rounded-lg">
+        </div>
+        <div>
+            <label class="block text-xs font-bold text-gray-500 mb-1">إلى تاريخ</label>
+            <input type="date" name="date_to" value="{{ date_to }}" class="p-2 border rounded-lg">
+        </div>
+        <button class="px-4 py-2 bg-indigo-600 text-white rounded-lg font-bold">تطبيق</button>
+    </form>
+
+    <!-- Three different numbers: revenue, profit, cash -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-white rounded-xl border p-4"><p class="text-xs font-bold text-gray-500">الإيرادات (المُفوترة)</p><p class="text-2xl font-black text-gray-800 dir-ltr">{{ r.revenue|floatformat:2|intcomma }}</p><p class="text-xs text-gray-400 mt-1">منها آجل لم يُحصَّل: {{ r.flow.credit_sales|floatformat:2|intcomma }}</p></div>
+        <div class="bg-white rounded-xl border p-4"><p class="text-xs font-bold text-gray-500">صافي الربح</p><p class="text-2xl font-black {% if r.pnl.net_profit < 0 %}text-red-600{% else %}text-indigo-700{% endif %} dir-ltr">{{ r.pnl.net_profit|floatformat:2|intcomma }}</p><p class="text-xs text-gray-400 mt-1">الإيرادات ناقص التكلفة والمصروفات</p></div>
+        <div class="bg-white rounded-xl border p-4"><p class="text-xs font-bold text-gray-500">صافي الكاش (دخل − خرج)</p><p class="text-2xl font-black {% if r.flow.net_cash < 0 %}text-red-600{% else %}text-green-700{% endif %} dir-ltr">{{ r.flow.net_cash|floatformat:2|intcomma }}</p><p class="text-xs text-gray-400 mt-1">الأموال التي تحركت فعلياً في الدرج</p></div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border divide-y text-sm">
+            <div class="py-3 px-5 font-black text-gray-800 bg-gray-50">الكاش الداخل</div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">مبيعات كاش</span><span class="dir-ltr font-bold">{{ r.flow.sales.cash|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">تحصيل مديونيات عملاء</span><span class="dir-ltr font-bold">{{ r.flow.receipts.total|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">إيرادات أخرى</span><span class="dir-ltr font-bold">{{ r.flow.other_income|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5 bg-green-50 font-black"><span>إجمالي الكاش الداخل</span><span class="dir-ltr text-green-700">{{ r.flow.cash_in|floatformat:2|intcomma }}</span></div>
+            <div class="py-2 px-5 text-xs font-bold text-gray-500">خارج الدرج (محافظ / إنستا باي / فيزا): <span class="dir-ltr">{{ r.non_cash_in|floatformat:2|intcomma }}</span> — محفظة {{ r.flow.sales.wallet|floatformat:2|intcomma }} · إنستا باي {{ r.flow.sales.instapay|floatformat:2|intcomma }} · فيزا {{ r.flow.sales.visa|floatformat:2|intcomma }}</div>
+        </div>
+        <div class="bg-white rounded-xl border divide-y text-sm">
+            <div class="py-3 px-5 font-black text-gray-800 bg-gray-50">الكاش الخارج</div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">مصروفات</span><span class="dir-ltr font-bold">{{ r.flow.expenses|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">سحوبات</span><span class="dir-ltr font-bold">{{ r.flow.withdrawals|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">مدفوعات موردين</span><span class="dir-ltr font-bold">{{ r.flow.supplier_pay.total|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5"><span class="text-gray-600">مرتجعات كاش</span><span class="dir-ltr font-bold">{{ r.flow.cash_refunds|floatformat:2|intcomma }}</span></div>
+            <div class="flex justify-between py-3 px-5 bg-red-50 font-black"><span>إجمالي الكاش الخارج</span><span class="dir-ltr text-red-700">{{ r.flow.cash_out|floatformat:2|intcomma }}</span></div>
+        </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-white rounded-xl border divide-y text-sm">
+            <div class="flex justify-between py-3 px-5 font-black text-gray-800 bg-gray-50"><span>مصروفات ثابتة</span><span class="dir-ltr">{{ r.fixed|floatformat:2|intcomma }}</span></div>
+            {% for e in r.fixed_rows %}<div class="flex justify-between py-2.5 px-5"><span class="text-gray-600">{{ e.label }}</span><span class="dir-ltr">{{ e.total|floatformat:2|intcomma }}</span></div>{% empty %}<div class="py-3 px-5 text-gray-400">لا توجد مصروفات ثابتة مسجلة في الفترة.</div>{% endfor %}
+            <div class="py-2 px-5 text-xs text-gray-400">الثابتة = إيجار، رواتب، كهرباء/مياه، إنترنت.</div>
+        </div>
+        <div class="bg-white rounded-xl border divide-y text-sm">
+            <div class="flex justify-between py-3 px-5 font-black text-gray-800 bg-gray-50"><span>مصروفات متغيرة</span><span class="dir-ltr">{{ r.variable|floatformat:2|intcomma }}</span></div>
+            {% for e in r.variable_rows %}<div class="flex justify-between py-2.5 px-5"><span class="text-gray-600">{{ e.label }}</span><span class="dir-ltr">{{ e.total|floatformat:2|intcomma }}</span></div>{% empty %}<div class="py-3 px-5 text-gray-400">لا توجد مصروفات متغيرة مسجلة في الفترة.</div>{% endfor %}
+            <div class="flex justify-between py-2.5 px-5"><span class="text-gray-600">+ تكلفة البضاعة المباعة</span><span class="dir-ltr">{{ r.pnl.cogs|floatformat:2|intcomma }}</span></div>
+        </div>
+    </div>
+
+    <div class="bg-white rounded-xl border p-5 space-y-3">
+        <h2 class="font-black text-gray-800">نقطة التعادل للفترة ({{ r.days }} يوم)</h2>
+        {% if r.break_even is not None %}
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+            <div><p class="text-xs font-bold text-gray-500">هامش المساهمة</p><p class="text-lg font-black text-gray-800 dir-ltr">{{ r.ratio_percent|floatformat:1 }}%</p></div>
+            <div><p class="text-xs font-bold text-gray-500">الإيراد المطلوب للتعادل</p><p class="text-lg font-black text-gray-800 dir-ltr">{{ r.break_even|floatformat:2|intcomma }}</p></div>
+            <div><p class="text-xs font-bold text-gray-500">أي في اليوم</p><p class="text-lg font-black text-gray-800 dir-ltr">{{ r.break_even_daily|floatformat:2|intcomma }}</p></div>
+            <div><p class="text-xs font-bold text-gray-500">{% if r.reached %}فوق التعادل بـ{% else %}متبقٍّ للتعادل{% endif %}</p><p class="text-lg font-black {% if r.reached %}text-green-700{% else %}text-red-600{% endif %} dir-ltr">{% if r.reached %}{{ r.pnl.net_profit|floatformat:2|intcomma }}{% else %}{{ r.gap|floatformat:2|intcomma }}{% endif %}</p></div>
+        </div>
+        <div class="h-3 rounded-full bg-gray-100 overflow-hidden"><div class="h-full rounded-full {% if r.reached %}bg-green-500{% else %}bg-amber-500{% endif %}" style="width: {{ r.progress }}%"></div></div>
+        <p class="text-xs text-gray-500">الإيراد الحالي {{ r.revenue|floatformat:2|intcomma }} من {{ r.break_even|floatformat:2|intcomma }} المطلوبين لتغطية المصروفات الثابتة.</p>
+        {% else %}
+        <p class="text-sm text-gray-500">لا يمكن حساب نقطة التعادل لهذه الفترة: لا توجد إيرادات كافية، أو التكلفة المتغيرة أعلى من الإيراد.</p>
+        {% endif %}
+    </div>
+    <p class="text-center text-xs text-gray-400">نقطة التعادل = المصروفات الثابتة ÷ هامش المساهمة (الإيراد − التكاليف المتغيرة) ÷ الإيراد.</p>
+</div>
+{% endblock %}

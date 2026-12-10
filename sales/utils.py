@@ -44,6 +44,14 @@ def record_sale_transaction(order, user):
         if shift_created:
             logger.info(f"Shift #{current_shift.id} was auto-created for Order #{order.id}")
 
+        # A visit's invoice is opened at check-in and paid at checkout — often in a later
+        # shift. The money goes into THIS shift's drawer, so the invoice belongs to this
+        # shift; otherwise the check-in shift's report shows cash it never received and
+        # this one is short by the same amount.
+        if order.pk and order.shift_id != current_shift.id:
+            type(order).objects.filter(pk=order.pk).update(shift=current_shift)
+            order.shift = current_shift
+
         # Define payment components to check
         # (Amount, Account Type, Default Name)
         # NOTE (Phase 1.6): credit_paid is intentionally EXCLUDED. Paying from the

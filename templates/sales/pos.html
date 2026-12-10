@@ -207,7 +207,7 @@
                                     {{ bal|floatformat:2 }}</span>
                                 {% elif bal < 0 %} <span
                                     class="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">
-                                    ليه {{ bal|floatformat:2|slice:"1:" }}</span>
+                                    له {{ bal|floatformat:2|slice:"1:" }}</span>
                                     {% else %}
                                     <span
                                         class="text-[10px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">سوا</span>
@@ -2016,8 +2016,8 @@
                 checkoutLabel = `<span class="${checkoutCls}"><i class="fa-solid fa-triangle-exclamation text-[10px] ml-1"></i>عليه ${balance.toFixed(2)} ج.م</span>`;
             } else if (balance < 0) {
                 cls = 'bg-green-100 text-green-700 border border-green-200';
-                label = `<i class="fa-solid fa-arrow-down text-[9px]"></i> ليه ${Math.abs(balance).toFixed(2)}`;
-                checkoutLabel = `<span class="text-green-600 font-black text-sm"><i class="fa-solid fa-circle-check text-[10px] ml-1"></i>ليه ${Math.abs(balance).toFixed(2)} ج.م</span>`;
+                label = `<i class="fa-solid fa-arrow-down text-[9px]"></i> له ${Math.abs(balance).toFixed(2)}`;
+                checkoutLabel = `<span class="text-green-600 font-black text-sm"><i class="fa-solid fa-circle-check text-[10px] ml-1"></i>له ${Math.abs(balance).toFixed(2)} ج.م</span>`;
             } else {
                 cls = 'bg-teal-100 text-teal-700 border border-teal-200';
                 label = '<i class="fa-solid fa-equals text-[9px]"></i> سوا';
@@ -4543,30 +4543,6 @@
         function buildPrintChainUrl(orderId, style, printedDirectly, addedItems, invoicePrintedDirectly) {
             const origin = window.location.origin;
             let chain = '{% url "pos_view" %}';
-            {% if policies.kitchen.print_ticket_on_order %}
-            // Only when the server did NOT already print it. With direct printing
-            // working, adding the ticket to the chain shows the same ticket on screen a
-            // second time for someone to dismiss — printed AND previewed. When nothing
-            // reached a printer (none configured, or a phone without the Windows printing
-            // libraries) the preview is the only way it gets printed, so it stays.
-            if (!printedDirectly) {
-            // ثوابت النظام -> شاشة المطبخ -> "طباعة تذكرة المطبخ تلقائياً عند إرسال الطلب"
-            // addedItems says what this action actually added:
-            //   null/undefined -> a brand new sale; the whole order is new, print it all
-            //   []             -> an edit that added nothing (a price or a note changed);
-            //                     the kitchen has already been given every one of these
-            //                     items, so there is nothing to print at all
-            //   [ids]          -> an edit that added these; print only them
-            // Treating [] the same as null is what put the whole check back on the
-            // printer whenever an invoice was edited without adding anything.
-            const nothingAdded = Array.isArray(addedItems) && addedItems.length === 0;
-            if (!nothingAdded) {
-                const only = (addedItems && addedItems.length)
-                           ? `items=${encodeURIComponent(addedItems.join(','))}&` : '';
-                chain = `${origin}/restaurant/order/${orderId}/ticket/?${only}then=${encodeURIComponent(chain)}`;
-            }
-                        }
-            {% endif %}
             // When the server already sent the receipt to the printer there is nothing
             // for the browser to print, and opening the invoice would only put a spent
             // preview on screen for the cashier to dismiss — so go straight on to
@@ -4622,7 +4598,7 @@
                                     if (bal > 0) {
                                         html += `<span class="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">عليه ${bal.toFixed(2)}</span>`;
                                     } else if (bal < 0) {
-                                        html += `<span class="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">ليه ${Math.abs(bal).toFixed(2)}</span>`;
+                                        html += `<span class="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">له ${Math.abs(bal).toFixed(2)}</span>`;
                                     } else {
                                         html += `<span class="text-[10px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">سوا</span>`;
                                     }

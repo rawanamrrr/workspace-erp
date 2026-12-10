@@ -1,5 +1,13 @@
 {% extends 'base.html' %}
-{% block title %}الحضور والحجوزات{% endblock %}
+{% block title %}الاستقبال{% endblock %}
+{% block extra_head %}
+<style>
+    header:has(+ main), header.px-6.py-3.border-b { display: none !important; }
+    main { padding: 8px !important; }
+    [x-cloak] { display: none !important; }
+    @media (min-width: 640px) { html, body { overflow: hidden; } #wsPage { height: var(--ws-h, 80vh); } }
+</style>
+{% endblock %}
 {% block content %}
 {% comment %}
    Cashier-style reception screen. Walking in is the normal way; booking ahead is the optional extra.
@@ -7,46 +15,92 @@
    Booking:  «حجز لموعد لاحق» → tap the day → tap the start time → tap the length → confirm.
    Leaving:  «إنهاء وحساب» next to the person's name — the time and the bill are worked out.
 {% endcomment %}
-<div class="p-3 md:p-4 max-w-[1500px] mx-auto" x-data="wsBookings()" x-init="init()">
+<div id="wsPage" class="max-w-[1700px] mx-auto flex flex-col gap-2" x-data="wsBookings()" x-init="init()">
 
-    <!-- Top bar -->
-    <div class="bg-white px-3 py-2 rounded-xl shadow-sm border border-gray-200 mb-3 flex flex-wrap items-center gap-2">
-        <a href="{% url 'workspace:board' %}" class="w-9 h-9 shrink-0 rounded-lg border border-gray-200 text-gray-500 hover:bg-gray-50 flex items-center justify-center" title="رجوع للمساحات"><i class="fa-solid fa-arrow-right"></i></a>
-        <h1 class="text-base md:text-lg font-black text-gray-800 ml-2">
-            <i class="fa-solid ml-1 text-teal-600" :class="mode === 'now' ? 'fa-right-to-bracket' : 'fa-calendar-check'"></i>
-            <span x-text="mode === 'now' ? 'تسجيل الدخول' : 'حجز لموعد لاحق'"></span>
+    <!-- One slim bar: what you are doing, the clock, and the way into booking ahead -->
+    <div class="shrink-0 bg-white px-3 py-1.5 rounded-xl shadow-sm border border-gray-200 flex flex-wrap items-center gap-2">
+        <h1 class="text-base font-black text-gray-800">
+            <i class="fa-solid ml-1 text-teal-600" :class="mode === 'now' ? 'fa-bell-concierge' : 'fa-calendar-check'"></i>
+            <span x-text="mode === 'now' ? 'الاستقبال' : 'حجز لموعد لاحق'"></span>
         </h1>
+        <span class="text-lg font-black text-gray-800 bg-gray-100 rounded-lg px-2.5 py-0.5" dir="ltr" x-text="fmt(nowMin)"></span>
+        {% if shift %}
+        <span class="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-black text-emerald-800">
+            <i class="fa-solid fa-cash-register"></i>
+            وردية مفتوحة منذ <span dir="ltr">{{ shift.start_time|time:"h:i A" }}</span> — {{ shift.employee.get_full_name|default:shift.employee.username }}
+            {% if can_close_shift %}
+            <a href="{% url 'financial:close_shift' shift.pk %}" class="mr-1 px-2 py-0.5 rounded-md bg-white border border-emerald-300 hover:bg-emerald-100">إغلاق الوردية</a>
+            {% endif %}
+        </span>
+        {% endif %}
 
-        <!-- Walk-in (the default): just the clock and a small way into booking ahead -->
         <div class="flex items-center gap-2 flex-1 min-w-0 justify-end" x-show="mode === 'now'">
-            <span class="text-[11px] font-bold text-gray-400 hidden sm:inline">الساعة الآن</span>
-            <span class="text-xl font-black text-gray-800" dir="ltr" x-text="fmt(nowMin)"></span>
-            <button type="button" @click="setMode('later')" :disabled="!laterAllowed()"
-                    class="shrink-0 px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-xs font-black hover:bg-gray-50 disabled:opacity-40">
+            <span class="text-[11px] font-bold text-gray-400 hidden lg:inline">اختر المكان ← اكتب الاسم ← بدء الآن</span>
+            <button type="button" x-show="CAN.book" @click="setMode('later')" :disabled="!laterAllowed()"
+                    class="shrink-0 px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 text-xs font-black hover:bg-gray-50 disabled:opacity-40">
                 <i class="fa-solid fa-calendar-plus ml-1"></i> حجز لموعد لاحق
             </button>
         </div>
 
         <!-- Booking ahead (optional): the day chips appear only here -->
-        <div class="flex items-center gap-1.5 overflow-x-auto min-w-0 py-0.5 order-last basis-full md:order-none md:basis-0 md:flex-1" x-show="mode === 'later'">
+        <div class="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1" x-show="mode === 'later'">
             <template x-for="d in days" :key="d.iso">
-                <a :href="dateUrl(d.iso)" class="shrink-0 px-3 py-1.5 rounded-lg border text-center leading-tight transition"
+                <a :href="dateUrl(d.iso)" class="shrink-0 px-2.5 py-1 rounded-lg border text-center leading-tight transition"
                    :class="d.iso === P.day ? 'bg-teal-600 border-teal-600 text-white shadow' : 'bg-white border-gray-200 text-gray-600 hover:bg-teal-50 hover:border-teal-200'">
                     <span class="block text-xs font-black" x-text="d.label"></span>
                     <span class="block text-[10px] font-bold opacity-70" dir="ltr" x-text="d.short"></span>
                 </a>
             </template>
         </div>
-        <label class="flex items-center gap-1.5 shrink-0 text-[11px] font-black text-gray-500 mr-auto md:mr-0" x-show="mode === 'later'">
+        <label class="flex items-center gap-1.5 shrink-0 text-[11px] font-black text-gray-500" x-show="mode === 'later'">
             يوم آخر
             <input type="date" :value="P.day" @change="if ($event.target.value) window.location.href = dateUrl($event.target.value)"
-                   class="border border-gray-200 rounded-lg px-2 py-1.5 text-xs font-black bg-white outline-none focus:ring-2 focus:ring-teal-400">
+                   class="border border-gray-200 rounded-lg px-2 py-1 text-xs font-black bg-white outline-none focus:ring-2 focus:ring-teal-400">
         </label>
         <template x-if="mode === 'later' && CAN.checkin && !f.id">
             <a :href="walkInUrl()" @click="if (isToday) { $event.preventDefault(); setMode('now'); }"
-               class="shrink-0 px-3 py-2 rounded-lg bg-gray-900 hover:bg-black text-white text-xs font-black"><i class="fa-solid fa-play ml-1"></i> رجوع للدخول الفوري</a>
+               class="shrink-0 px-3 py-1.5 rounded-lg bg-gray-900 hover:bg-black text-white text-xs font-black"><i class="fa-solid fa-play ml-1"></i> رجوع للدخول الفوري</a>
         </template>
     </div>
+
+    {% if not shift %}
+    <!-- No open shift: nothing can start or be paid until one is opened -->
+    <div class="shrink-0 rounded-xl border-2 border-red-200 bg-red-50 px-4 py-3 flex flex-wrap items-center gap-3">
+        <i class="fa-solid fa-lock text-red-500 text-lg"></i>
+        <div class="flex-1 min-w-0">
+            <p class="font-black text-red-800">لا توجد وردية مفتوحة</p>
+            <p class="text-xs font-bold text-red-600">لا يمكن بدء جلسة أو تسجيل حضور حجز أو تحصيل مبلغ قبل فتح وردية.</p>
+        </div>
+        {% if can_open_shift %}
+        <button type="button" onclick="wsOpenShift()" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-black">
+            <i class="fa-solid fa-unlock ml-1"></i> فتح وردية
+        </button>
+        {% else %}
+        <span class="text-xs font-black text-red-700">اطلب من المسؤول فتح الوردية.</span>
+        {% endif %}
+    </div>
+    <script>
+    async function wsOpenShift() {
+        const r = await Swal.fire({
+            title: 'فتح وردية', input: 'number', inputLabel: 'المبلغ الموجود في الدرج الآن (رصيد البداية)',
+            inputValue: '0', inputAttributes: {min: '0', step: 'any', dir: 'ltr'},
+            showCancelButton: true, confirmButtonText: 'فتح الوردية', cancelButtonText: 'إلغاء', confirmButtonColor: '#0d9488',
+            inputValidator: v => (v === '' || Number(v) < 0) ? 'أدخل مبلغاً صحيحاً (صفر أو أكثر).' : undefined,
+        });
+        if (!r.isConfirmed) return;
+        let body;
+        try {
+            const res = await fetch('{% url "financial:start_shift_ajax" %}', {
+                method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                body: new URLSearchParams({start_balance: r.value}),
+            });
+            body = await res.json();
+        } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم.'}; }
+        if (body.status !== 'success') { Swal.fire({icon: 'error', title: 'لم تُفتح الوردية', text: body.message || ''}); return; }
+        window.location.reload();
+    }
+    </script>
+    {% endif %}
 
     {% if not has_spaces %}
     <div class="bg-white rounded-3xl border border-dashed border-gray-300 p-10 text-center">
@@ -56,44 +110,50 @@
     </div>
     {% else %}
 
-    <div class="flex flex-col lg:flex-row gap-3 items-start">
+    <!-- Everything below fits the window: each panel scrolls inside itself only if it must -->
+    <div class="flex-1 min-h-0 flex flex-col sm:flex-row gap-2">
 
         <!-- Main area -->
-        <div class="flex-1 min-w-0 w-full space-y-3">
+        <div class="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
 
-            <!-- 1) Place -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-3">
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                    <h2 class="text-sm font-black text-gray-700 flex items-center gap-2">
-                        <span class="w-6 h-6 rounded-full bg-teal-600 text-white text-xs flex items-center justify-center">1</span> اختر المكان
-                    </h2>
-                    <p class="text-[11px] font-bold text-gray-400" x-show="mode === 'now'">
-                        <i class="fa-regular fa-clock ml-1"></i> بدون كتابة وقت: البداية تتسجل لحظة الضغط على «بدء الآن»، والنهاية عند «إنهاء وحساب».
-                    </p>
-                </div>
-                <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5">
+            <!-- 1) Place: one compact row of cards -->
+            <div class="shrink-0 bg-white rounded-xl shadow-sm border border-gray-200 p-2">
+                <div class="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-2 max-h-[34vh] overflow-y-auto">
                     <template x-for="s in spaces" :key="s.id">
                         <button type="button" @click="pickSpace(s.id)" :disabled="!editable() || (mode === 'later' && !s.bookable)"
-                                class="relative text-right rounded-2xl border-2 p-3 transition disabled:cursor-not-allowed disabled:opacity-50"
-                                :class="spaceId === s.id ? 'border-teal-500 bg-teal-50 shadow' : 'border-gray-100 bg-gray-50 hover:border-teal-200 hover:bg-white'">
-                            <i class="fa-solid fa-circle-check absolute top-2 left-2 text-teal-600" x-show="spaceId === s.id"></i>
-                            <span class="w-10 h-10 rounded-xl flex items-center justify-center mb-2"
-                                  :class="spaceId === s.id ? 'bg-teal-600 text-white' : 'bg-white text-teal-600 border border-gray-100'"><i class="fa-solid" :class="s.icon"></i></span>
-                            <span class="block font-black text-gray-800 text-sm truncate" x-text="s.name"></span>
-                            <span class="block text-[11px] font-bold text-gray-400 truncate" x-text="s.type_label + ' · ' + s.capacity + ' فرد'"></span>
-                            <span class="block text-sm font-black text-teal-700 whitespace-nowrap mt-1.5"><span x-text="wsMoney(s.rate)"></span> <span class="text-[10px] font-bold text-gray-400" x-text="s.per_person ? 'ج/ساعة للفرد' : 'ج/ساعة'"></span></span>
+                                class="relative text-right rounded-xl border-2 px-2.5 py-2 transition disabled:cursor-not-allowed disabled:opacity-50"
+                                :class="spaceId === s.id ? 'border-teal-500 bg-teal-50 shadow' : (placeAlert(s.id) === 'over' ? 'border-red-300 bg-red-50' : (placeAlert(s.id) === 'soon' ? 'border-amber-300 bg-amber-50' : 'border-gray-100 bg-gray-50 hover:border-teal-200 hover:bg-white'))">
+                            <span class="flex items-center gap-2">
+                                <span class="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center"
+                                      :class="spaceId === s.id ? 'bg-teal-600 text-white' : 'bg-white text-teal-600 border border-gray-100'"><i class="fa-solid" :class="spaceId === s.id ? 'fa-check' : s.icon"></i></span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block font-black text-gray-800 text-sm truncate" x-text="s.name"></span>
+                                    <span class="block text-[11px] font-bold text-gray-500 truncate"><span class="font-black text-teal-700" x-text="wsMoney(s.rate)"></span> <span x-text="s.per_person ? 'ج/س للفرد' : 'ج/س'"></span> · <span x-text="s.capacity + ' فرد'"></span></span>
+                                </span>
+                            </span>
                             <span class="flex flex-wrap items-center gap-1 mt-1.5">
                                 <span class="text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap" :class="stateBadge(s).cls" x-text="stateBadge(s).text"></span>
                                 <span class="text-[10px] font-black px-2 py-0.5 rounded-full whitespace-nowrap bg-violet-100 text-violet-700" x-show="countFor(s.id)" x-text="countFor(s.id) + ' حجز'"></span>
                             </span>
+                            <!-- Whose time is nearly up / over in this place, by name -->
+                            <template x-for="e in ending(s.id)" :key="'e' + e.id">
+                                <span class="mt-1 flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-black leading-tight"
+                                      :class="endState(e) === 'over' ? 'bg-red-600 text-white' : 'bg-amber-400 text-amber-950'">
+                                    <i class="fa-solid shrink-0" :class="endState(e) === 'over' ? 'fa-triangle-exclamation' : 'fa-bell'"></i>
+                                    <span class="truncate" x-text="e.name + ': ' + shortEnd(e)"></span>
+                                </span>
+                            </template>
                         </button>
                     </template>
                 </div>
             </div>
 
+            <!-- Scrolls inside itself: booking-ahead steps, then the lists -->
+            <div class="flex-1 min-h-0 overflow-y-auto space-y-2">
+
             <!-- 2) Start time (booking ahead only) -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-3" x-show="mode === 'later'">
-                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5" x-show="mode === 'later'">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <h2 class="text-sm font-black text-gray-700 flex items-center gap-2">
                         <span class="w-6 h-6 rounded-full bg-teal-600 text-white text-xs flex items-center justify-center">2</span>
                         اضغط على وقت البداية
@@ -107,16 +167,16 @@
                     </div>
                 </div>
 
-                <p x-show="!space()" class="text-center text-sm font-bold text-gray-400 py-8"><i class="fa-solid fa-hand-pointer ml-1"></i> اختر المكان أولاً لعرض المواعيد المتاحة.</p>
+                <p x-show="!space()" class="text-center text-sm font-bold text-gray-400 py-5"><i class="fa-solid fa-hand-pointer ml-1"></i> اختر المكان أولاً لعرض المواعيد المتاحة.</p>
 
-                <div x-show="space()" class="space-y-2.5">
+                <div x-show="space()" class="space-y-2">
                     <template x-for="g in slotGroups" :key="g.label">
                         <div>
                             <p class="text-[11px] font-black text-gray-400 mb-1" x-text="g.label"></p>
                             <div class="grid grid-cols-4 sm:grid-cols-6 xl:grid-cols-10 gap-1.5">
                                 <template x-for="m in g.slots" :key="m">
                                     <button type="button" @click="pickSlot(m)" :title="slotTitle(m)"
-                                            class="h-12 rounded-xl border text-center leading-tight transition overflow-hidden px-1" :class="slotClass(m)">
+                                            class="h-11 rounded-xl border text-center leading-tight transition overflow-hidden px-1" :class="slotClass(m)">
                                         <span class="block text-sm font-black" dir="ltr" x-text="fmt(m)"></span>
                                         <span class="block text-[9px] font-bold truncate" x-show="slotNote(m)" x-text="slotNote(m)"></span>
                                     </button>
@@ -128,55 +188,55 @@
             </div>
 
             <!-- 3) Length (booking ahead only) -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-3" x-show="mode === 'later' && space()">
-                <h2 class="text-sm font-black text-gray-700 mb-2.5 flex items-center gap-2">
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-2.5" x-show="mode === 'later' && space()">
+                <h2 class="text-sm font-black text-gray-700 mb-2 flex items-center gap-2">
                     <span class="w-6 h-6 rounded-full bg-teal-600 text-white text-xs flex items-center justify-center">3</span> مدة الحجز
                 </h2>
                 <div class="flex flex-wrap items-center gap-1.5">
                     <template x-for="d in durations" :key="d.m">
                         <button type="button" @click="setDur(d.m)" :disabled="!durOk(d.m)"
-                                class="px-4 py-2.5 rounded-xl border text-sm font-black transition disabled:opacity-35 disabled:cursor-not-allowed"
+                                class="px-4 py-2 rounded-xl border text-sm font-black transition disabled:opacity-35 disabled:cursor-not-allowed"
                                 :class="start !== null && dur === d.m ? 'bg-teal-600 border-teal-600 text-white shadow' : 'bg-white border-gray-200 text-gray-700 hover:bg-teal-50 hover:border-teal-200'"
                                 x-text="d.label"></button>
                     </template>
                     <span class="flex items-center gap-1 mr-auto">
-                        <button type="button" @click="setDur(dur - 30)" :disabled="start === null || dur <= 30 || !editable()" class="w-10 h-10 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black disabled:opacity-35">−</button>
+                        <button type="button" @click="setDur(dur - 30)" :disabled="start === null || dur <= 30 || !editable()" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black disabled:opacity-35">−</button>
                         <span class="text-[11px] font-black text-gray-500 px-1">نصف ساعة</span>
-                        <button type="button" @click="setDur(dur + 30)" :disabled="!durOk(dur + 30)" class="w-10 h-10 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black disabled:opacity-35">+</button>
+                        <button type="button" @click="setDur(dur + 30)" :disabled="!durOk(dur + 30)" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black disabled:opacity-35">+</button>
                     </span>
                 </div>
-                <button type="button" @click="manual = !manual" class="mt-2.5 text-[11px] font-black text-gray-400 hover:text-teal-700"><i class="fa-regular fa-clock ml-1"></i> كتابة الوقت يدوياً</button>
+                <button type="button" @click="manual = !manual" class="mt-2 text-[11px] font-black text-gray-400 hover:text-teal-700"><i class="fa-regular fa-clock ml-1"></i> كتابة الوقت يدوياً</button>
                 <div x-show="manual" class="grid grid-cols-2 gap-2 mt-2 max-w-xs">
                     <label class="text-[11px] font-black text-gray-500">من
-                        <input type="time" step="300" dir="ltr" :value="start === null ? '' : fmt(start)" :disabled="!editable()" @change="manualFrom($event.target.value)" class="mt-1 w-full border border-gray-200 rounded-xl p-2 text-sm font-black outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
+                        <input type="time" step="300" dir="ltr" :value="start === null ? '' : fmt24(start)" :disabled="!editable()" @change="manualFrom($event.target.value)" class="mt-1 w-full border border-gray-200 rounded-xl p-2 text-sm font-black outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
                     </label>
                     <label class="text-[11px] font-black text-gray-500">إلى
-                        <input type="time" step="300" dir="ltr" :value="start === null ? '' : fmt(end())" :disabled="!editable() || start === null" @change="manualTo($event.target.value)" class="mt-1 w-full border border-gray-200 rounded-xl p-2 text-sm font-black outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
+                        <input type="time" step="300" dir="ltr" :value="start === null ? '' : fmt24(end())" :disabled="!editable() || start === null" @change="manualTo($event.target.value)" class="mt-1 w-full border border-gray-200 rounded-xl p-2 text-sm font-black outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
                     </label>
                 </div>
             </div>
 
             <!-- Who is inside / bookings -->
             <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                <div class="flex border-b border-gray-100">
-                    <button type="button" @click="tab = 'now'" class="flex-1 px-3 py-3 text-sm font-black border-b-2 transition"
-                            :class="tab === 'now' ? 'border-teal-600 text-teal-700 bg-teal-50/50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
-                        <i class="fa-solid fa-user-clock ml-1"></i> الموجودين الآن <span class="text-[11px] font-bold opacity-70" x-text="'(' + inside().length + ')'"></span>
+                <div class="flex border-b border-gray-100 sticky top-0 bg-white z-10">
+                    <button type="button" @click="tab = 'now'" class="flex-1 px-3 py-2 text-sm font-black border-b-2 transition"
+                            :class="tab === 'now' ? 'border-teal-600 text-teal-700 bg-teal-50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
+                        <i class="fa-solid fa-user-clock ml-1"></i> الحاضرون الآن <span class="text-[11px] font-bold opacity-70" x-text="'(' + inside().length + ')'"></span>
                     </button>
-                    <button type="button" @click="tab = 'day'" class="flex-1 px-3 py-3 text-sm font-black border-b-2 transition"
-                            :class="tab === 'day' ? 'border-teal-600 text-teal-700 bg-teal-50/50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
+                    <button type="button" @click="tab = 'day'" class="flex-1 px-3 py-2 text-sm font-black border-b-2 transition"
+                            :class="tab === 'day' ? 'border-teal-600 text-teal-700 bg-teal-50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
                         حجوزات <span x-text="dayLabel"></span> <span class="text-[11px] font-bold opacity-70" x-text="'(' + bookings.length + ')'"></span>
                     </button>
-                    <button type="button" @click="tab = 'upcoming'" class="flex-1 px-3 py-3 text-sm font-black border-b-2 transition"
-                            :class="tab === 'upcoming' ? 'border-teal-600 text-teal-700 bg-teal-50/50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
-                        كل الحجوزات القادمة <span class="text-[11px] font-bold opacity-70" x-text="'(' + upcoming.length + ')'"></span>
+                    <button type="button" @click="tab = 'upcoming'" class="flex-1 px-3 py-2 text-sm font-black border-b-2 transition"
+                            :class="tab === 'upcoming' ? 'border-teal-600 text-teal-700 bg-teal-50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
+                        الحجوزات القادمة <span class="text-[11px] font-bold opacity-70" x-text="'(' + upcoming.length + ')'"></span>
                     </button>
                 </div>
 
                 <!-- Inside now -->
                 <div class="divide-y divide-gray-50" x-show="tab === 'now'">
                     <template x-for="s in inside()" :key="'s' + s.id">
-                        <div class="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2" :class="s.forgotten ? 'bg-amber-50/70' : ''">
+                        <div class="px-3 py-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5" :class="endState(s) === 'over' ? 'bg-red-50' : (endState(s) === 'soon' || s.forgotten ? 'bg-amber-50/70' : '')">
                             <a :href="s.url" class="min-w-0 flex items-center gap-3">
                                 <span class="shrink-0 w-[92px] text-center rounded-xl py-1.5 text-sm font-black" dir="ltr"
                                       :class="s.status === 'active' ? 'bg-teal-100 text-teal-800' : (s.status === 'paused' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-600')"
@@ -189,28 +249,47 @@
                                     <span class="block text-[11px] font-bold text-gray-500 truncate">
                                         <span x-text="s.space"></span> · <span x-text="s.people + ' فرد'"></span> · دخل <span dir="ltr" x-text="s.started"></span>
                                         <span x-show="s.status !== 'active'"> · <span x-text="s.status_label"></span></span>
-                                        <span x-show="s.forgotten" class="text-amber-700"> · مفتوحة من زمان — راجعها</span>
+                                        <span x-show="s.forgotten" class="text-amber-700"> · مفتوحة منذ مدة طويلة — يُرجى مراجعتها</span>
+                                    </span>
+                                    <span class="block text-[11px] font-bold text-amber-800 truncate" x-show="s.cafe && s.cafe.length" :title="cafeText(s)">
+                                        <i class="fa-solid fa-mug-hot ml-1"></i><span x-text="cafeText(s)"></span>
+                                    </span>
+                                    <span class="block text-[11px] font-bold text-sky-800" x-show="s.wifi" dir="ltr">
+                                        <i class="fa-solid fa-wifi ml-1"></i><span x-text="s.wifi"></span>
+                                    </span>
+                                    <span class="flex flex-wrap items-center gap-1 mt-1" x-show="endState(s) || s.next">
+                                        <span x-show="endState(s)" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black"
+                                              :class="endState(s) === 'over' ? 'bg-red-600 text-white' : (endState(s) === 'soon' ? 'bg-amber-400 text-amber-950' : 'bg-gray-100 text-gray-600')">
+                                            <i class="fa-solid" :class="endState(s) === 'over' ? 'fa-triangle-exclamation' : (endState(s) === 'soon' ? 'fa-bell' : 'fa-hourglass-half')"></i>
+                                            <span x-text="endState(s) ? endText(s) : ''"></span>
+                                        </span>
+                                        <span x-show="s.next" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black bg-violet-100 text-violet-800">
+                                            <i class="fa-solid fa-calendar-check"></i> <span x-text="s.next ? nextText(s) : ''"></span>
+                                        </span>
                                     </span>
                                 </span>
                             </a>
                             <div class="flex gap-1.5 shrink-0">
                                 {% if can_order %}
-                                <a x-show="s.order_id && s.status !== 'checkout'" :href="orderUrl(s.order_id)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50"><i class="fa-solid fa-mug-hot ml-1"></i>طلب كافيه</a>
+                                <button type="button" @click="openBill(s)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50"><i class="fa-solid fa-mug-hot ml-1"></i>طلب كافيه</button>
+                                {% endif %}
+                                {% if can_checkin %}
+                                <button type="button" x-show="endState(s) === 'soon' || endState(s) === 'over'" @click="extend(s)" class="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-black hover:bg-amber-100"><i class="fa-solid fa-plus ml-1"></i>تمديد</button>
                                 {% endif %}
                                 {% if can_checkout %}
-                                <button type="button" x-show="s.status === 'active' || s.status === 'paused'" @click="endSession(s)" class="px-3 py-2 rounded-lg bg-gray-900 hover:bg-black text-white text-[11px] font-black"><i class="fa-solid fa-flag-checkered ml-1"></i>إنهاء وحساب</button>
+                                <button type="button" x-show="s.status === 'active' || s.status === 'paused'" @click="openBill(s)" class="px-3 py-2 rounded-lg bg-gray-900 hover:bg-black text-white text-[11px] font-black"><i class="fa-solid fa-flag-checkered ml-1"></i>إنهاء وحساب</button>
                                 {% endif %}
-                                <a x-show="s.status === 'checkout' && s.order_id" :href="orderUrl(s.order_id)" class="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-black"><i class="fa-solid fa-cash-register ml-1"></i>الدفع</a>
+                                <button type="button" x-show="s.status === 'checkout'" @click="openBill(s)" class="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-black"><i class="fa-solid fa-cash-register ml-1"></i>الدفع</button>
                             </div>
                         </div>
                     </template>
-                    <p x-show="!inside().length" class="px-5 py-8 text-center text-sm font-bold text-gray-400">لا يوجد أحد داخل المكان الآن.</p>
+                    <p x-show="!inside().length" class="px-5 py-5 text-center text-sm font-bold text-gray-400">لا يوجد أحد داخل المكان الآن.</p>
                 </div>
 
                 <!-- Bookings -->
                 <div class="divide-y divide-gray-50" x-show="tab !== 'now'">
                     <template x-for="b in (tab === 'upcoming' ? upcoming : bookings)" :key="tab + b.id">
-                        <div class="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2" :class="f.id === b.id ? 'bg-teal-50/60' : ''">
+                        <div class="px-3 py-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5" :class="f.id === b.id ? 'bg-teal-50/60' : ''">
                             <button type="button" @click="openEdit(b)" class="min-w-0 text-right flex items-center gap-3">
                                 <span class="shrink-0 w-[92px] text-center rounded-xl py-1.5 text-xs font-black" dir="ltr"
                                       :class="b.status === 'booked' ? 'bg-violet-100 text-violet-800' : (b.status === 'checked_in' ? 'bg-teal-100 text-teal-800' : 'bg-gray-100 text-gray-600')"
@@ -221,6 +300,8 @@
                                         <span x-text="b.space"></span> · <span x-text="b.people + ' فرد'"></span>
                                         <span x-show="tab === 'upcoming'"> · <span x-text="niceDate(b.date)"></span></span>
                                         <span x-show="b.status !== 'booked'"> · <span x-text="b.status_label"></span></span>
+                                        <span x-show="b.status === 'booked' && !b.confirmed" class="text-amber-700"> · معلق (لم يُؤكَّد بعد)</span>
+                                        <span x-show="b.deposit > 0" class="text-emerald-700"> · عربون <span x-text="wsMoney(b.deposit)"></span> ج</span>
                                     </span>
                                 </span>
                             </button>
@@ -228,88 +309,79 @@
                                 {% if can_checkin %}
                                 <button type="button" x-show="b.status === 'booked'" @click="checkIn(b.id, b.name)" class="px-3 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-black"><i class="fa-solid fa-play ml-1"></i>وصل — بدء الآن</button>
                                 {% endif %}
-                                <button type="button" x-show="b.status === 'booked'" @click="openEdit(b)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50">تعديل</button>
-                                <button type="button" x-show="b.status === 'booked'" @click="cancelBooking(b.id, false)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-red-50 hover:text-red-600">إلغاء</button>
+                                <button type="button" x-show="b.status === 'booked' && !b.confirmed && CAN.book" @click="confirmBooking(b.id)" class="px-3 py-2 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 text-[11px] font-black hover:bg-amber-100">تأكيد</button>
+                                <button type="button" x-show="b.status === 'booked' && CAN.book" @click="openEdit(b)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50">تعديل</button>
+                                <button type="button" x-show="b.status === 'booked' && CAN.book" @click="cancelBooking(b.id, false)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-red-50 hover:text-red-600">إلغاء</button>
                                 <a x-show="b.session_id" :href="'/workspace/session/' + b.session_id + '/'" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50">فتح الجلسة</a>
                             </div>
                         </div>
                     </template>
-                    <p x-show="!(tab === 'upcoming' ? upcoming : bookings).length" class="px-5 py-8 text-center text-sm font-bold text-gray-400"
+                    <p x-show="!(tab === 'upcoming' ? upcoming : bookings).length" class="px-5 py-5 text-center text-sm font-bold text-gray-400"
                        x-text="tab === 'day' ? 'لا توجد حجوزات في هذا اليوم.' : 'لا توجد حجوزات قادمة.'"></p>
                 </div>
             </div>
+            </div>
         </div>
 
-        <!-- Side ticket (like the cashier's cart) -->
-        <div id="wsTicket" class="w-full lg:w-[360px] shrink-0 lg:sticky lg:top-3 bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-            <div class="px-4 py-3 border-b border-gray-100 flex items-center justify-between" :class="f.id ? 'bg-amber-50' : 'bg-gray-50'">
+        <!-- Side ticket (like the cashier's cart): fields in the middle, price + the big button always in view -->
+        <div id="wsTicket" class="w-full sm:w-[250px] md:w-[300px] lg:w-[340px] shrink-0 min-h-0 flex flex-col bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+            <div class="shrink-0 px-3 py-2 border-b border-gray-100 flex items-center justify-between gap-2" :class="f.id ? 'bg-amber-50' : 'bg-gray-50'">
                 <div class="min-w-0">
-                    <h3 class="font-black text-gray-800 text-sm"><i class="fa-solid fa-receipt text-teal-600 ml-1"></i> <span x-text="f.id ? 'تعديل حجز' : (mode === 'now' ? 'دخول جديد' : 'حجز مسبق جديد')"></span></h3>
+                    <h3 class="font-black text-gray-800 text-sm truncate"><i class="fa-solid fa-receipt text-teal-600 ml-1"></i> <span x-text="f.id ? 'تعديل حجز' : (mode === 'now' ? 'دخول جديد' : 'حجز مسبق جديد')"></span></h3>
                     <p class="text-[11px] font-bold text-gray-500 truncate" x-show="f.id" x-text="f.name + ' — ' + f.status_label"></p>
                 </div>
-                <button type="button" @click="reset()" x-show="f.id || spaceId || start !== null" class="text-[11px] font-black text-gray-500 hover:text-red-600 shrink-0"><i class="fa-solid fa-rotate-left ml-1"></i>ابدأ من جديد</button>
+                <button type="button" @click="reset()" x-show="f.id || spaceId || start !== null" class="text-[11px] font-black text-gray-500 hover:text-red-600 shrink-0"><i class="fa-solid fa-rotate-left ml-1"></i>من جديد</button>
             </div>
 
-            <div class="p-4 space-y-3">
+            <div class="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
                 <!-- Summary -->
-                <div class="rounded-2xl border border-gray-100 divide-y divide-gray-50 text-sm">
-                    <div class="flex items-center justify-between px-3 py-2">
+                <div class="rounded-xl border border-gray-100 divide-y divide-gray-50 text-sm">
+                    <div class="flex items-center justify-between px-3 py-1.5">
                         <span class="text-xs font-bold text-gray-400">المكان</span>
-                        <span class="font-black" :class="space() ? 'text-gray-800' : 'text-gray-300'" x-text="space() ? space().name : 'لم يُختر بعد'"></span>
+                        <span class="font-black truncate" :class="space() ? 'text-gray-800' : 'text-gray-300'" x-text="space() ? space().name : 'لم يُختر بعد'"></span>
                     </div>
-                    <template x-if="mode === 'now'">
-                        <div class="flex items-center justify-between px-3 py-2">
-                            <span class="text-xs font-bold text-gray-400">البداية</span>
-                            <span class="font-black text-gray-800">الآن <span class="text-gray-400 font-bold" dir="ltr" x-text="'(' + fmt(nowMin) + ')'"></span></span>
-                        </div>
-                    </template>
-                    <template x-if="mode === 'now'">
-                        <div class="flex items-center justify-between px-3 py-2">
-                            <span class="text-xs font-bold text-gray-400">النهاية</span>
-                            <span class="font-black text-gray-800">عند الضغط على «إنهاء»</span>
-                        </div>
-                    </template>
-                    <template x-if="mode === 'later'">
-                        <div class="flex items-center justify-between px-3 py-2">
-                            <span class="text-xs font-bold text-gray-400">اليوم</span>
-                            <span class="font-black text-gray-800" x-text="dayLabel + ' ' + niceDate(P.day)"></span>
-                        </div>
-                    </template>
-                    <template x-if="mode === 'later'">
-                        <div class="flex items-center justify-between px-3 py-2">
-                            <span class="text-xs font-bold text-gray-400">الوقت</span>
-                            <span class="font-black" :class="start !== null ? 'text-gray-800' : 'text-gray-300'" x-text="start !== null ? 'من ' + fmt(start) + ' إلى ' + fmt(end()) : 'لم يُحدد بعد'"></span>
-                        </div>
-                    </template>
-                    <template x-if="mode === 'later'">
-                        <div class="flex items-center justify-between px-3 py-2">
-                            <span class="text-xs font-bold text-gray-400">المدة</span>
-                            <span class="font-black" :class="start !== null ? 'text-gray-800' : 'text-gray-300'" x-text="start !== null ? durLabel(dur) : '—'"></span>
-                        </div>
-                    </template>
+                    <div class="flex items-center justify-between px-3 py-1.5" x-show="mode === 'now'">
+                        <span class="text-xs font-bold text-gray-400">من ← إلى</span>
+                        <span class="font-black text-gray-800">
+                            <span dir="ltr" x-text="fmt(nowMin)"></span> ←
+                            <span x-show="!f.planned">وقت مفتوح</span>
+                            <span class="text-teal-700" dir="ltr" x-show="f.planned" x-text="fmt(nowMin + f.planned)"></span>
+                        </span>
+                    </div>
+                    <div class="flex items-center justify-between px-3 py-1.5" x-show="mode === 'later'">
+                        <span class="text-xs font-bold text-gray-400">اليوم</span>
+                        <span class="font-black text-gray-800" x-text="dayLabel + ' ' + niceDate(P.day)"></span>
+                    </div>
+                    <div class="flex items-center justify-between px-3 py-1.5" x-show="mode === 'later'">
+                        <span class="text-xs font-bold text-gray-400">الوقت</span>
+                        <span class="font-black" dir="ltr" :class="start !== null ? 'text-gray-800' : 'text-gray-300'" x-text="start !== null ? fmt(start) + ' – ' + fmt(end()) : '—'"></span>
+                    </div>
+                    <div class="flex items-center justify-between px-3 py-1.5" x-show="mode === 'later'">
+                        <span class="text-xs font-bold text-gray-400">المدة</span>
+                        <span class="font-black" :class="start !== null ? 'text-gray-800' : 'text-gray-300'" x-text="start !== null ? durLabel(dur) : '—'"></span>
+                    </div>
                 </div>
 
                 <!-- Walk-in: is there room right now? -->
-                <p x-show="mode === 'now' && nowIssue()" x-text="nowIssue()" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
-                <p x-show="mode === 'now' && !nowIssue() && nowNote()" x-text="nowNote()" class="text-amber-700 text-xs font-bold bg-amber-50 rounded-lg px-3 py-2"></p>
+                <p x-show="mode === 'now' && nowIssue()" x-text="nowIssue()" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-1.5"></p>
+                <p x-show="mode === 'now' && !nowIssue() && nowNote()" x-text="nowNote()" class="text-amber-700 text-xs font-bold bg-amber-50 rounded-lg px-3 py-1.5"></p>
 
                 <!-- Who (new entries only) -->
                 <template x-if="!f.id">
                     <div>
-                        <label class="block text-xs font-black text-gray-600 mb-1" x-text="mode === 'now' ? 'اسم الشخص' : 'صاحب الحجز'"></label>
                         <template x-if="!f.customer">
-                            <div>
-                                <input type="text" x-model="f.contact_name" @keydown.enter="mode === 'now' ? startNow() : save()" placeholder="اكتب الاسم" class="w-full border-2 border-gray-200 rounded-xl p-3 text-base font-black outline-none focus:border-teal-400">
-                                <input type="tel" x-model="f.contact_phone" placeholder="رقم الهاتف (اختياري)" dir="ltr" class="mt-2 w-full border border-gray-200 rounded-xl p-2.5 text-sm text-right outline-none focus:ring-2 focus:ring-teal-400">
-                                <div class="relative mt-2">
+                            <div class="space-y-1.5">
+                                <input type="text" id="wsName" x-model="f.contact_name" @keydown.enter="mode === 'now' ? startNow() : save()" :placeholder="mode === 'now' ? 'اسم الشخص' : 'اسم صاحب الحجز'" class="w-full border-2 border-gray-200 rounded-xl px-3 py-2 text-base font-black outline-none focus:border-teal-400">
+                                <input type="tel" x-model="f.contact_phone" placeholder="رقم الهاتف (اختياري)" dir="ltr" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-right outline-none focus:ring-2 focus:ring-teal-400">
+                                <div class="relative">
                                     <i class="fa-solid fa-magnifying-glass absolute right-3 top-1/2 -translate-y-1/2 text-gray-300 text-xs"></i>
-                                    <input type="text" x-model="f.query" @input.debounce.250ms="search()" placeholder="أو ابحث عن عميل مسجل (اشتراكات)" class="w-full border border-gray-200 rounded-xl py-2.5 pr-8 pl-3 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                                    <input type="text" x-model="f.query" @input.debounce.250ms="search()" placeholder="أو ابحث عن عميل مسجل / اشتراك" class="w-full border border-gray-200 rounded-xl py-2 pr-8 pl-3 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                                 </div>
-                                <div class="mt-1 border border-gray-100 rounded-xl divide-y divide-gray-50 overflow-hidden" x-show="f.results.length">
+                                <div class="border border-gray-100 rounded-xl divide-y divide-gray-50 overflow-hidden max-h-36 overflow-y-auto" x-show="f.results.length">
                                     <template x-for="c in f.results" :key="c.id">
-                                        <button type="button" @click="pickCustomer(c)" class="w-full text-right px-3 py-2.5 hover:bg-teal-50 text-sm font-black text-gray-800">
+                                        <button type="button" @click="pickCustomer(c)" class="w-full text-right px-3 py-2 hover:bg-teal-50 text-sm font-black text-gray-800">
                                             <span x-text="c.name"></span> <span class="text-[11px] font-bold text-gray-400" dir="ltr" x-text="c.phone"></span>
-                                            <span class="text-[10px] font-black text-violet-600 mr-1" x-show="c.subscriptions.length">· عنده اشتراك</span>
+                                            <span class="text-[10px] font-black text-violet-600 mr-1" x-show="c.subscriptions.length">· لديه اشتراك</span>
                                             <span class="text-[10px] font-black text-amber-600 mr-1" x-show="c.open_session">· موجود الآن</span>
                                         </button>
                                     </template>
@@ -318,19 +390,19 @@
                         </template>
                         <template x-if="f.customer">
                             <div>
-                                <div class="rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2.5 flex items-center justify-between">
-                                    <span class="text-sm font-black text-gray-800"><i class="fa-solid fa-user text-teal-600 ml-1"></i><span x-text="f.customer.name"></span> <span class="text-[11px] font-bold text-gray-500" dir="ltr" x-text="f.customer.phone"></span></span>
-                                    <button type="button" @click="f.customer = null; f.subscription_id = null" class="text-xs font-bold text-gray-500 hover:text-red-600">تغيير</button>
+                                <div class="rounded-xl border border-teal-200 bg-teal-50/60 px-3 py-2 flex items-center justify-between">
+                                    <span class="text-sm font-black text-gray-800 truncate"><i class="fa-solid fa-user text-teal-600 ml-1"></i><span x-text="f.customer.name"></span> <span class="text-[11px] font-bold text-gray-500" dir="ltr" x-text="f.customer.phone"></span></span>
+                                    <button type="button" @click="f.customer = null; f.subscription_id = null" class="shrink-0 text-xs font-bold text-gray-500 hover:text-red-600">تغيير</button>
                                 </div>
                                 <template x-if="mode === 'now' && f.customer.open_session">
-                                    <a :href="'/workspace/session/' + f.customer.open_session + '/'" class="block mt-1.5 text-[11px] font-black text-amber-700 bg-amber-50 rounded-lg px-3 py-2">هذا العميل عنده جلسة مفتوحة بالفعل — اضغط لفتحها.</a>
+                                    <a :href="'/workspace/session/' + f.customer.open_session + '/'" class="block mt-1.5 text-[11px] font-black text-amber-700 bg-amber-50 rounded-lg px-3 py-1.5">لدى هذا العميل جلسة مفتوحة بالفعل — اضغط لفتحها.</a>
                                 </template>
-                                <div class="mt-2 space-y-1" x-show="mode === 'now' && subsFor().length">
+                                <div class="mt-1.5 space-y-1" x-show="mode === 'now' && subsFor().length">
                                     <p class="text-[11px] font-black text-gray-500">الحساب على:</p>
-                                    <button type="button" @click="f.subscription_id = null" class="w-full text-right rounded-xl border px-3 py-2 text-xs font-black"
+                                    <button type="button" @click="f.subscription_id = null" class="w-full text-right rounded-xl border px-3 py-1.5 text-xs font-black"
                                             :class="f.subscription_id === null ? 'border-teal-500 bg-teal-50 text-teal-800' : 'border-gray-200 text-gray-600'">بالساعة (بدون اشتراك)</button>
                                     <template x-for="sub in subsFor()" :key="sub.id">
-                                        <button type="button" @click="f.subscription_id = sub.id" class="w-full text-right rounded-xl border px-3 py-2 text-xs font-black"
+                                        <button type="button" @click="f.subscription_id = sub.id" class="w-full text-right rounded-xl border px-3 py-1.5 text-xs font-black"
                                                 :class="f.subscription_id === sub.id ? 'border-violet-500 bg-violet-50 text-violet-800' : 'border-gray-200 text-gray-600'">
                                             <i class="fa-solid fa-id-card ml-1"></i><span x-text="sub.plan"></span>
                                             <span class="font-bold opacity-70" x-text="' — المتبقي ' + sub.remaining"></span>
@@ -346,33 +418,59 @@
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-black text-gray-600">عدد الأفراد <span class="font-bold text-gray-400" x-show="space()" x-text="space() ? '(حتى ' + space().capacity + ')' : ''"></span></span>
                     <span class="flex items-center gap-1.5">
-                        <button type="button" @click="setPeople(f.people - 1)" :disabled="!editable()" class="w-10 h-10 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">−</button>
-                        <span class="w-10 text-center text-lg font-black text-gray-800" x-text="f.people"></span>
-                        <button type="button" @click="setPeople(f.people + 1)" :disabled="!editable()" class="w-10 h-10 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">+</button>
+                        <button type="button" @click="setPeople(f.people - 1)" :disabled="!editable()" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">−</button>
+                        <span class="w-8 text-center text-lg font-black text-gray-800" x-text="f.people"></span>
+                        <button type="button" @click="setPeople(f.people + 1)" :disabled="!editable()" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">+</button>
                     </span>
                 </div>
 
-                <input type="text" x-model="f.title" x-show="mode === 'later'" :disabled="!editable()" placeholder="عنوان الحجز: اجتماع / ورشة ... (اختياري)" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
-                <input type="text" x-model="f.notes" :disabled="!editable()" placeholder="ملاحظات (اختياري)" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
-
-                <!-- Price -->
-                <div class="rounded-2xl bg-gray-900 text-white px-4 py-3 flex items-center justify-between">
-                    <div>
-                        <p class="text-[11px] font-bold text-gray-300" x-text="mode === 'now' ? 'سعر الساعة' : 'السعر التقديري'"></p>
-                        <p class="text-[10px] font-bold text-gray-400" x-text="mode === 'now' ? 'الحساب بالوقت الفعلي عند الإنهاء' : 'الحساب الفعلي بالوقت عند الخروج'"></p>
+                <!-- How long (walk-in): open for the shared space, a set length for rooms -->
+                <div x-show="mode === 'now' && !f.id">
+                    <p class="text-xs font-black text-gray-600 mb-1">المدة</p>
+                    <div class="grid grid-cols-5 gap-1">
+                        <template x-for="p in PLANS" :key="p.m">
+                            <button type="button" @click="f.planned = p.m" class="py-2 rounded-lg border text-[11px] font-black"
+                                    :class="f.planned === p.m ? 'border-teal-500 bg-teal-600 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'" x-text="p.t"></button>
+                        </template>
                     </div>
-                    <p class="text-2xl font-black"><span x-text="wsMoney(mode === 'now' ? hourPrice() : price())"></span> <span class="text-xs font-bold text-gray-300">ج</span></p>
                 </div>
 
-                <p x-show="f.error" x-text="f.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-2"></p>
+                <input type="text" x-model="f.title" x-show="mode === 'later'" :disabled="!editable()" placeholder="عنوان الحجز: اجتماع / ورشة ... (اختياري)" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
+                <input type="text" x-model="f.notes" :disabled="!editable()" placeholder="ملاحظات (اختياري)" class="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-400 disabled:bg-gray-50">
+            </div>
+
+            <!-- Always in view: price and the action -->
+            <div class="shrink-0 border-t border-gray-100 p-3 space-y-2 bg-white">
+                <div class="rounded-xl bg-gray-900 text-white px-3 py-2 flex items-center justify-between">
+                    <div>
+                        <p class="text-[11px] font-bold text-gray-300" x-text="mode === 'now' ? 'سعر الساعة' : 'السعر التقديري'"></p>
+                        <p class="text-[10px] font-bold text-gray-400">الحساب بالوقت الفعلي عند الخروج</p>
+                    </div>
+                    <p class="text-xl font-black"><span x-text="wsMoney(mode === 'now' ? hourPrice() : price())"></span> <span class="text-xs font-bold text-gray-300">ج</span></p>
+                </div>
+
+                <p x-show="f.error" x-text="f.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-1.5"></p>
 
                 <template x-if="mode === 'now' && !f.id">
-                    <button type="button" @click="startNow()" :disabled="f.busy || !CAN.checkin" class="w-full py-4 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-lg shadow disabled:opacity-60">
+                    <button type="button" @click="startNow()" :disabled="f.busy || !CAN.checkin" class="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-lg shadow disabled:opacity-60">
                         <i class="fa-solid fa-play ml-1"></i> بدء الآن
                     </button>
                 </template>
                 <template x-if="mode === 'later' && editable()">
-                    <button type="button" @click="save()" :disabled="f.busy" class="w-full py-4 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-base shadow disabled:opacity-60">
+                    <label class="flex items-center gap-2 text-[11px] font-black text-gray-600 cursor-pointer">
+                        <input type="checkbox" :checked="!f.confirmed" @change="f.confirmed = !$event.target.checked"> حجز معلق (بانتظار تأكيد العميل)
+                    </label>
+                </template>
+                <template x-if="mode === 'later' && f.id && f.status === 'booked'">
+                    <div class="rounded-xl border border-gray-200 px-3 py-2 text-[11px] font-bold text-gray-600 space-y-1">
+                        <div class="flex justify-between"><span>تكلفة الحجز (تقريبي)</span><b class="text-gray-800" x-text="wsMoney(f.cost) + ' ج'"></b></div>
+                        <div class="flex justify-between"><span>العربون المدفوع</span><b class="text-emerald-700" x-text="wsMoney(f.deposit) + ' ج'"></b></div>
+                        <div class="flex justify-between"><span>الباقي عند الحضور</span><b class="text-gray-800" x-text="wsMoney(Math.max(f.cost - f.deposit, 0)) + ' ج'"></b></div>
+                        <button type="button" x-show="CAN.pay && !(f.deposit > 0)" @click="takeBookingDeposit()" :disabled="f.busy" class="w-full mt-1 py-2 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-[11px] font-black disabled:opacity-60"><i class="fa-solid fa-hand-holding-dollar ml-1"></i> تحصيل عربون</button>
+                    </div>
+                </template>
+                <template x-if="mode === 'later' && editable()">
+                    <button type="button" @click="save()" :disabled="f.busy" class="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-base shadow disabled:opacity-60">
                         <i class="fa-solid fa-check ml-1"></i> <span x-text="f.id ? 'حفظ التعديل' : 'تأكيد الحجز'"></span>
                     </button>
                 </template>
@@ -380,15 +478,281 @@
                 <template x-if="f.id && f.status === 'booked'">
                     <div class="grid grid-cols-3 gap-1.5">
                         {% if can_checkin %}
-                        <button type="button" @click="checkIn(f.id, f.name)" class="py-2.5 rounded-xl border border-teal-200 text-teal-700 hover:bg-teal-50 text-[11px] font-black">وصل — بدء الآن</button>
+                        <button type="button" @click="checkIn(f.id, f.name)" class="py-2 rounded-xl border border-teal-200 text-teal-700 hover:bg-teal-50 text-[11px] font-black">وصل — بدء الآن</button>
                         {% endif %}
-                        <button type="button" @click="cancelBooking(f.id, true)" class="py-2.5 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 text-[11px] font-black">لم يحضر</button>
-                        <button type="button" @click="cancelBooking(f.id, false)" class="py-2.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-black">إلغاء الحجز</button>
+                        <button type="button" @click="cancelBooking(f.id, true)" class="py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 text-[11px] font-black">لم يحضر</button>
+                        <button type="button" @click="cancelBooking(f.id, false)" class="py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-black">إلغاء الحجز</button>
                     </div>
                 </template>
                 <template x-if="f.id && f.session_id">
-                    <a :href="'/workspace/session/' + f.session_id + '/'" class="block text-center py-3 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-black"><i class="fa-solid fa-arrow-up-right-from-square ml-1"></i> فتح جلسة هذا الحجز</a>
+                    <a :href="'/workspace/session/' + f.session_id + '/'" class="block text-center py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-xs font-black"><i class="fa-solid fa-arrow-up-right-from-square ml-1"></i> فتح جلسة هذا الحجز</a>
                 </template>
+            </div>
+        </div>
+    </div>
+    <!-- Closing a visit, here: the bill, anything extra from the cafe, then the payment. No other page. -->
+    <div x-show="bill.open" x-cloak class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2" @click.self="closeBill()" @keydown.escape.window="closeBill()">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl max-h-[94vh] flex flex-col overflow-hidden">
+            <div class="shrink-0 px-4 py-2.5 border-b border-gray-100 bg-gray-50 flex items-center justify-between gap-2">
+                <h3 class="font-black text-gray-800 truncate">
+                    <i class="fa-solid fa-receipt text-teal-600 ml-1"></i>
+                    <span x-text="'حساب ' + (bill.s ? bill.s.name : '')"></span>
+                    <span class="text-xs font-bold text-gray-500" x-text="bill.s ? ' — ' + bill.s.space : ''"></span>
+                </h3>
+                <button type="button" @click="closeBill()" class="shrink-0 w-8 h-8 rounded-lg text-gray-500 hover:bg-gray-200"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+
+            <p x-show="bill.loading" class="p-10 text-center text-sm font-bold text-gray-400"><i class="fa-solid fa-spinner fa-spin ml-1"></i> جاري تحميل الحساب…</p>
+
+            <div x-show="!bill.loading && bill.d" class="flex-1 min-h-0 flex flex-col sm:flex-row">
+                <!-- The bill -->
+                <div class="sm:w-[44%] shrink-0 min-h-0 flex flex-col border-b sm:border-b-0 sm:border-l border-gray-100">
+                    <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-2 text-sm">
+                        <div class="grid grid-cols-3 gap-1.5 text-center">
+                            <div class="rounded-lg bg-gray-50 py-1.5"><p class="text-[10px] font-bold text-gray-400">دخل</p><p class="font-black text-gray-800" dir="ltr" x-text="bill.d ? bill.d.started : ''"></p></div>
+                            <div class="rounded-lg bg-gray-50 py-1.5"><p class="text-[10px] font-bold text-gray-400">خرج</p><p class="font-black text-gray-800" dir="ltr" x-text="bill.d ? (bill.d.left_at || fmt(nowMin)) : ''"></p></div>
+                            <div class="rounded-lg bg-gray-50 py-1.5"><p class="text-[10px] font-bold text-gray-400">المدة</p><p class="font-black text-gray-800" dir="ltr" x-text="bill.d ? wsClock(bill.d.seconds) : ''"></p></div>
+                        </div>
+
+                        <!-- Splitting: tick what is paid now; the rest stays on the visit -->
+                        <div class="rounded-xl border-2 border-teal-200 divide-y divide-gray-50" x-show="bill.split">
+                            <p class="px-3 py-1.5 text-[11px] font-black text-teal-800 bg-teal-50">اختر ما سيُدفع الآن — ويبقى الباقي على الحساب.</p>
+                            <template x-for="it in (bill.d ? bill.d.lines : [])" :key="'l' + it.id">
+                                <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-[13px]" :class="bill.pick[it.id] ? 'bg-teal-50/70' : ''">
+                                    <label class="flex items-center gap-2 min-w-0 cursor-pointer">
+                                        <input type="checkbox" class="w-4 h-4 accent-teal-600" :checked="!!bill.pick[it.id]" @change="pickLine(it, $event.target.checked ? it.qty : 0)">
+                                        <span class="font-bold text-gray-700 truncate"><i class="fa-solid ml-1" :class="it.is_time ? 'fa-clock text-teal-600' : 'fa-mug-hot text-amber-600'"></i><span x-text="it.name"></span></span>
+                                    </label>
+                                    <span class="flex items-center gap-1 shrink-0">
+                                        <template x-if="!it.is_time && it.qty > 1 && Number.isInteger(it.qty)">
+                                            <span class="flex items-center gap-1">
+                                                <button type="button" @click="pickLine(it, (bill.pick[it.id] || 0) - 1)" class="w-6 h-6 rounded border border-gray-200 bg-white font-black text-gray-600">−</button>
+                                                <span class="text-[11px] font-black w-10 text-center" x-text="(bill.pick[it.id] || 0) + ' / ' + it.qty"></span>
+                                                <button type="button" @click="pickLine(it, (bill.pick[it.id] || 0) + 1)" class="w-6 h-6 rounded border border-gray-200 bg-white font-black text-gray-600">+</button>
+                                            </span>
+                                        </template>
+                                        <b class="w-16 text-left" x-text="wsMoney(it.subtotal) + ' ج'"></b>
+                                    </span>
+                                </div>
+                            </template>
+                        </div>
+
+                        <div class="rounded-xl border border-gray-100 divide-y divide-gray-50" x-show="!bill.split">
+                            <div class="flex items-center justify-between px-3 py-2">
+                                <span class="font-black text-gray-700"><i class="fa-regular fa-clock text-teal-600 ml-1"></i> حساب الوقت
+                                    <span class="text-[10px] font-bold text-violet-600" x-show="bill.d && bill.d.covered" x-text="bill.d && bill.d.covered ? '(من الاشتراك: ' + bill.d.covered + ')' : ''"></span></span>
+                                <b x-text="bill.d ? wsMoney(bill.d.time_total) + ' ج' : ''"></b>
+                            </div>
+                            <template x-for="it in (bill.d ? bill.d.cafe : [])" :key="'c' + it.id">
+                                <div class="flex items-center justify-between px-3 py-1.5 text-[13px]">
+                                    <span class="font-bold text-gray-700 truncate"><i class="fa-solid fa-mug-hot text-amber-600 ml-1"></i><span x-text="it.name"></span> <span class="text-gray-400" x-text="'× ' + it.qty"></span></span>
+                                    <b x-text="wsMoney(it.subtotal) + ' ج'"></b>
+                                </div>
+                            </template>
+                            <template x-for="(it, i) in bill.pending" :key="'p' + it.key">
+                                <div class="flex items-center justify-between gap-2 px-3 py-1.5 text-[13px] bg-teal-50/70">
+                                    <span class="font-black text-teal-800 truncate min-w-0"><i class="fa-solid fa-plus ml-1"></i><span x-text="it.name"></span></span>
+                                    <span class="flex items-center gap-1 shrink-0">
+                                        <button type="button" @click="it.qty > 1 ? it.qty-- : bill.pending.splice(i, 1)" class="w-7 h-7 rounded-lg border border-teal-200 bg-white font-black text-teal-700">−</button>
+                                        <span class="w-5 text-center font-black" x-text="it.qty"></span>
+                                        <button type="button" @click="it.qty++" class="w-7 h-7 rounded-lg border border-teal-200 bg-white font-black text-teal-700">+</button>
+                                        <b class="w-16 text-left" x-text="wsMoney(it.price * it.qty) + ' ج'"></b>
+                                    </span>
+                                </div>
+                            </template>
+                            <div class="flex items-center justify-between px-3 py-2 bg-emerald-50" x-show="bill.d && bill.d.paid > 0">
+                                <span class="font-black text-emerald-800"><i class="fa-solid fa-circle-check ml-1"></i> مدفوع مسبقاً</span>
+                                <b class="text-emerald-800" x-text="bill.d ? '− ' + wsMoney(bill.d.paid) + ' ج' : ''"></b>
+                            </div>
+                            <div class="flex items-center justify-between px-3 py-2 bg-violet-50" x-show="bill.d && bill.d.discount > 0">
+                                <span class="font-black text-violet-800 min-w-0 truncate"><i class="fa-solid fa-tag ml-1"></i> <span x-text="bill.d ? (bill.d.discount_why || 'خصم') : ''"></span></span>
+                                <b class="text-violet-800 whitespace-nowrap" x-text="bill.d ? '− ' + wsMoney(bill.d.discount) + ' ج' : ''"></b>
+                            </div>
+                            <div class="flex items-center gap-1.5 px-3 py-1.5" x-show="CAN.checkout && bill.d && (!bill.d.ended || bill.d.order_open) && !bill.split">
+                                <input type="text" x-model="bill.codeText" :placeholder="bill.d && bill.d.code ? 'الكود الحالي: ' + bill.d.code : 'كود خصم (إن وُجد)'" dir="ltr" @keydown.enter.prevent="applyCode()"
+                                       class="flex-1 min-w-0 border border-gray-200 rounded-lg px-2 py-1.5 text-xs uppercase outline-none focus:ring-2 focus:ring-violet-300">
+                                <button type="button" @click="applyCode()" :disabled="bill.busy || !bill.codeText" class="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-black disabled:opacity-50">تطبيق</button>
+                                <button type="button" x-show="bill.d && bill.d.code" @click="bill.codeText = ''; applyCode(true)" :disabled="bill.busy" class="px-2 py-1.5 rounded-lg border border-gray-200 text-gray-500 text-[11px] font-black hover:bg-gray-50">إلغاء الكود</button>
+                            </div>
+                            <p x-show="bill.d && !bill.d.cafe.length && !bill.pending.length" class="px-3 py-2 text-[12px] font-bold text-gray-400">لا توجد طلبات كافيه — اختر من القائمة عند الطلب.</p>
+                        </div>
+                    </div>
+
+                    <!-- Total + the action -->
+                    <div class="shrink-0 border-t border-gray-100 p-3 space-y-2">
+                        <div class="rounded-xl bg-gray-900 text-white px-3 py-2 flex items-center justify-between">
+                            <span class="text-xs font-bold text-gray-300">
+                                <span x-text="bill.split ? 'المطلوب دفعه الآن' : (bill.d && bill.d.ended && !bill.pending.length ? 'المطلوب دفعه' : (bill.d && bill.d.paid > 0 ? 'الباقي حتى الآن (تقريبي)' : 'الإجمالي التقريبي'))"></span>
+                                <span class="block text-[10px] text-gray-400" x-show="bill.split && bill.quote" x-text="bill.quote ? 'الباقي على الحساب: ' + wsMoney(bill.quote.rest) + ' ج' : ''"></span>
+                            </span>
+                            <span class="text-2xl font-black"><span x-text="wsMoney(bill.split ? (bill.quote ? bill.quote.amount : 0) : billTotal())"></span> <span class="text-xs font-bold text-gray-300">ج</span></span>
+                        </div>
+                        <p x-show="bill.error" x-text="bill.error" class="text-red-600 text-xs font-bold bg-red-50 rounded-lg px-3 py-1.5"></p>
+
+                        <!-- still inside: end the time -->
+                        <div x-show="bill.d && !bill.d.ended" class="flex gap-2">
+                            <button type="button" x-show="bill.pending.length && CAN.cafe" @click="saveCafeOnly()" :disabled="bill.busy" class="flex-1 py-3 rounded-xl border-2 border-teal-600 text-teal-700 font-black text-sm hover:bg-teal-50 disabled:opacity-60">
+                                <i class="fa-solid fa-mug-hot ml-1"></i> إضافة الطلب فقط
+                            </button>
+                            <button type="button" x-show="CAN.checkout" @click="finishBill()" :disabled="bill.busy" class="flex-1 py-3 rounded-xl bg-gray-900 hover:bg-black text-white font-black text-sm disabled:opacity-60">
+                                <i class="fa-solid fa-flag-checkered ml-1"></i> إنهاء الوقت وحساب
+                            </button>
+                        </div>
+
+                        <!-- still inside and paying part of it: the visit goes on, the rest is settled at the end -->
+                        <div x-show="bill.d && !bill.d.ended && CAN.pay && CAN.checkout" class="space-y-1.5">
+                            <button type="button" @click="bill.dep = !bill.dep; bill.error = ''" class="w-full py-2 rounded-xl border text-xs font-black"
+                                    :class="bill.dep ? 'border-gray-300 text-gray-600 hover:bg-gray-50' : 'border-teal-200 text-teal-700 hover:bg-teal-50'">
+                                <i class="fa-solid ml-1" :class="bill.dep ? 'fa-rotate-left' : 'fa-hand-holding-dollar'"></i>
+                                <span x-text="bill.dep ? 'إلغاء' : 'دفع جزء من الحساب الآن مع استمرار الجلسة'"></span>
+                            </button>
+                            <div x-show="bill.dep" class="rounded-xl border-2 border-teal-200 bg-teal-50/50 p-2 space-y-1.5">
+                                <div class="flex items-center gap-2">
+                                    <span class="shrink-0 text-xs font-black text-gray-700">ما المبلغ المدفوع الآن؟</span>
+                                    <input type="number" min="0" step="0.01" x-model="bill.depAmount" dir="ltr" placeholder="0.00"
+                                           class="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-1.5 text-sm font-black text-right outline-none focus:ring-2 focus:ring-teal-400 bg-white">
+                                </div>
+                                <div class="grid grid-cols-4 gap-1">
+                                    <template x-for="m in PAY.filter((x) => x.k !== 'cl')" :key="'d' + m.k">
+                                        <button type="button" @click="bill.method = m.k" class="py-1.5 rounded-lg border text-[11px] font-black bg-white"
+                                                :class="bill.method === m.k ? 'border-teal-600 !bg-teal-600 text-white' : 'border-gray-200 text-gray-600'" x-text="m.t"></button>
+                                    </template>
+                                </div>
+                                <button type="button" @click="payDeposit()" :disabled="bill.busy" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-sm disabled:opacity-60">
+                                    <i class="fa-solid fa-cash-register ml-1"></i> تأكيد دفع الجزء — تستمر الجلسة
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- time ended: take the money -->
+                        <div x-show="bill.d && bill.d.ended && bill.d.order_open" class="space-y-2">
+                            <div class="grid grid-cols-5 gap-1" x-show="CAN.pay">
+                                <template x-for="m in PAY" :key="m.k">
+                                    <button type="button" @click="bill.method = m.k" class="py-2 rounded-lg border text-xs font-black"
+                                            :class="bill.method === m.k ? 'border-teal-600 bg-teal-600 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'">
+                                        <i class="fa-solid ml-1" :class="m.i"></i><span x-text="m.t"></span>
+                                    </button>
+                                </template>
+                            </div>
+                            <!-- Paying only part of it now: the rest goes on the customer's account -->
+                            <div x-show="CAN.pay && !bill.split && bill.method !== 'cl'" class="flex items-center gap-2">
+                                <span class="shrink-0 text-xs font-black text-gray-600">المدفوع الآن</span>
+                                <input type="number" min="0" step="0.01" x-model="bill.received" :placeholder="bill.d ? wsMoney(bill.d.total) + ' (الكل)' : ''" dir="ltr"
+                                       class="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-1.5 text-sm font-black text-right outline-none focus:ring-2 focus:ring-teal-400">
+                            </div>
+                            <!-- Cash handed over is more than the bill: the change comes back from the drawer
+                                 (only the bill itself is recorded — nothing goes on the customer's account). -->
+                            <div x-show="CAN.pay && !bill.split && bill.method === 'cash' && bill.d && Number(bill.received) > bill.d.total + 0.009"
+                                 class="rounded-xl bg-teal-50 border border-teal-200 px-3 py-2 text-sm font-black text-teal-800 flex justify-between">
+                                <span>الباقي للعميل (من الدرج)</span>
+                                <span x-text="bill.d ? wsMoney(Number(bill.received) - bill.d.total) + ' ج' : ''"></span>
+                            </div>
+                            <div x-show="CAN.pay && !bill.split && billDue() > 0.01" class="rounded-xl border border-amber-200 bg-amber-50 p-2 space-y-1.5">
+                                <p class="text-xs font-black text-amber-800"><i class="fa-solid fa-book ml-1"></i> الباقي <span x-text="wsMoney(billDue())"></span> ج يُسجَّل آجلاً على حساب العميل</p>
+                                <template x-if="bill.cust">
+                                    <div class="flex items-center justify-between bg-white rounded-lg px-2.5 py-1.5 border border-amber-200">
+                                        <span class="text-sm font-black text-gray-800 truncate"><i class="fa-solid fa-user text-teal-600 ml-1"></i><span x-text="bill.cust.name"></span></span>
+                                        <button type="button" @click="bill.cust = null" class="shrink-0 text-[11px] font-bold text-gray-500 hover:text-red-600">تغيير</button>
+                                    </div>
+                                </template>
+                                <template x-if="!bill.cust">
+                                    <div class="space-y-1.5">
+                                        <input type="text" x-model="bill.cq" @input.debounce.250ms="billSearch()" placeholder="ابحث عن العميل بالاسم أو الهاتف" class="w-full border border-gray-200 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-teal-400 bg-white">
+                                        <div class="bg-white border border-gray-100 rounded-lg divide-y divide-gray-50 max-h-24 overflow-y-auto" x-show="bill.cres.length">
+                                            <template x-for="c in bill.cres" :key="c.id">
+                                                <button type="button" @click="bill.cust = {id: c.id, name: c.name}; bill.cres = []; bill.cq = ''" class="w-full text-right px-3 py-1.5 hover:bg-teal-50 text-sm font-black text-gray-800"><span x-text="c.name"></span> <span class="text-[11px] font-bold text-gray-400" dir="ltr" x-text="c.phone"></span></button>
+                                            </template>
+                                        </div>
+                                        <div class="flex gap-1.5" x-show="CAN.checkin">
+                                            <input type="text" x-model="bill.nname" placeholder="أو عميل جديد: الاسم" class="flex-1 min-w-0 border border-gray-200 rounded-lg px-2 py-1.5 text-xs outline-none bg-white">
+                                            <input type="tel" x-model="bill.nphone" placeholder="الهاتف" dir="ltr" class="w-28 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-right outline-none bg-white">
+                                            <button type="button" @click="billNewCustomer()" class="shrink-0 px-2.5 rounded-lg bg-gray-900 text-white text-xs font-black">حفظ</button>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                            <button type="button" x-show="CAN.pay" @click="payBill()" :disabled="bill.busy" class="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-lg shadow disabled:opacity-60">
+                                <i class="fa-solid fa-cash-register ml-1"></i> <span x-text="bill.split ? 'دفع الجزء المحدد' : 'تأكيد الدفع'"></span>
+                            </button>
+                            <button type="button" x-show="CAN.pay && CAN.checkout && bill.d && bill.d.lines.length > 0 && !bill.pending.length" @click="toggleSplit()"
+                                    class="w-full py-2 rounded-xl border text-xs font-black" :class="bill.split ? 'border-gray-300 text-gray-600 hover:bg-gray-50' : 'border-teal-200 text-teal-700 hover:bg-teal-50'">
+                                <i class="fa-solid ml-1" :class="bill.split ? 'fa-rotate-left' : 'fa-scissors'"></i>
+                                <span x-text="bill.split ? 'إلغاء التقسيم — دفع الفاتورة كلها' : 'تقسيم الفاتورة (يدفع كل فرد طلباته)'"></span>
+                            </button>
+                            <p x-show="!CAN.pay" class="text-xs font-bold text-amber-700 bg-amber-50 rounded-lg px-3 py-2">انتهى احتساب الوقت والفاتورة جاهزة — يتم الدفع من حساب له صلاحية الكاشير.</p>
+                        </div>
+                        <p x-show="bill.d && bill.d.ended && !bill.d.order_open" class="text-xs font-black text-teal-700 bg-teal-50 rounded-lg px-3 py-2">الفاتورة مدفوعة بالفعل.</p>
+                    </div>
+                </div>
+
+                <!-- Anything from the cafe? -->
+                <div class="flex-1 min-w-0 min-h-0 flex flex-col p-3 gap-2" x-show="CAN.cafe && bill.d && (!bill.d.ended || bill.d.order_open)">
+                    <div class="shrink-0 flex items-center gap-2">
+                        <h4 class="shrink-0 text-sm font-black text-gray-700"><i class="fa-solid fa-mug-hot text-amber-600 ml-1"></i> هل يطلب شيئاً من الكافيه؟</h4>
+                        <input type="text" x-model="bill.q" placeholder="ابحث عن صنف" class="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                    </div>
+                    <div class="shrink-0 flex gap-1.5 overflow-x-auto pb-1">
+                        <button type="button" @click="bill.cat = ''" class="shrink-0 px-3 py-1 rounded-full border text-[11px] font-black" :class="bill.cat === '' ? 'bg-gray-900 border-gray-900 text-white' : 'border-gray-200 text-gray-600'">الكل</button>
+                        <template x-for="c in menuCats()" :key="c">
+                            <button type="button" @click="bill.cat = c" class="shrink-0 px-3 py-1 rounded-full border text-[11px] font-black whitespace-nowrap" :class="bill.cat === c ? 'bg-gray-900 border-gray-900 text-white' : 'border-gray-200 text-gray-600'" x-text="c"></button>
+                        </template>
+                    </div>
+                    <div class="relative flex-1 min-h-[140px]">
+                        <div class="absolute inset-0 overflow-y-auto">
+                            <div class="grid grid-cols-2 lg:grid-cols-3 gap-1.5">
+                                <template x-for="p in menuShown()" :key="p.id">
+                                    <button type="button" @click="tapProduct(p)" class="rounded-xl border border-gray-100 bg-gray-50 hover:border-teal-300 hover:bg-white p-2 text-right">
+                                        <span class="block text-[13px] font-black text-gray-800 leading-tight" x-text="p.name"></span>
+                                        <span class="block text-[11px] font-black text-teal-700" x-show="!p.sizes.length" x-text="wsMoney(p.price) + ' ج'"></span>
+                                        <span class="block text-[10px] font-bold text-gray-400" x-show="p.sizes.length || p.groups.length" x-text="p.sizes.length ? 'اختر المقاس' : 'له اختيارات'"></span>
+                                    </button>
+                                </template>
+                            </div>
+                            <p x-show="!menuShown().length" class="py-6 text-center text-sm font-bold text-gray-400" x-text="menu === null ? 'جاري تحميل المنيو…' : 'لا توجد أصناف.'"></p>
+                        </div>
+
+                        <!-- Size / sugar / extras for one item, picked right here -->
+                        <template x-if="bill.opt">
+                            <div class="absolute inset-0 bg-white rounded-xl border-2 border-teal-300 flex flex-col overflow-hidden">
+                                <div class="shrink-0 px-3 py-2 bg-teal-50 flex items-center justify-between">
+                                    <b class="text-sm text-teal-900 truncate" x-text="bill.opt.p.name"></b>
+                                    <button type="button" @click="bill.opt = null" class="text-xs font-black text-gray-500 hover:text-red-600">رجوع</button>
+                                </div>
+                                <div class="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+                                    <div x-show="bill.opt.p.sizes.length">
+                                        <p class="text-xs font-black text-gray-700 mb-1">المقاس <span class="text-red-500">(إجباري)</span></p>
+                                        <div class="flex flex-wrap gap-1.5">
+                                            <template x-for="v in bill.opt.p.sizes" :key="v.id">
+                                                <button type="button" @click="bill.opt.size = v; bill.opt.error = ''" class="px-3 py-2 rounded-lg border text-xs font-black"
+                                                        :class="bill.opt.size && bill.opt.size.id === v.id ? 'border-teal-600 bg-teal-600 text-white' : 'border-gray-200 text-gray-700 hover:bg-gray-50'" x-text="v.label + ' — ' + wsMoney(v.price) + ' ج'"></button>
+                                            </template>
+                                        </div>
+                                    </div>
+                                    <template x-for="g in bill.opt.p.groups" :key="g.group">
+                                        <div>
+                                            <p class="text-xs font-black text-gray-700 mb-1"><span x-text="g.group"></span>
+                                                <span class="text-red-500" x-show="g.is_required">(إجباري)</span>
+                                                <span class="font-bold text-gray-400" x-show="g.max_select > 1" x-text="'حتى ' + g.max_select"></span></p>
+                                            <div class="flex flex-wrap gap-1.5">
+                                                <template x-for="o in g.options" :key="o.id">
+                                                    <button type="button" @click="toggleOpt(g, o)" class="px-3 py-2 rounded-lg border text-xs font-black"
+                                                            :class="optOn(g, o) ? 'border-teal-600 bg-teal-600 text-white' : 'border-gray-200 text-gray-700 hover:bg-gray-50'"
+                                                            x-text="o.name + (o.price_delta ? ' +' + wsMoney(o.price_delta) : '')"></button>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                                <div class="shrink-0 p-3 border-t border-gray-100 space-y-1.5">
+                                    <p x-show="bill.opt.error" x-text="bill.opt.error" class="text-red-600 text-xs font-bold"></p>
+                                    <button type="button" @click="confirmOpt()" class="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-black text-sm">
+                                        <i class="fa-solid fa-plus ml-1"></i> إضافة للحساب — <span x-text="wsMoney(optPrice()) + ' ج'"></span>
+                                    </button>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -402,8 +766,22 @@
 <script>
     function wsBookings() {
         const P = JSON.parse(document.getElementById('ws-bookings-data').textContent);
-        const CAN = {checkin: {{ can_checkin|yesno:"true,false" }}, checkout: {{ can_checkout|yesno:"true,false" }}};
-        const ORDER_URL = "{% url 'restaurant:waiter_order_no_table' 0 %}";
+        // Corner pop-up + a short beep when a visit is nearly up / over.
+        function wsEndAlert(state, who, text) {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)(), o = ctx.createOscillator(), g = ctx.createGain();
+                o.frequency.value = state === 'over' ? 660 : 880; g.gain.value = 0.08; o.connect(g); g.connect(ctx.destination);
+                o.start(); o.stop(ctx.currentTime + 0.35);
+            } catch (e) { /* no sound available: the pop-up is enough */ }
+            Swal.fire({toast: true, position: 'top-start', icon: state === 'over' ? 'error' : 'warning', title: who, text: text,
+                       showConfirmButton: false, showCloseButton: true, timer: 15000, timerProgressBar: true});
+        }
+        const CAN = {checkin: {{ can_checkin|yesno:"true,false" }}, book: {{ can_book|yesno:"true,false" }}, checkout: {{ can_checkout|yesno:"true,false" }},
+                     cafe: {{ can_add_cafe|yesno:"true,false" }}, pay: {{ can_pay|yesno:"true,false" }}};
+        const PAY = [{k: 'cash', t: 'كاش', i: 'fa-money-bill-wave'}, {k: 'visa', t: 'فيزا', i: 'fa-credit-card'}, {k: 'wallet', t: 'محفظة', i: 'fa-wallet'}, {k: 'instapay', t: 'إنستا باي', i: 'fa-mobile-screen'}, {k: 'cl', t: 'آجل', i: 'fa-book'}];
+        const newBill = () => ({open: false, loading: false, s: null, d: null, pending: [], q: '', cat: '', method: 'cash', busy: false, error: '', sizeFor: null,
+                               endedHere: false, split: false, pick: {}, quote: null, opt: null, dep: false, depAmount: '',
+                               received: '', cust: null, cq: '', cres: [], nname: '', nphone: '', codeText: ''});
         const SLOT = 30, DAY_MIN = 24 * 60;
         const WEEKDAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
         const pad = (n) => String(n).padStart(2, '0');
@@ -420,7 +798,8 @@
         const dayName = (iso) => iso === P.today ? 'اليوم' : (iso === addDays(P.today, 1) ? 'غداً' : WEEKDAYS[toDate(iso).getDay()]);
         const blank = () => ({id: null, name: '', status: 'booked', status_label: '', session_id: null, people: 1, title: '', notes: '',
                               customer: null, subscription_id: null, query: '', results: [], contact_name: '', contact_phone: '',
-                              error: '', busy: false});
+                              planned: 0, error: '', busy: false, confirmed: true, deposit: 0, cost: 0});
+        const PLANS = [{m: 0, t: 'مفتوح'}, {m: 60, t: 'ساعة'}, {m: 120, t: 'ساعتين'}, {m: 180, t: '3 س'}, {m: 240, t: '4 س'}];
 
         const slots = [];
         for (let m = P.first_hour * 60; m < P.last_hour * 60; m += SLOT) slots.push(m);
@@ -431,20 +810,22 @@
 
         return {
             P, CAN, isToday, spaces: P.spaces, bookings: P.bookings, upcoming: P.upcoming,
-            live: P.live, liveAt: Date.now(), tick: 0,
-            slotGroups: [group('الصبح', 0, 12), group('الظهر والعصر', 12, 17), group('المساء', 17, 24)].filter((g) => g.slots.length),
+            live: P.live, liveAt: Date.now(), tick: 0, PLANS, PAY, alerted: {}, bill: newBill(), menu: null,
+            slotGroups: [group('الصباح', 0, 12), group('الظهر والعصر', 12, 17), group('المساء', 17, 24)].filter((g) => g.slots.length),
             durations: [{m: 30, label: 'نصف ساعة'}, {m: 60, label: 'ساعة'}, {m: 90, label: 'ساعة ونصف'}, {m: 120, label: 'ساعتين'},
                         {m: 180, label: '3 ساعات'}, {m: 240, label: '4 ساعات'}, {m: 360, label: '6 ساعات'}, {m: 480, label: '8 ساعات'}],
             days: Array.from({length: 7}, (_, i) => { const iso = addDays(P.today, i); return {iso, label: dayName(iso), short: iso.slice(8, 10) + '/' + iso.slice(5, 7)}; }),
             dayLabel: dayName(P.day),
             // Walking in is the default; booking ahead only when asked for (or when looking at another day).
-            mode: (isToday && CAN.checkin && P.mode !== 'later') ? 'now' : 'later',
+            mode: (isToday && CAN.checkin && (P.mode !== 'later' || !CAN.book)) ? 'now' : 'later',
             tab: isToday ? 'now' : 'day',
             spaceId: null, start: null, dur: 60, manual: false, nowMin: nowAtLoad,
             f: blank(),
 
             init() {
-                setInterval(() => { this.tick++; this.nowMin = nowAtLoad + Math.floor((Date.now() - loadedAt) / 60000); }, 1000);
+                this.fit(); window.addEventListener('resize', () => this.fit()); setTimeout(() => this.fit(), 300);
+                setInterval(() => { this.tick++; this.nowMin = nowAtLoad + Math.floor((Date.now() - loadedAt) / 60000); if (this.tick % 5 === 0) this.checkAlerts(); }, 1000);
+                this.checkAlerts();
                 setInterval(() => this.refreshLive(), 45000);
                 const wanted = Number(P.open_booking || 0);
                 const b = wanted ? this.bookings.find((x) => x.id === wanted) : null;
@@ -452,20 +833,24 @@
                 const sid = Number(P.selected_space || 0);
                 if (sid && this.spaces.some((s) => s.id === sid)) this.pickSpace(sid);
                 else if (this.spaces.length === 1) this.pickSpace(this.spaces[0].id);
+                else if (this.mode === 'now') {   // walk-ins mostly sit in the shared space: start with it chosen
+                    const shared = this.spaces.filter((x) => x.per_person).sort((x, y) => y.capacity - x.capacity)[0];
+                    if (shared) this.pickSpace(shared.id);
+                }
             },
 
             /* ── helpers ── */
             space() { return this.spaces.find((s) => s.id === this.spaceId) || null; },
             editable() { return !this.f.id || this.f.status === 'booked'; },
-            fmt(m) { m = ((m % DAY_MIN) + DAY_MIN) % DAY_MIN; return pad(Math.floor(m / 60)) + ':' + pad(m % 60); },
+            fmt24(m) { m = ((m % DAY_MIN) + DAY_MIN) % DAY_MIN; return pad(Math.floor(m / 60)) + ':' + pad(m % 60); },
+            fmt(m) { m = ((m % DAY_MIN) + DAY_MIN) % DAY_MIN; const h = Math.floor(m / 60); return (h % 12 || 12) + ':' + pad(m % 60) + (h < 12 ? ' AM' : ' PM'); },
             end() { return this.start + this.dur; },
-            isoAt(m) { return m >= DAY_MIN ? addDays(P.day, 1) + 'T' + this.fmt(m - DAY_MIN) : P.day + 'T' + this.fmt(m); },
+            isoAt(m) { return m >= DAY_MIN ? addDays(P.day, 1) + 'T' + this.fmt24(m - DAY_MIN) : P.day + 'T' + this.fmt24(m); },
             niceDate(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); },
             dateUrl(iso) {  // same screen on another day, keeping the place (and booking mode when it is today)
                 return '?date=' + iso + (this.spaceId ? '&space=' + this.spaceId : '') + (this.mode === 'later' && iso === P.today ? '&mode=later' : '');
             },
             walkInUrl() { return '?date=' + P.today + (this.spaceId ? '&space=' + this.spaceId : ''); },
-            orderUrl(id) { return ORDER_URL.replace('/0/', '/' + id + '/'); },
             durLabel(d) {
                 const h = Math.floor(d / 60), m = d % 60;
                 if (!h) return m + ' دقيقة';
@@ -484,7 +869,19 @@
                 }
             },
 
+            // The screen never scrolls: the page is exactly as tall as the window below the top menu.
+            fit() {
+                const el = document.getElementById('wsPage');
+                if (!el) return;
+                if (window.innerWidth < 640) { el.style.removeProperty('--ws-h'); return; }
+                const h = window.innerHeight - el.getBoundingClientRect().top - 8;
+                el.style.setProperty('--ws-h', Math.max(360, Math.floor(h)) + 'px');
+            },
             /* ── who is inside right now ── */
+            // People in this place whose time is nearly up or over — shown by name on the place card.
+            ending(id) { return this.inside().filter((s) => s.space_id === id && ['soon', 'over'].includes(this.endState(s))); },
+            placeAlert(id) { const e = this.ending(id); return !e.length ? '' : (e.some((s) => this.endState(s) === 'over') ? 'over' : 'soon'); },
+            shortEnd(s) { const l = this.left(s), m = Math.ceil(Math.abs(l) / 60); return l <= 0 ? 'انتهى وقته منذ ' + m + ' د' : 'باقي ' + m + ' د'; },
             liveOf(id) { return this.live[String(id)] || {used: 0, state: 'free', sessions: []}; },
             inside() {
                 const out = [];
@@ -494,6 +891,41 @@
                 return out.sort((a, b) => rank(a) - rank(b) || b.seconds - a.seconds);
             },
             seconds(s) { return this.tick >= 0 && s.running ? s.seconds + Math.floor((Date.now() - this.liveAt) / 1000) : s.seconds; },
+            // Seconds until the visit's expected end (negative = over); null for an open-ended visit.
+            left(s) { return this.tick >= 0 && s.left !== null && s.left !== undefined ? s.left - Math.floor((Date.now() - this.liveAt) / 1000) : null; },
+            endState(s) { const l = this.left(s); return l === null ? '' : (l <= 0 ? 'over' : (l <= s.warn ? 'soon' : 'ok')); },
+            endText(s) {
+                const l = this.left(s), m = Math.ceil(Math.abs(l) / 60);
+                const dur = m >= 60 ? Math.floor(m / 60) + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : '') : m + ' د';
+                return l <= 0 ? 'انتهى الوقت منذ ' + dur + ' (كان ' + s.ends + ')' : 'باقي ' + dur + ' — ينتهي ' + s.ends;
+            },
+            cafeText(s) {  // "2 قهوة، 1 شاي — 85.00 ج.م": what was ordered so far, paid with the visit at the end
+                if (!s.cafe || !s.cafe.length) return '';
+                return s.cafe.map((c) => (Number.isInteger(c.qty) ? c.qty : c.qty.toFixed(2)) + ' ' + c.name).join('، ') + ' — ' + Number(s.cafe_total).toFixed(2) + ' ج.م';
+            },
+            nextText(s) {
+                const l = s.next.left - Math.floor((Date.now() - this.liveAt) / 1000);
+                return l <= 0 ? 'محجوزة الآن لـ ' + s.next.name + ' (من ' + s.next.start + ')' : 'حجز لـ ' + s.next.name + ' الساعة ' + s.next.start + ' — بعد ' + Math.ceil(l / 60) + ' د';
+            },
+            checkAlerts() {  // one pop-up + beep the moment a visit turns "nearly up" and again when it is over
+                this.inside().forEach((s) => {
+                    const st = this.endState(s);
+                    if (st !== 'soon' && st !== 'over') return;
+                    const key = s.id + ':' + st + ':' + s.ends;
+                    if (this.alerted[key]) return;
+                    this.alerted[key] = true;
+                    if (this.alertsReady) wsEndAlert(st, s.name + ' — ' + s.space, (st === 'over' ? 'وقت ' + s.name + ' انتهى' : 'وقت ' + s.name + ' يقترب من الانتهاء') + ' · ' + this.endText(s));
+                });
+                this.alertsReady = true;   // sessions already late when the page opens are shown, not announced
+            },
+            async extend(s) {
+                const r = await Swal.fire({title: 'تمديد وقت ' + s.name, input: 'radio', inputValue: '30', confirmButtonText: 'تمديد', cancelButtonText: 'رجوع', showCancelButton: true,
+                                           inputOptions: {'30': 'نصف ساعة', '60': 'ساعة', '120': 'ساعتين'}});
+                if (!r.isConfirmed) return;
+                const res = await wsPost('/workspace/session/' + s.id + '/extend/', {minutes: parseInt(r.value, 10)});
+                if (res.status !== 'ok') return wsError(res.message);
+                await this.refreshLive();
+            },
             heldNow(id) {  // booked-but-not-arrived bookings holding the place this minute (today only)
                 if (!isToday) return [];
                 return this.bookings.filter((b) => b.space_id === id && b.status === 'booked' && toMin(b.start) <= this.nowMin && toMin(b.end) > this.nowMin);
@@ -503,29 +935,31 @@
                 if (s.per_person) {
                     if (lv.used >= s.capacity) return {text: 'كامل العدد', cls: 'bg-red-100 text-red-700'};
                     return lv.used ? {text: 'موجود ' + lv.used + ' من ' + s.capacity, cls: 'bg-amber-100 text-amber-700'}
-                                   : {text: 'فاضية الآن', cls: 'bg-emerald-100 text-emerald-700'};
+                                   : {text: 'شاغرة الآن', cls: 'bg-emerald-100 text-emerald-700'};
                 }
                 if (lv.sessions.some((x) => x.status === 'active' || x.status === 'paused')) return {text: 'مشغولة الآن', cls: 'bg-red-100 text-red-700'};
                 if (this.heldNow(s.id).length) return {text: 'محجوزة الآن', cls: 'bg-violet-100 text-violet-700'};
-                return {text: 'فاضية الآن', cls: 'bg-emerald-100 text-emerald-700'};
+                return {text: 'شاغرة الآن', cls: 'bg-emerald-100 text-emerald-700'};
             },
             nowIssue() {  // why «بدء الآن» cannot go ahead in the chosen place (the server checks again)
+                if (!P.shift_open) return 'لا توجد وردية مفتوحة — افتح وردية من الشريط الأحمر بالأعلى أولاً.';
                 const s = this.space();
                 if (!s) return '';
                 const lv = this.liveOf(s.id), held = this.heldNow(s.id);
-                if (s.per_person) {
-                    const heldSeats = held.reduce((n, b) => n + b.people, 0), free = s.capacity - lv.used - heldSeats;
-                    if (free < this.f.people) return 'لا توجد مقاعد كافية الآن في ' + s.name + ': المتاح ' + Math.max(free, 0) + ' من ' + s.capacity
-                        + (heldSeats ? ' (' + heldSeats + ' محجوز).' : '.');
-                    return '';
-                }
+                if (s.per_person) return '';   // over the seats is only a warning (nowNote)
                 if (lv.sessions.some((x) => x.status === 'active' || x.status === 'paused')) return s.name + ' مشغولة الآن بجلسة أخرى.';
-                if (held.length) return s.name + ' محجوزة الآن لـ ' + held[0].name + ' حتى ' + held[0].end_hm + ' — لو هو اللي وصل اضغط «وصل — بدء الآن» على حجزه.';
+                if (held.length) return s.name + ' محجوزة الآن لـ ' + held[0].name + ' حتى ' + held[0].end_hm + ' — إذا كان هو من حضر فاضغط «وصل — بدء الآن» على حجزه.';
                 return '';
             },
             nowNote() {  // heads-up: a booking takes the room later today
                 const s = this.space();
-                if (!s || s.per_person || !isToday) return '';
+                if (s && s.per_person) {
+                    const lv = this.liveOf(s.id), heldSeats = this.heldNow(s.id).reduce((n, b) => n + b.people, 0);
+                    const after = lv.used + heldSeats + Number(this.f.people || 1);
+                    return after > s.capacity ? 'تنبيه: بالداخل ' + lv.used + (heldSeats ? ' + ' + heldSeats + ' محجوز' : '') + ' من ' + s.capacity
+                        + '، وبهذا الدخول يصبح العدد ' + after + ' — أكثر من السعة. سيُطلب منك التأكيد قبل الدخول.' : '';
+                }
+                if (!s || !isToday) return '';
                 const next = this.bookings.filter((b) => b.space_id === s.id && b.status === 'booked' && toMin(b.start) > this.nowMin)
                     .sort((a, b) => toMin(a.start) - toMin(b.start))[0];
                 return next ? 'تنبيه: ' + s.name + ' محجوزة من ' + next.start_hm + ' لـ ' + next.name + ' — متاحة حتى ' + next.start_hm + '.' : '';
@@ -600,7 +1034,7 @@
 
             /* ── picking ── */
             nowAllowed() { return isToday && CAN.checkin && !this.f.id; },
-            laterAllowed() { const s = this.space(); return !s || s.bookable; },
+            laterAllowed() { const s = this.space(); return CAN.book && (!s || s.bookable); },
             setMode(mode) {
                 if (mode === 'now' && !this.nowAllowed()) return;
                 if (mode === 'later' && !this.laterAllowed()) return;
@@ -612,6 +1046,9 @@
                 const target = this.spaces.find((x) => x.id === id);
                 if (!target || (this.mode === 'later' && !target.bookable)) return;
                 this.spaceId = id; this.f.error = '';
+                // open-ended in the shared space, a set length in a room
+                if (this.mode === 'now' && !this.f.id) this.f.planned = target.per_person ? 0 : 60;
+                this.$nextTick(() => { const n = document.getElementById('wsName'); if (n && !this.f.contact_name) n.focus(); });
                 if (this.f.people > target.capacity) this.f.people = target.capacity;
                 if (this.f.subscription_id && !this.subsFor().some((x) => x.id === this.f.subscription_id)) this.f.subscription_id = null;
                 if (this.start !== null) {  // keep the chosen time only if it is still free in this place
@@ -645,9 +1082,11 @@
             },
             reset() { this.f = blank(); this.start = null; this.dur = 60; this.mode = this.nowAllowed() ? 'now' : 'later'; },
             openEdit(b, silent) {
+                if (!CAN.book) return;   // check-in only: bookings are read-only here
                 if (b.date !== P.day) { window.location.href = '?date=' + b.date + '&booking=' + b.id; return; }
                 this.f = Object.assign(blank(), {id: b.id, name: b.name, status: b.status, status_label: b.status_label,
-                    session_id: b.session_id, people: b.people, title: b.title || '', notes: b.notes || ''});
+                    session_id: b.session_id, people: b.people, title: b.title || '', notes: b.notes || '',
+                    confirmed: b.confirmed !== false, deposit: b.deposit || 0, cost: b.cost || 0});
                 this.mode = 'later';
                 if (this.tab === 'now') this.tab = 'day';
                 this.spaceId = b.space_id;
@@ -695,8 +1134,10 @@
                 const r = await wsPost("{% url 'workspace:check_in' %}", {
                     space_id: this.spaceId, customer_id: customerId, guest_name: customerId ? '' : name,
                     people: this.f.people, subscription_id: this.f.subscription_id, notes: this.f.notes,
+                    planned_minutes: this.f.planned || null,
                 });
                 if (r.status !== 'ok') { this.f.busy = false; this.f.error = r.message; return; }
+                await wsPrintTicket(r.ticket_url);
                 await Swal.fire({icon: 'success', title: 'بدأت الجلسة', timer: 1200, showConfirmButton: false,
                                  text: (this.f.customer ? this.f.customer.name : name) + ' · ' + this.space().name + ' · من ' + this.fmt(this.nowMin)});
                 window.location.href = this.walkInUrl();
@@ -720,11 +1161,44 @@
                     people: this.f.people, title: this.f.title, notes: this.f.notes,
                     customer_id: this.f.customer ? this.f.customer.id : null,
                     contact_name: this.f.contact_name, contact_phone: this.f.contact_phone,
+                    confirmed: this.f.confirmed,
                 });
                 if (r.status !== 'ok') { this.f.busy = false; this.f.error = r.message; return; }
-                await Swal.fire({icon: 'success', title: this.f.id ? 'تم حفظ التعديل' : 'تم تأكيد الحجز',
+                await Swal.fire({icon: 'success', title: this.f.id ? 'تم حفظ التعديل' : (this.f.confirmed ? 'تم تأكيد الحجز' : 'تم تسجيل الحجز كمعلق'),
                                  text: this.space().name + ' · ' + this.fmt(this.start) + ' – ' + this.fmt(this.end()),
                                  timer: 1300, showConfirmButton: false});
+                window.location.href = this.dateUrl(P.day);
+            },
+            confirmBooking(id) { wsDo('/workspace/booking/' + id + '/confirm/', {confirmed: true}, this.dateUrl(P.day)); },
+            // عربون: a small invoice paid now; it comes off the visit's bill when the customer arrives.
+            async takeBookingDeposit() {
+                const res = await Swal.fire({
+                    title: 'تحصيل عربون الحجز',
+                    html: '<input id="wsDepAmt" type="number" min="1" step="0.01" class="swal2-input" placeholder="المبلغ" dir="ltr">' +
+                          '<select id="wsDepMethod" class="swal2-select" style="display:flex;margin:10px auto">' +
+                          PAY.filter((p) => p.k !== 'cl').map((p) => '<option value="' + p.k + '">' + p.t + '</option>').join('') + '</select>',
+                    showCancelButton: true, confirmButtonText: 'تحصيل', cancelButtonText: 'رجوع', confirmButtonColor: '#0d9488',
+                    preConfirm: () => {
+                        const v = Number(document.getElementById('wsDepAmt').value);
+                        if (!v || v <= 0) { Swal.showValidationMessage('اكتب مبلغ العربون'); return false; }
+                        return {amount: v, method: document.getElementById('wsDepMethod').value};
+                    },
+                });
+                if (!res.isConfirmed) return;
+                this.f.busy = true;
+                const d = await wsPost('/workspace/booking/' + this.f.id + '/deposit/', {amount: res.value.amount});
+                if (d.status !== 'ok') { this.f.busy = false; return wsError(d.message); }
+                let body;
+                try {
+                    const r = await fetch('/restaurant/order/' + d.order_id + '/close/', {
+                        method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                        body: new URLSearchParams({close_type: res.value.method, received_amount: String(d.amount)}),
+                    });
+                    body = await r.json();
+                } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+                this.f.busy = false;
+                if (body.status !== 'ok') return wsError(body.message || 'تعذر تسجيل الدفع.');
+                await Swal.fire({icon: 'success', title: 'تم تحصيل عربون ' + wsMoney(d.amount) + ' ج', text: 'سيُخصم من الحساب عند حضور العميل.', timer: 1800, showConfirmButton: false});
                 window.location.href = this.dateUrl(P.day);
             },
             async cancelBooking(id, noShow) {
@@ -738,30 +1212,227 @@
                 wsDo("/workspace/api/bookings/" + id + "/cancel/", {reason, no_show: noShow}, this.dateUrl(P.day));
             },
             async checkIn(id, name) {
+                if (!P.shift_open) { Swal.fire({icon: 'warning', title: 'لا توجد وردية مفتوحة', text: 'افتح وردية أولاً من الشريط الأحمر بالأعلى.'}); return; }
                 if (!await wsConfirm('وصل صاحب الحجز؟', name + ' — الوقت يبدأ من الآن (' + this.fmt(this.nowMin) + ').', 'بدء الآن')) return;
                 const r = await wsPost("/workspace/api/bookings/" + id + "/check-in/", {});
                 if (r.status !== 'ok') return wsError(r.message);
+                await wsPrintTicket(r.ticket_url);
                 window.location.href = this.walkInUrl();
             },
-            async endSession(s) {  // the person is leaving: show what the visit comes to, then put it on the bill
-                let pv = null;
+            /* ── closing a visit without leaving the page ── */
+            async loadBill() {
                 try {
-                    const r = await fetch('/workspace/session/' + s.id + '/preview/', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
-                    pv = await r.json();
-                } catch (e) { pv = null; }
-                const line = (label, value) => '<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f3f4f6"><span>' + label + '</span><b>' + value + '</b></div>';
-                const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-                let html = line('المكان', esc(s.space)) + line('دخل الساعة', s.started) + line('خرج الساعة', this.fmt(this.nowMin));
-                if (pv && pv.status === 'ok') {
-                    html += line('المدة', wsClock(pv.seconds)) + line('حساب الوقت', wsMoney(pv.time_total) + ' ج') + line('الكافيه', wsMoney(pv.cafe_total) + ' ج')
-                        + '<div style="display:flex;justify-content:space-between;padding:10px 0 0;font-size:1.15em"><span>الإجمالي التقريبي</span><b>' + wsMoney(pv.time_total + pv.cafe_total) + ' ج</b></div>';
+                    const r = await fetch('/workspace/session/' + this.bill.s.id + '/bill/', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (d.status !== 'ok') { this.bill.error = d.message || 'تعذر تحميل الحساب.'; return false; }
+                    this.bill.d = d;
+                    if (!this.bill.cust && d.customer_id) this.bill.cust = {id: d.customer_id, name: d.customer_name};
+                    return true;
+                } catch (e) { this.bill.error = 'تعذر الاتصال بالخادم.'; return false; }
+            },
+            async openBill(s) {
+                this.bill = Object.assign(newBill(), {open: true, loading: true, s});
+                if (this.menu === null && CAN.cafe) {
+                    fetch("{% url 'workspace:cafe_menu' %}", {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                        .then((r) => r.json()).then((d) => { this.menu = d.status === 'ok' ? d.items : []; }).catch(() => { this.menu = []; });
                 }
-                const res = await Swal.fire({titleText: 'إنهاء جلسة ' + s.name, html: '<div style="text-align:right;font-size:14px">' + html + '</div>',
-                    showCancelButton: true, confirmButtonText: 'إنهاء وحساب', cancelButtonText: 'رجوع', confirmButtonColor: '#111827'});
-                if (!res.isConfirmed) return;
-                const r = await wsPost('/workspace/session/' + s.id + '/checkout/', {});
-                if (r.status !== 'ok') return wsError(r.message);
-                window.location.href = r.pay_url || r.url;
+                await this.loadBill();
+                this.bill.loading = false;
+            },
+            // Closing the window without taking the money: if the time was ended in this window,
+            // put the visit back to counting — nothing was paid, so nothing should have ended.
+            async closeBill() {
+                if (!this.bill.open || this.bill.busy) return;
+                const b = this.bill;
+                if (b.endedHere && b.d && b.d.ended && b.d.order_open) {
+                    b.busy = true;
+                    const r = await wsPost('/workspace/session/' + b.s.id + '/undo-checkout/', {});
+                    b.busy = false;
+                    if (r.status === 'ok') Swal.fire({toast: true, position: 'top', icon: 'info', title: 'لم يتم الدفع — جلسة ' + b.s.name + ' مستمرة والوقت يُحتسب', showConfirmButton: false, timer: 3000});
+                }
+                this.bill = newBill();
+                this.refreshLive();
+            },
+            toggleSplit() { this.bill.split = !this.bill.split; this.bill.pick = {}; this.bill.quote = null; this.bill.error = ''; },
+            async pickLine(it, qty) {
+                qty = Math.max(0, Math.min(it.qty, qty));
+                const pick = Object.assign({}, this.bill.pick);
+                if (qty > 0) pick[it.id] = qty; else delete pick[it.id];
+                this.bill.pick = pick; this.bill.error = '';
+                if (!Object.keys(pick).length) { this.bill.quote = null; return; }
+                const r = await wsPost('/workspace/session/' + this.bill.s.id + '/split/', {items: pick});
+                if (JSON.stringify(pick) !== JSON.stringify(this.bill.pick)) return;   // a newer tap is on its way
+                if (r.status !== 'ok') { this.bill.quote = null; this.bill.error = r.message; return; }
+                this.bill.quote = r;
+            },
+            async paySplit() {
+                if (!this.bill.quote) { this.bill.error = 'اختر ما سيُدفع الآن أولاً.'; return; }
+                this.bill.busy = true; this.bill.error = '';
+                const name = this.bill.s.name;
+                const r = await wsPost('/workspace/session/' + this.bill.s.id + '/split/', {items: this.bill.pick, method: this.bill.method, confirm: true});
+                this.bill.busy = false;
+                if (r.status !== 'ok') { this.bill.error = r.message; return; }
+                this.bill.endedHere = false;   // part of it is paid now: the visit stays ended
+                if (r.order_open) { this.bill.split = false; this.bill.pick = {}; this.bill.quote = null; await this.loadBill(); }
+                else { this.bill = newBill(); }
+                this.refreshLive();
+                const res = await Swal.fire({icon: 'success', title: 'تم دفع ' + wsMoney(r.amount) + ' ج', text: r.order_open ? 'الباقي على حساب ' + name + ': ' + wsMoney(r.rest) + ' ج' : 'حساب ' + name + ' أُغلق بالكامل.',
+                    showCancelButton: true, confirmButtonText: 'طباعة الفاتورة', cancelButtonText: 'حسناً', confirmButtonColor: '#0d9488'});
+                if (res.isConfirmed) window.open('/sales/invoice/' + r.invoice_id + '/?style=thermal&autoprint=1', '_blank');
+            },
+            menuCats() { return [...new Set((this.menu || []).map((p) => p.cat))]; },
+            menuShown() {
+                const q = this.bill.q.trim().toLowerCase();
+                return (this.menu || []).filter((p) => (!this.bill.cat || p.cat === this.bill.cat) && (!q || p.name.toLowerCase().includes(q))).slice(0, 60);
+            },
+            tapProduct(p) {
+                if (p.sizes.length || p.groups.length) { this.bill.opt = {p, size: null, sel: [], error: ''}; return; }
+                this.addPending(p, null, []);
+            },
+            optOn(g, o) { return this.bill.opt.sel.some((m) => m.group === g.group && m.id === o.id); },
+            toggleOpt(g, o) {
+                const opt = this.bill.opt, on = this.optOn(g, o);
+                opt.error = '';
+                if (g.max_select <= 1) opt.sel = opt.sel.filter((m) => m.group !== g.group);
+                else if (on) opt.sel = opt.sel.filter((m) => !(m.group === g.group && m.id === o.id));
+                else if (opt.sel.filter((m) => m.group === g.group).length >= g.max_select) { opt.error = 'أقصى عدد اختيارات لـ «' + g.group + '» هو ' + g.max_select; return; }
+                if (!on) opt.sel.push({id: o.id, group: g.group, option: o.name, price_delta: o.price_delta, show_on_receipt: g.show_on_receipt !== false});
+            },
+            optPrice() {
+                const opt = this.bill.opt;
+                return (opt.size ? opt.size.price : opt.p.price) + opt.sel.reduce((t, m) => t + (m.price_delta || 0), 0);
+            },
+            confirmOpt() {
+                const opt = this.bill.opt;
+                if (opt.p.sizes.length && !opt.size) { opt.error = 'اختر المقاس.'; return; }
+                const missing = opt.p.groups.find((g) => g.is_required && !opt.sel.some((m) => m.group === g.group));
+                if (missing) { opt.error = '«' + missing.group + '» إجباري — اختر واحداً على الأقل.'; return; }
+                this.addPending(opt.p, opt.size, opt.sel);
+                this.bill.opt = null;
+            },
+            addPending(p, v, mods) {
+                mods = mods || [];
+                const key = p.id + ':' + (v ? v.id : 0) + ':' + mods.map((m) => m.id).sort().join(',');
+                const hit = this.bill.pending.find((x) => x.key === key);
+                if (hit) hit.qty++;
+                else this.bill.pending.push({key, product_id: p.id, variant_id: v ? v.id : null, modifiers: mods,
+                    name: p.name + (v ? ' — ' + v.label : '') + (mods.length ? ' (' + mods.map((m) => m.option).join('، ') + ')' : ''),
+                    price: (v ? v.price : p.price) + mods.reduce((t, m) => t + (m.price_delta || 0), 0), qty: 1});
+                this.bill.error = '';
+            },
+            // What is left unpaid if the cashier takes less than the total (or puts it all on credit).
+            billDue() {
+                const d = this.bill.d;
+                if (!d || !d.ended) return 0;
+                if (this.bill.method === 'cl') return d.total;
+                const got = this.bill.received === '' || this.bill.received === null ? d.total : Number(this.bill.received);
+                return Math.max(0, d.total - (isNaN(got) ? d.total : Math.max(0, got)));
+            },
+            async billSearch() {
+                const q = this.bill.cq.trim();
+                if (q.length < 2) { this.bill.cres = []; return; }
+                try {
+                    const r = await fetch("{% url 'workspace:customer_search' %}?q=" + encodeURIComponent(q), {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (q === this.bill.cq.trim()) this.bill.cres = d.results || [];
+                } catch (e) { this.bill.cres = []; }
+            },
+            async billNewCustomer() {
+                const r = await wsPost("{% url 'workspace:customer_create' %}", {name: this.bill.nname, phone: this.bill.nphone});
+                if (r.status !== 'ok') { this.bill.error = r.message; return; }
+                this.bill.cust = {id: r.customer.id, name: r.customer.name}; this.bill.error = '';
+            },
+            pendingTotal() { return this.bill.pending.reduce((t, x) => t + x.price * x.qty, 0); },
+            // Cafe items still being picked get the same tax the invoice will add to them.
+            billTotal() { return (this.bill.d ? this.bill.d.total : 0) + this.pendingTotal() * (1 + ((this.bill.d && this.bill.d.tax_add) || 0) / 100); },
+            async applyCode(clear) {  // a discount code off the time charge (empty = take it off)
+                if (!clear && !this.bill.codeText) return;
+                this.bill.busy = true; this.bill.error = '';
+                const r = await wsPost('/workspace/session/' + this.bill.s.id + '/code/', {code: clear ? '' : this.bill.codeText});
+                if (r.status !== 'ok') this.bill.error = r.message || 'تعذر تطبيق الكود.';
+                else { this.bill.codeText = ''; await this.loadBill(); }
+                this.bill.busy = false;
+            },
+            // Put the chosen cafe items on the visit's invoice (they go to the barista like any order).
+            async flushPending() {
+                if (!this.bill.pending.length) return true;
+                if (!this.bill.d.order_id) { this.bill.error = 'لا توجد فاتورة مفتوحة لهذه الجلسة بعد.'; return false; }
+                const r = await wsPost('/restaurant/waiter/order/' + this.bill.d.order_id + '/add-items/',
+                    {items: this.bill.pending.map((x) => ({product_id: x.product_id, variant_id: x.variant_id, quantity: x.qty, modifiers: x.modifiers || []}))});
+                if (r.status !== 'ok') { this.bill.error = r.message; return false; }
+                this.bill.pending = [];
+                return true;
+            },
+            async saveCafeOnly() {
+                this.bill.busy = true; this.bill.error = '';
+                const ok = await this.flushPending();
+                if (ok) { await this.loadBill(); this.refreshLive(); }
+                this.bill.busy = false;
+                if (ok) Swal.fire({toast: true, position: 'top', icon: 'success', title: 'تمت إضافة الطلب على حساب ' + this.bill.s.name, showConfirmButton: false, timer: 2200});
+            },
+            async finishBill() {  // the person is leaving: add what they ordered, stop the clock, show what to collect
+                this.bill.busy = true; this.bill.error = '';
+                let ok = this.bill.d.order_id ? await this.flushPending() : true;
+                if (ok) {
+                    const r = await wsPost('/workspace/session/' + this.bill.s.id + '/checkout/', {});
+                    if (r.status !== 'ok') { this.bill.error = r.message; ok = false; }
+                }
+                if (ok) { this.bill.endedHere = true; await this.loadBill(); ok = await this.flushPending(); if (ok) await this.loadBill(); }
+                this.bill.busy = false;
+                this.refreshLive();
+            },
+            // Part of the bill now, the visit goes on: the rest (plus whatever they add or stay) is settled at the end.
+            async payDeposit() {
+                const amount = Number(this.bill.depAmount);
+                if (!amount || amount <= 0) { this.bill.error = 'اكتب المبلغ الذي سيُدفع الآن.'; return; }
+                if (this.bill.method === 'cl') this.bill.method = 'cash';
+                this.bill.busy = true; this.bill.error = '';
+                if (this.bill.d.order_id && !(await this.flushPending())) { this.bill.busy = false; return; }
+                const d = await wsPost('/workspace/session/' + this.bill.s.id + '/deposit/', {amount});
+                if (d.status !== 'ok') { this.bill.busy = false; this.bill.error = d.message; return; }
+                let body;
+                try {
+                    const res = await fetch('/restaurant/order/' + d.order_id + '/close/', {
+                        method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                        body: new URLSearchParams({close_type: this.bill.method, received_amount: String(d.amount)}),
+                    });
+                    body = await res.json();
+                } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+                if (body.status !== 'ok') { this.bill.busy = false; this.bill.error = body.message || 'تعذر تسجيل الدفع.'; return; }
+                this.bill.dep = false; this.bill.depAmount = '';
+                await this.loadBill();
+                this.bill.busy = false;
+                const name = this.bill.s.name, rest = this.bill.d.total, printed = body.invoice_printed_directly;
+                const res = await Swal.fire({icon: 'success', title: 'تم دفع ' + wsMoney(d.amount) + ' ج', text: 'جلسة ' + name + ' مستمرة — الباقي حتى الآن ' + wsMoney(rest) + ' ج',
+                    showCancelButton: !printed, confirmButtonText: printed ? 'حسناً' : 'طباعة إيصال الدفعة', cancelButtonText: 'حسناً', confirmButtonColor: '#0d9488'});
+                if (!printed && res.isConfirmed) window.open('/sales/invoice/' + d.order_id + '/?style=thermal&autoprint=1', '_blank');
+            },
+            async payBill() {
+                if (this.bill.split) return this.paySplit();
+                this.bill.busy = true; this.bill.error = '';
+                if (!(await this.flushPending()) || !(await this.loadBill())) { this.bill.busy = false; return; }
+                const d = this.bill.d, name = this.bill.s.name;
+                const due = this.billDue(), cust = this.bill.cust;
+                if (due > 0.01 && !cust) { this.bill.busy = false; this.bill.error = 'اختر العميل الذي سيُسجَّل عليه الباقي.'; return; }
+                const form = {close_type: this.bill.method, received_amount: String(Math.round((d.total - due) * 100) / 100)};
+                if (due > 0.01) form.customer_id = String(cust.id);
+                let body;
+                try {
+                    const res = await fetch('/restaurant/order/' + d.order_id + '/close/', {
+                        method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                        body: new URLSearchParams(form),
+                    });
+                    body = await res.json();
+                } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+                this.bill.busy = false;
+                if (body.status !== 'ok') { this.bill.error = body.message || 'تعذر تسجيل الدفع.'; return; }
+                const orderId = d.order_id, printed = body.invoice_printed_directly;
+                this.bill = newBill();
+                await this.refreshLive();
+                const res = await Swal.fire({icon: 'success', title: due > 0.01 ? 'تم تسجيل الحساب' : 'تم الدفع',
+                    text: due > 0.01 ? 'تم دفع ' + wsMoney(d.total - due) + ' ج — الباقي ' + wsMoney(due) + ' ج آجل على ' + cust.name : name + ' — ' + wsMoney(d.total) + ' ج',
+                    showCancelButton: !printed, confirmButtonText: printed ? 'حسناً' : 'طباعة الفاتورة', cancelButtonText: 'حسناً', confirmButtonColor: '#0d9488', timer: printed ? 2500 : undefined});
+                if (!printed && res.isConfirmed) window.open('/sales/invoice/' + orderId + '/?style=thermal&autoprint=1', '_blank');
             },
         };
     }

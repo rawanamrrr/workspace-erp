@@ -30,7 +30,7 @@
                 <option value="">— اختر الحساب —</option>
                 {% for acc in accounts %}<option value="{{ acc.id }}">{{ acc.name }} ({{ acc.balance|floatformat:2 }})</option>{% endfor %}
             </select>
-            <p class="text-xs text-gray-400 mt-1">الفلوس هتتسجل كمسحوبات من الحساب ده فوراً — مش هتنتظر لحد صرف الراتب.</p>
+            <p class="text-xs text-gray-400 mt-1">يُسجَّل المبلغ كمسحوبات من هذا الحساب فوراً — دون انتظار صرف الراتب.</p>
         </div>
         {% endif %}
         <div>

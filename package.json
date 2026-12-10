@@ -1,0 +1,12 @@
+{
+  "name": "workspace-erp-css",
+  "private": true,
+  "description": "Build tooling only: compiles the Tailwind classes used by the templates into static/css/app.css",
+  "scripts": {
+    "css": "tailwindcss -c tailwind.config.js -i tailwind.input.css -o static/css/app.css --minify",
+    "css:watch": "tailwindcss -c tailwind.config.js -i tailwind.input.css -o static/css/app.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

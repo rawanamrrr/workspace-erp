@@ -33,7 +33,7 @@
 
     {% if recipe %}
     <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-4 flex items-center justify-between">
-        <span class="text-sm text-amber-800">هذا الحجم له وصفة مفعّلة حالياً — بيعه بيخصم الخامات تلقائياً.</span>
+        <span class="text-sm text-amber-800">هذا الحجم له وصفة مفعّلة حالياً — بيعه يخصم الخامات تلقائياً.</span>
         <form method="post" onsubmit="return confirm('تأكيد إلغاء الوصفة؟ سيعود هذا الحجم للبيع دون خصم خامات.');">
             {% csrf_token %}
             <input type="hidden" name="action" value="remove_recipe">
@@ -55,7 +55,7 @@
         <div class="bg-white rounded-xl border p-4 mb-4">
             <label class="flex items-center gap-2 mb-3 text-sm font-bold">
                 <input type="checkbox" name="is_active" {% if not recipe or recipe.is_active %}checked{% endif %}>
-                الوصفة مفعّلة (فعّلها عشان تبدأ تخصم الخامات دي مع كل بيع)
+                الوصفة مفعّلة (فعّلها لبدء خصم هذه الخامات مع كل بيع)
             </label>
             <label class="block text-sm font-bold text-gray-700 mb-1">ملاحظات تحضير</label>
             <textarea name="notes" rows="2" class="w-full border rounded-lg p-2 text-sm">{{ recipe.notes|default:'' }}</textarea>

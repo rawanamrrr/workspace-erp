@@ -7,6 +7,7 @@ from functools import wraps
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,10 +17,11 @@ from django.views.decorators.http import require_GET, require_POST
 
 from accounts.permissions import has_permission, require_permission
 from crm.models import Customer
+from settings.policies import get_policy
 
 from . import billing, services
 from .models import (
-    Booking, Plan, Session, SessionSeat, Space, Subscription, SubscriptionLog,
+    Booking, DiscountCode, Plan, Session, SpaceRate, SessionLine, SessionSeat, Space, Subscription, SubscriptionLog,
 )
 from .services import WorkspaceError
 
@@ -41,6 +43,8 @@ def api(view):
             return JsonResponse({'status': 'error', 'message': 'بيانات غير صالحة'}, status=400)
         try:
             return view(request, *args, **kwargs)
+        except services.OverCapacity as exc:   # the screen asks, then resends with over_capacity
+            return JsonResponse({'status': 'confirm', 'message': str(exc)}, status=409)
         except WorkspaceError as exc:
             return JsonResponse({'status': 'error', 'message': str(exc)}, status=400)
     return wrapper
@@ -71,7 +75,8 @@ def _iso(dt):
 
 
 def _hm(dt):
-    return timezone.localtime(dt).strftime('%H:%M') if dt else ''
+    # 12-hour clock for staff: "4:05 PM"
+    return timezone.localtime(dt).strftime('%I:%M %p').lstrip('0') if dt else ''
 
 
 def _billable_seconds(session, now):
@@ -83,9 +88,21 @@ def _billable_seconds(session, now):
     return int(total)
 
 
-def _session_card(session, now, forgotten_hours):
+# A visit's clock turns amber this many minutes before its expected end.
+ENDING_SOON_MINUTES = 10
+
+
+def _session_card(session, now, forgotten_hours, next_booking=None):
     open_secs = (now - session.started_at).total_seconds()
+    planned_end = session.planned_end if session.status in Session.RUNNING_STATUSES else None
     return {
+        # Expected end (planned length or the booking's end). `left` is seconds to go and
+        # goes negative once the time is over; the page counts it down itself.
+        'ends': _hm(planned_end) if planned_end else '',
+        'left': int((planned_end - now).total_seconds()) if planned_end else None,
+        'warn': ENDING_SOON_MINUTES * 60,
+        # Someone else has this room booked next (whole-room spaces only).
+        'next': next_booking,
         'id': session.pk,
         'name': session.display_name,
         'people': session.party_size,
@@ -98,7 +115,36 @@ def _session_card(session, now, forgotten_hours):
         'member': session.subscription_id is not None,
         'order_id': session.order_id,
         'url': reverse('workspace:session', args=[session.pk]),
+        # Cafe orders taken so far (shown beside the name; all paid together at the end).
+        'wifi': ('%s / %s' % (session.wifi_user, session.wifi_password)) if session.wifi_user else '',
+        'cafe': getattr(session, 'cafe_rows', []),
+        'cafe_total': float(getattr(session, 'cafe_sum', 0)),
     }
+
+
+def _attach_cafe(sessions):
+    """Give each session its cafe lines so far (`cafe_rows`, `cafe_sum`) in two queries."""
+    from sales.models import OrderItem
+    order_ids = [s.order_id for s in sessions if s.order_id]
+    by_order = {}
+    if order_ids:
+        time_ids = set(SessionLine.objects.filter(session__in=sessions).values_list('order_item_id', flat=True))
+        for it in (OrderItem.objects.filter(order_id__in=order_ids, is_void=False)
+                   .select_related('product').order_by('pk')):
+            if it.pk in time_ids:
+                continue
+            rows, _total = by_order.setdefault(it.order_id, ([], [Decimal('0.00')]))
+            name = it.product.name if it.product else ''
+            for r in rows:
+                if r['name'] == name:
+                    r['qty'] += float(it.quantity)
+                    break
+            else:
+                rows.append({'name': name, 'qty': float(it.quantity)})
+            _total[0] += it.subtotal
+    for s in sessions:
+        rows, total = by_order.get(s.order_id, ([], [Decimal('0.00')]))
+        s.cafe_rows, s.cafe_sum = rows, total[0]
 
 
 def _board_payload(branch):
@@ -108,7 +154,9 @@ def _board_payload(branch):
     warn = int(get_policy('workspace.booking_warn_minutes') or 0)
     spaces = list(Space.objects.filter(branch=branch, is_active=True))
     sessions = (Session.objects.filter(branch=branch, status__in=Session.OPEN_STATUSES)
-                .select_related('customer', 'space').prefetch_related('segments'))
+                .select_related('customer', 'space', 'booking').prefetch_related('segments'))
+    sessions = list(sessions)
+    _attach_cafe(sessions)
     by_space = {}
     for s in sessions:
         by_space.setdefault(s.space_id, []).append(s)
@@ -141,7 +189,14 @@ def _board_payload(branch):
             'icon': sp.icon, 'capacity': sp.capacity, 'per_person': sp.is_per_person,
             'rate': float(sp.hourly_rate), 'day_rate': float(sp.day_rate) if sp.day_rate else None,
             'bookable': sp.is_bookable, 'used': used, 'state': state,
-            'sessions': [_session_card(s, now, forgotten_hours) for s in sess],
+            'sessions': [_session_card(
+                s, now, forgotten_hours,
+                # The room is promised to someone else: tell whoever is in it now.
+                next_booking=({'name': booking['name'], 'start': booking['start'],
+                               'left': int((nb.start_at - now).total_seconds())}
+                              if booking and not sp.is_per_person and s.is_running
+                              and (booking['now'] or booking['soon']) else None))
+                for s in sess],
             'booking': booking,
         })
     return {
@@ -160,6 +215,11 @@ def _board_payload(branch):
 @login_required
 @require_permission('workspace', 'view')
 def board(request):
+    # The reception screen replaced this board as the place where everything happens;
+    # anyone who can use it is sent there. View-only staff still get the read-only board.
+    if (has_permission(request.user, 'workspace', 'checkin')
+            or has_permission(request.user, 'workspace', 'bookings')):
+        return redirect('workspace:bookings')
     branch = _branch(request)
     if branch is None:
         messages.error(request, 'لا يوجد فرع نشط.')
@@ -188,9 +248,13 @@ def board_data(request):
 
 def _subscription_json(sub):
     remaining = sub.minutes_remaining
+    if sub.visits_total is not None:
+        left = '%d زيارة' % sub.visits_remaining
+    else:
+        left = 'غير محدود' if remaining is None else billing.format_minutes(remaining)
     return {
         'id': sub.pk, 'plan': sub.plan.name, 'state': sub.state_label, 'usable': sub.is_usable,
-        'remaining': 'غير محدود' if remaining is None else billing.format_minutes(remaining),
+        'remaining': left,
         'end_date': sub.end_date.strftime('%Y-%m-%d'), 'days_left': sub.days_left,
         'types': sub.plan.space_type_list,
     }
@@ -258,8 +322,24 @@ def check_in(request):
     session = services.check_in(
         branch=branch, space=space, user=request.user, customer=customer,
         guest_name=data.get('guest_name') or '', people=data.get('people') or 1,
-        subscription=sub, booking=booking, notes=data.get('notes') or '')
-    return _ok(session_id=session.pk, url=reverse('workspace:session', args=[session.pk]))
+        subscription=sub, booking=booking, notes=data.get('notes') or '',
+        planned_minutes=data.get('planned_minutes'), over_capacity=bool(data.get('over_capacity')))
+    return _ok(session_id=session.pk, url=reverse('workspace:session', args=[session.pk]),
+               ticket_url=_ticket_url(session))
+
+
+def _ticket_url(session):
+    """Entry-ticket link when «طباعة تذكرة دخول» is on in ثوابت النظام, else None."""
+    if get_policy('workspace.print_entry_ticket'):
+        return reverse('workspace:session_ticket', args=[session.pk])
+    return None
+
+
+@login_required
+@require_permission('workspace', 'view')
+def session_ticket(request, pk):
+    session = get_object_or_404(Session.objects.select_related('customer', 'space'), pk=pk)
+    return render(request, 'workspace/entry_ticket.html', {'s': session})
 
 
 def _session_context(session):
@@ -353,12 +433,18 @@ def session_resume(request, session):
 @_session_action('checkin')
 def session_move(request, session):
     space = get_object_or_404(Space, pk=request.json.get('space_id'), branch=session.branch)
-    services.move(session, space, request.user)
+    services.move(session, space, request.user, over_capacity=bool(request.json.get('over_capacity')))
+
+
+@_session_action('checkin')
+def session_extend(request, session):
+    services.extend_plan(session, request.user, request.json.get('minutes'))
 
 
 @_session_action('checkin')
 def session_add_seat(request, session):
-    services.add_seat(session, request.user, request.json.get('label') or '')
+    services.add_seat(session, request.user, request.json.get('label') or '',
+                      over_capacity=bool(request.json.get('over_capacity')))
 
 
 @_session_action('checkin')
@@ -393,13 +479,88 @@ def session_checkout(request, session):
     if ended_at is not None and not has_permission(request.user, 'workspace', 'manage_sessions'):
         raise WorkspaceError('تعديل وقت الخروج يحتاج صلاحية «إدارة الجلسات».')
     session = services.checkout(session, request.user, ended_at=ended_at, reason=request.json.get('reason') or '')
-    return {'pay_url': reverse('restaurant:waiter_order_no_table', args=[session.order_id]),
-            'total': float(session.order.total_amount)}
+    # Paid on the reception screen's bill window.
+    return {'pay_url': reverse('workspace:bookings'), 'total': float(session.order.total_amount)}
 
 
 @_session_action('manage_sessions')
 def session_reopen(request, session):
     services.reopen(session, request.user)
+
+
+@_session_action('checkout')
+def session_undo_checkout(request, session):
+    """The cashier ended the time on the reception screen, saw the amount, and closed the
+    window without taking the money: the visit goes back to counting. Only the person who
+    may end a visit can do this, and only while nothing has been paid (reopen checks)."""
+    services.reopen(session, request.user)
+
+
+@login_required
+@require_permission('workspace', 'checkout')
+@require_permission('waiter', 'edit')
+@require_POST
+@api
+def session_deposit(request, pk):
+    """Take part of the bill now while the visit goes on. This only prepares the small
+    invoice for that amount; the screen then pays it like any other invoice, and from
+    that moment it counts against the visit's final bill."""
+    session = get_object_or_404(Session, pk=pk)
+    deposit = services.start_deposit(session, request.user, request.json.get('amount'))
+    return _ok(order_id=deposit.order_id, amount=float(deposit.amount))
+
+
+@login_required
+@require_permission('workspace', 'checkout')
+@require_permission('waiter', 'edit')
+@require_POST
+@api
+def session_split(request, pk):
+    """Split the bill on the reception screen: some lines are paid now on their own
+    invoice, the rest stay on the visit. Without `confirm` nothing changes — the reply is
+    only the exact amount to collect for the chosen lines (same tax/service maths as the
+    real split), so the cashier sees it before taking the money."""
+    from sales.services import compute_discount_and_total, split_order_and_pay
+    session = get_object_or_404(Session.objects.select_related('order'), pk=pk)
+    order = session.order
+    if session.status != Session.STATUS_CHECKOUT or order is None or not order.is_open:
+        raise WorkspaceError('أنهِ وقت الجلسة أولاً، ثم قسّم الفاتورة.')
+    items = {it.pk: it for it in order.items.filter(is_void=False)}
+    picked = {}
+    for raw_id, raw_qty in (request.json.get('items') or {}).items():
+        try:
+            item, qty = items.get(int(raw_id)), Decimal(str(raw_qty))
+        except (TypeError, ValueError, InvalidOperation):
+            raise WorkspaceError('أصناف غير صالحة.')
+        if item is not None and qty > 0:
+            picked[item.pk] = min(qty, item.quantity)
+    if not picked:
+        raise WorkspaceError('اختر ما سيُدفع الآن.')
+    subtotal = order.subtotal_amount or Decimal('0')
+    part = sum((items[i].price * q for i, q in picked.items()), Decimal('0'))
+    if order.discount_type == 'percent':
+        discount = subtotal * order.discount / Decimal('100') if subtotal > 0 else Decimal('0')
+    else:
+        discount = order.discount or Decimal('0')
+    discount = min(discount, subtotal) if subtotal > 0 else Decimal('0')
+    share = part / subtotal if subtotal > 0 else Decimal('0')
+    quote = compute_discount_and_total(
+        part, part, discount=(discount * share).quantize(Decimal('0.01')), discount_type='fixed',
+        applied_deal=None, order_type=order.order_type,
+        vat_rate=order.vat_rate_snapshot, vat_included=order.vat_included_snapshot)['total']
+    if not request.json.get('confirm'):
+        return _ok(amount=float(quote), rest=float(order.total_amount - quote))
+    method = request.json.get('method')
+    if method not in ('cash', 'visa', 'wallet', 'instapay'):
+        raise WorkspaceError('طريقة دفع غير صالحة.')
+    try:
+        with transaction.atomic():
+            new_order = split_order_and_pay(order, picked, {method: quote}, request.user)
+    except ValueError as e:
+        raise WorkspaceError(str(e))
+    order.refresh_from_db()
+    return _ok(amount=float(new_order.total_amount), invoice_id=new_order.pk,
+               rest=float(order.total_amount) if order.is_open else 0.0, order_open=order.is_open)
 
 
 @_session_action('manage_sessions')
@@ -421,6 +582,147 @@ def session_preview(request, pk):
                total=float(pv['time_total'] + cafe_total), status=session.status,
                seconds=_billable_seconds(session, timezone.now()),
                covered=billing.format_minutes(pv['covered_minutes']))
+
+
+@login_required
+@require_permission('workspace', 'view')
+@require_GET
+def session_bill(request, pk):
+    """Everything the reception screen needs to close a visit without leaving the page:
+    the time charge so far (or the final one once the visit has ended), the cafe lines
+    already on the invoice, and the total to collect."""
+    session = get_object_or_404(Session.objects.select_related('space', 'customer', 'order'), pk=pk)
+    order = session.order
+    time_ids = set(session.lines.values_list('order_item_id', flat=True))
+    cafe, time_lines = [], []
+    if order:
+        for it in order.items.filter(is_void=False).select_related('product', 'variant'):
+            row = {'id': it.pk, 'qty': float(it.quantity), 'subtotal': float(it.subtotal),
+                   'price': float(it.price), 'is_time': it.pk in time_ids,
+                   'name': (it.product.name if it.product else '') + (' — ' + it.variant.label if it.variant_id else '')
+                           + (' (%s)' % '، '.join(str(m.get('option', '')) for m in it.modifiers) if it.modifiers else '')}
+            (time_lines if it.pk in time_ids else cafe).append(row)
+    cafe_total = sum((Decimal(str(r['subtotal'])) for r in cafe), Decimal('0.00'))
+    ended = session.status in (Session.STATUS_CHECKOUT, Session.STATUS_CLOSED)
+    paid = services.paid_deposits(session)[0]   # taken earlier while the visit went on
+    if ended:
+        time_total = sum((Decimal(str(r['subtotal'])) for r in time_lines), Decimal('0.00'))
+        total = order.total_amount if order else Decimal('0.00')
+        covered = ''
+        discount = session.time_discount_applied or Decimal('0.00')
+        discount_why = services.time_discount_for(session, session.time_amount)[1] if discount > 0 else ''
+    else:
+        pv = services.preview(session)
+        time_total = pv['time_total']
+        discount, discount_why = services.time_discount_for(session, time_total)
+        # The estimate must match what checkout will ask for, so it carries the same tax
+        # the invoice adds (at the rate this invoice was opened under).
+        base = max(Decimal('0.00'), time_total + cafe_total - discount)
+        tax = Decimal('0.00')
+        if order:
+            from sales.services import compute_vat_amount
+            tax = compute_vat_amount(base, order.vat_rate_snapshot, order.vat_included_snapshot)
+        total = max(Decimal('0.00'), base + tax - paid)
+        covered = billing.format_minutes(pv['covered_minutes']) if pv['covered_minutes'] else ''
+    return _ok(
+        id=session.pk, name=session.display_name, space=session.space.name, status=session.status,
+        ended=ended, order_id=session.order_id, order_open=bool(order and order.is_open),
+        started=_hm(session.started_at), left_at=_hm(session.ended_at) if session.ended_at else '',
+        seconds=_billable_seconds(session, timezone.now()), covered=covered,
+        cafe=cafe, lines=time_lines + cafe, cafe_total=float(cafe_total), time_total=float(time_total), total=float(total),
+        paid=float(paid), customer_id=session.customer_id,
+        customer_name=_customer_name(session.customer) if session.customer_id else '',
+        discount=float(discount), discount_why=discount_why,
+        code=session.discount_code.code if session.discount_code_id else '',
+        tax_add=_tax_add(order),
+    )
+
+
+def _tax_add(order):
+    """Tax % the invoice adds on top of prices (0 when prices already include it)."""
+    if not order:
+        return 0.0
+    included = order.vat_included_snapshot if order.vat_included_snapshot is not None else get_policy('tax.vat_included_in_price')
+    if included:
+        return 0.0
+    rate = order.vat_rate_snapshot if order.vat_rate_snapshot is not None else get_policy('tax.vat_rate')
+    return float(rate or 0)
+
+
+@login_required
+@require_permission('workspace', 'checkout')
+@require_POST
+@api
+def session_code(request, pk):
+    """Put a discount code on the visit (empty text takes it off)."""
+    session = get_object_or_404(Session, pk=pk)
+    services.set_discount_code(session, request.user, request.json.get('code') or '')
+    return _ok()
+
+
+@login_required
+@require_permission('workspace', 'setup')
+def codes(request):
+    """Discount codes: list, add, stop/start, delete."""
+    if request.method == 'POST':
+        try:
+            action = request.POST.get('action')
+            if action in ('toggle', 'delete'):
+                code = get_object_or_404(DiscountCode, pk=request.POST.get('id'))
+                if action == 'delete' and not code.sessions.exists():
+                    code.delete()
+                    messages.success(request, 'تم حذف الكود.')
+                else:
+                    code.is_active = not code.is_active if action == 'toggle' else False
+                    code.save(update_fields=['is_active'])
+                    messages.success(request, 'تم تفعيل الكود.' if code.is_active else 'تم إيقاف الكود.')
+            else:
+                text = (request.POST.get('code') or '').strip().upper().replace(' ', '')
+                if not text:
+                    raise WorkspaceError('اكتب الكود.')
+                if DiscountCode.objects.filter(code__iexact=text).exists():
+                    raise WorkspaceError('الكود موجود بالفعل.')
+                percent = _dec(request.POST.get('percent'), Decimal('0')) or Decimal('0')
+                amount = _dec(request.POST.get('amount'), Decimal('0')) or Decimal('0')
+                if percent <= 0 and amount <= 0:
+                    raise WorkspaceError('اكتب نسبة الخصم أو مبلغ الخصم.')
+                if percent > 100:
+                    raise WorkspaceError('النسبة لا تزيد عن 100.')
+
+                def _day(key):
+                    raw = request.POST.get(key) or ''
+                    return datetime.strptime(raw, '%Y-%m-%d').date() if raw else None
+                DiscountCode.objects.create(
+                    code=text, description=(request.POST.get('description') or '').strip()[:150],
+                    percent=percent, amount=Decimal('0') if percent > 0 else amount,
+                    valid_from=_day('valid_from'), valid_to=_day('valid_to'),
+                    max_uses=int(request.POST['max_uses']) if request.POST.get('max_uses') else None)
+                messages.success(request, 'تم إضافة الكود.')
+        except (WorkspaceError, ValueError) as exc:
+            messages.error(request, str(exc) if isinstance(exc, WorkspaceError) else 'قيمة غير صحيحة.')
+        return redirect('workspace:codes')
+    return render(request, 'workspace/codes.html', {'codes': DiscountCode.objects.all()})
+
+
+@login_required
+@require_permission('workspace', 'view')
+@require_GET
+def cafe_menu(request):
+    """The cafe menu in its simplest form, for adding a drink to a visit's bill from the
+    reception screen. Sizes and choice groups (sugar level, extras) come with each item so
+    they are picked right there."""
+    from products.models import Product
+    from restaurant.services import build_modifier_map
+    choices = build_modifier_map()   # sugar level, extras… per product
+    items = []
+    for p in (Product.objects.filter(is_active=True, category__is_active=True)
+              .select_related('category').prefetch_related('variants').order_by('category__name', 'name')):
+        sizes = ([{'id': v.id, 'label': v.label, 'price': float(v.price)}
+                  for v in p.variants.all() if v.is_active and v.color == '']
+                 if p.has_variants else [])
+        items.append({'id': p.pk, 'name': p.name, 'price': float(p.price_retail or 0),
+                      'cat': p.category.name, 'sizes': sizes, 'groups': choices.get(p.pk, [])})
+    return _ok(items=items)
 
 
 # ── history ─────────────────────────────────────────────────────────────────────────────
@@ -481,20 +783,42 @@ def _booking_json(b):
         'people': b.people_count, 'status': b.status, 'status_label': b.get_status_display(),
         'notes': b.notes, 'session_id': b.session.pk if hasattr(b, 'session') else None,
         'date': timezone.localtime(b.start_at).strftime('%Y-%m-%d'),
+        # «معلق» until the customer confirms; the عربون paid in advance and what is left
+        'confirmed': b.is_confirmed, 'cost': float(services.booking_cost(b)),
+        'deposit': float(b.deposit_amount) if services.booking_deposit_paid(b) else 0.0,
     }
 
 
+def _require_any(*actions):
+    """Let the view through when the user holds ANY of these workspace permissions."""
+    def deco(fn):
+        @wraps(fn)
+        def wrapper(request, *args, **kwargs):
+            if any(has_permission(request.user, 'workspace', a) for a in actions):
+                return fn(request, *args, **kwargs)
+            # Nobody matched: answer exactly as the single-permission decorator would.
+            return require_permission('workspace', actions[0])(fn)(request, *args, **kwargs)
+        return wrapper
+    return deco
+
+
 @login_required
-@require_permission('workspace', 'bookings')
+# The reception screen is where a walk-in is checked in AND where a later time is booked,
+# so either permission opens it. What each one may DO on it is still checked per action
+# (check_in needs `checkin`; booking_save / booking_cancel need `bookings`).
+@_require_any('checkin', 'bookings')
 def bookings(request):
     """Cashier-style reception screen: pick a place card, then either «بدء الآن» (the visit
     starts this second, no time to type) or book a later time by tapping it. The page gets one
     day's bookings plus who is inside right now as JSON and works out free/busy itself."""
     branch = _branch(request)
+    can_book = has_permission(request.user, 'workspace', 'bookings')
     try:
         day = datetime.strptime(request.GET.get('date') or '', '%Y-%m-%d').date()
     except ValueError:
         day = timezone.localdate()
+    if not can_book:
+        day = timezone.localdate()  # check-in only: the screen is always "today, now"
     tz = timezone.get_current_timezone()
     day_start = timezone.make_aware(datetime.combine(day, time(0, 0)), tz)
     day_end = day_start + timedelta(days=1)
@@ -505,15 +829,24 @@ def bookings(request):
     upcoming = (Booking.objects.filter(space__in=spaces, status=Booking.STATUS_BOOKED, end_at__gte=timezone.now())
                 .select_related('space', 'customer', 'session').order_by('start_at')[:30])
     today = timezone.localdate()
+    # Nothing starts on this screen without an open shift — the bar on top shows it and
+    # opens / closes it here, so the receptionist never has to leave the page.
+    from sales.utils import get_active_shift
+    from accounts.permissions import cashier_can_open_shift, cashier_can_close_shift
+    shift = get_active_shift()
     return render(request, 'workspace/bookings.html', {
         'day': day, 'today': today, 'has_spaces': bool(spaces),
+        'shift': shift,
+        'can_open_shift': cashier_can_open_shift(request.user),
+        'can_close_shift': cashier_can_close_shift(request.user),
         'payload': {
+            'shift_open': shift is not None,
             'day': day.strftime('%Y-%m-%d'), 'today': today.strftime('%Y-%m-%d'),
             'now': _iso(timezone.now()),
             'first_hour': DAY_START_HOUR, 'last_hour': DAY_END_HOUR,
             'selected_space': request.GET.get('space') or '',
             'open_booking': request.GET.get('booking') or '',
-            'mode': request.GET.get('mode') or '',
+            'mode': (request.GET.get('mode') or '') if can_book else '',
             'spaces': [{'id': s.pk, 'name': s.name, 'type': s.space_type, 'type_label': s.get_space_type_display(),
                         'icon': s.icon, 'capacity': s.capacity, 'rate': float(s.hourly_rate),
                         'per_person': s.is_per_person, 'bookable': s.is_bookable} for s in spaces],
@@ -524,8 +857,12 @@ def bookings(request):
             'upcoming': [_booking_json(b) for b in upcoming],
         },
         'can_checkin': has_permission(request.user, 'workspace', 'checkin'),
+        'can_book': can_book,
         'can_checkout': has_permission(request.user, 'workspace', 'checkout'),
         'can_order': has_permission(request.user, 'waiter', 'view'),
+        # closing a visit on this screen: adding cafe items and taking the payment
+        'can_add_cafe': has_permission(request.user, 'waiter', 'create'),
+        'can_pay': has_permission(request.user, 'waiter', 'edit'),
         'can_setup': has_permission(request.user, 'workspace', 'setup'),
     })
 
@@ -545,6 +882,8 @@ def booking_save(request):
         services.update_booking(booking, start_at=start_at, end_at=end_at, people=data.get('people') or 1,
                                 user=request.user, space=space, title=data.get('title') or '',
                                 notes=data.get('notes') or '')
+        if 'confirmed' in data:
+            services.confirm_booking(booking, request.user, bool(data.get('confirmed')))
     else:
         customer = Customer.objects.filter(pk=data.get('customer_id')).first() if data.get('customer_id') else None
         if customer is None and not (data.get('contact_name') or '').strip():
@@ -552,8 +891,32 @@ def booking_save(request):
         booking = services.create_booking(
             space=space, start_at=start_at, end_at=end_at, user=request.user, customer=customer,
             contact_name=data.get('contact_name') or '', contact_phone=data.get('contact_phone') or '',
-            title=data.get('title') or '', people=data.get('people') or 1, notes=data.get('notes') or '')
+            title=data.get('title') or '', people=data.get('people') or 1, notes=data.get('notes') or '',
+            confirmed=bool(data.get('confirmed', True)))
     return _ok(id=booking.pk)
+
+
+@login_required
+@require_permission('workspace', 'bookings')
+@require_POST
+@api
+def booking_confirm(request, pk):
+    booking = get_object_or_404(Booking, pk=pk)
+    services.confirm_booking(booking, request.user, bool(request.json.get('confirmed', True)))
+    return _ok()
+
+
+@login_required
+@require_permission('workspace', 'bookings')
+@require_POST
+@api
+def booking_deposit(request, pk):
+    """Prepare the عربون invoice for a booking; the page then pays it like any invoice."""
+    if not has_permission(request.user, 'waiter', 'edit'):
+        raise WorkspaceError('ليس لديك صلاحية تحصيل المدفوعات.')
+    booking = get_object_or_404(Booking, pk=pk)
+    booking = services.start_booking_deposit(booking, request.user, _branch(request), request.json.get('amount'))
+    return _ok(order_id=booking.deposit_order_id, amount=float(booking.deposit_amount))
 
 
 @login_required
@@ -573,8 +936,9 @@ def booking_cancel(request, pk):
 @api
 def booking_check_in(request, pk):
     booking = get_object_or_404(Booking, pk=pk)
-    session = services.check_in_booking(booking, request.user, _branch(request))
-    return _ok(url=reverse('workspace:session', args=[session.pk]))
+    session = services.check_in_booking(booking, request.user, _branch(request),
+                                        over_capacity=bool(request.json.get('over_capacity')))
+    return _ok(url=reverse('workspace:session', args=[session.pk]), ticket_url=_ticket_url(session))
 
 
 # ── setup: spaces and plans ─────────────────────────────────────────────────────────────
@@ -594,6 +958,26 @@ def spaces(request):
     if request.method == 'POST':
         try:
             action = request.POST.get('action')
+            if action == 'rate_delete':
+                get_object_or_404(SpaceRate, pk=request.POST.get('id'), space__branch=branch).delete()
+                messages.success(request, 'تم حذف السعر.')
+                return redirect('workspace:spaces')
+            if action == 'rate_add':
+                sp = get_object_or_404(Space, pk=request.POST.get('space_id'), branch=branch)
+                start = datetime.strptime(request.POST.get('start_time') or '', '%H:%M').time()
+                end = datetime.strptime(request.POST.get('end_time') or '', '%H:%M').time()
+                if start == end:
+                    raise WorkspaceError('يجب أن يختلف وقت البداية عن وقت النهاية.')
+                rate = _dec(request.POST.get('hourly_rate'))
+                if rate is None or rate < 0:
+                    raise WorkspaceError('اكتب سعر الساعة.')
+                valid = {str(d) for d, _ in SpaceRate.DAY_CHOICES}
+                days = [d for d in request.POST.getlist('days') if d in valid]
+                SpaceRate.objects.create(space=sp, name=(request.POST.get('name') or '').strip()[:80],
+                                         days='' if len(days) == 7 else ','.join(days),
+                                         start_time=start, end_time=end, hourly_rate=rate)
+                messages.success(request, 'تم إضافة السعر.')
+                return redirect('workspace:spaces')
             if action == 'delete':
                 sp = get_object_or_404(Space, pk=request.POST.get('id'), branch=branch)
                 if sp.sessions.exists() or sp.bookings.exists():
@@ -633,6 +1017,8 @@ def spaces(request):
         'per_person_types': json.dumps(list(Space.PER_PERSON_TYPES)),
         'bookable_types': json.dumps(list(Space.BOOKABLE_TYPES)),
         'rules': services.get_rules(),
+        'rates': SpaceRate.objects.filter(space__branch=branch).select_related('space'),
+        'day_choices': SpaceRate.DAY_CHOICES,
     })
 
 
@@ -662,6 +1048,12 @@ def plans(request):
                 plan.plan_type = request.POST.get('plan_type') if request.POST.get('plan_type') in dict(Plan.TYPE_CHOICES) else Plan.TYPE_PACKAGE
                 plan.price = _dec(request.POST.get('price'), Decimal('0'))
                 plan.included_hours = _dec(request.POST.get('included_hours'))
+                plan.included_visits = None
+                if plan.plan_type == Plan.TYPE_VISITS:
+                    plan.included_visits = int(request.POST.get('included_visits') or 0)
+                    plan.included_hours = None
+                    if plan.included_visits <= 0:
+                        raise WorkspaceError('اكتب عدد الزيارات في الباقة.')
                 plan.validity_days = max(1, int(request.POST.get('validity_days') or 1))
                 valid_types = dict(Space.TYPE_CHOICES)
                 plan.space_types = ','.join(t for t in request.POST.getlist('space_types') if t in valid_types)
@@ -705,7 +1097,8 @@ def subscriptions(request):
                        | Q(customer__last_name__icontains=q) | Q(plan__name__icontains=q))
     page = Paginator(qs, 40).get_page(request.GET.get('page'))
     for s in page:
-        s.remaining_label = 'غير محدود' if s.minutes_remaining is None else billing.format_minutes(s.minutes_remaining)
+        s.remaining_label = ('%d زيارة' % s.visits_remaining) if s.visits_total is not None else (
+            'غير محدود' if s.minutes_remaining is None else billing.format_minutes(s.minutes_remaining))
     base = Subscription.objects.all()
     counts = {
         'active': base.filter(status=Subscription.STATUS_ACTIVE, end_date__gte=today).count(),
@@ -734,15 +1127,20 @@ def subscription_detail(request, pk):
     pct = 0
     if sub.minutes_total:
         pct = min(100, int(sub.minutes_used * 100 / sub.minutes_total))
+    used_label = billing.format_minutes(sub.minutes_used)
+    total_label = 'غير محدود' if sub.minutes_total is None else billing.format_minutes(sub.minutes_total)
+    remaining_label = 'غير محدود' if remaining is None else billing.format_minutes(remaining)
+    if sub.visits_total is not None:     # a visits package counts visits, not hours
+        pct = min(100, int(sub.visits_used * 100 / sub.visits_total)) if sub.visits_total else 0
+        used_label, total_label = '%d زيارة' % sub.visits_used, '%d زيارة' % sub.visits_total
+        remaining_label = '%d زيارة' % sub.visits_remaining
     logs = list(sub.logs.select_related('user'))
     for log in logs:
         log.minutes_abs = billing.format_minutes(abs(log.minutes_delta))
     return render(request, 'workspace/subscription_detail.html', {
         'sub': sub, 'logs': logs,
         'sessions': sub.sessions.select_related('space')[:20],
-        'used_label': billing.format_minutes(sub.minutes_used),
-        'total_label': 'غير محدود' if sub.minutes_total is None else billing.format_minutes(sub.minutes_total),
-        'remaining_label': 'غير محدود' if remaining is None else billing.format_minutes(remaining),
+        'used_label': used_label, 'total_label': total_label, 'remaining_label': remaining_label,
         'used_pct': pct,
         'can_manage': has_permission(request.user, 'workspace', 'manage_subscriptions'),
     })
@@ -765,7 +1163,8 @@ def subscription_sell(request):
             raise WorkspaceError('تاريخ البداية غير صحيح.')
     sub, order = services.sell_plan(customer=customer, plan=plan, user=request.user, branch=_branch(request),
                                     space=space, start_date=start)
-    return _ok(id=sub.pk, pay_url=reverse('restaurant:waiter_order_no_table', args=[order.pk]),
+    on_visit = Session.objects.filter(order=order, status__in=Session.RUNNING_STATUSES).exists()
+    return _ok(id=sub.pk, order_id=order.pk, total=float(order.total_amount), on_visit=on_visit,
                url=reverse('workspace:subscription_detail', args=[sub.pk]))
 
 
@@ -820,7 +1219,8 @@ def subscription_reactivate(request, sub):
 def subscription_renew(request, pk):
     sub = get_object_or_404(Subscription, pk=pk)
     new, order = services.renew_subscription(sub, request.user, _branch(request))
-    return _ok(pay_url=reverse('restaurant:waiter_order_no_table', args=[order.pk]),
+    on_visit = Session.objects.filter(order=order, status__in=Session.RUNNING_STATUSES).exists()
+    return _ok(order_id=order.pk, total=float(order.total_amount), on_visit=on_visit,
                url=reverse('workspace:subscription_detail', args=[new.pk]))
 
 
@@ -866,6 +1266,46 @@ def reports(request):
     max_day = max([d['amount'] for d in by_day] or [Decimal('0')])
     for d in by_day:
         d['pct'] = int(d['amount'] * 100 / max_day) if max_day else 0
+    # Busy hours and days (by when people came in), in local time.
+    hour_counts, day_counts = [0] * 24, [0] * 7
+    for started, people in closed.values_list('started_at', 'party_size'):
+        local = timezone.localtime(started)
+        hour_counts[local.hour] += people or 1
+        day_counts[(local.weekday() + 2) % 7] += people or 1     # Saturday first
+    busy_hours = [h for h in range(24) if hour_counts[h]]
+    hour_range = range(min(busy_hours), max(busy_hours) + 1) if busy_hours else range(0)
+    peak_hour = max(hour_range, key=lambda h: hour_counts[h]) if busy_hours else None
+
+    def _hour_label(h):
+        return '%d %s' % (h % 12 or 12, 'AM' if h < 12 else 'PM')
+    day_names = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+    # New vs returning: a customer is new if their first visit ever falls inside the period.
+    period_customers = set(closed.exclude(customer__isnull=True).values_list('customer_id', flat=True))
+    new_customers = 0
+    if period_customers:
+        from django.db.models import Min
+        firsts = (Session.objects.filter(customer_id__in=period_customers)
+                  .exclude(status=Session.STATUS_CANCELLED)
+                  .values('customer_id').annotate(first=Min('started_at')))
+        new_customers = sum(1 for f in firsts if timezone.localtime(f['first']).date() >= date_from)
+    guests = closed.filter(customer__isnull=True).count()
+    seats = sum(sp.capacity for sp in Space.objects.filter(branch=_branch(request), is_active=True)) or 0
+    days = (date_to - date_from).days + 1
+    amount_total = totals['amount'] or Decimal('0')
+    insights = {
+        'peak_hour': _hour_label(peak_hour) if peak_hour is not None else '—',
+        'peak_day': day_names[max(range(7), key=lambda i: day_counts[i])] if any(day_counts) else '—',
+        'new': new_customers, 'returning': len(period_customers) - new_customers, 'guests': guests,
+        'per_seat': (amount_total / seats).quantize(Decimal('0.01')) if seats else Decimal('0'),
+        'per_day': (amount_total / days).quantize(Decimal('0.01')) if days > 0 else Decimal('0'),
+        'seats': seats,
+        'avg_spend': (amount_total / n).quantize(Decimal('0.01')) if n else Decimal('0'),
+        'hours_chart': json.dumps({'labels': [_hour_label(h) for h in hour_range],
+                                   'values': [hour_counts[h] for h in hour_range]}),
+        'days_chart': json.dumps({'labels': day_names, 'values': day_counts}),
+        'revenue_chart': json.dumps({'labels': [d['day'].strftime('%m-%d') for d in by_day],
+                                     'values': [float(d['amount']) for d in by_day]}),
+    }
     sold = Subscription.objects.filter(created_at__date__gte=date_from, created_at__date__lte=date_to)
     plans_sold = list(sold.values('plan__name').annotate(n=Count('id'), amount=Sum('price_paid')).order_by('-amount'))
     sold_totals = sold.aggregate(n=Count('id'), amount=Sum('price_paid'))
@@ -879,7 +1319,7 @@ def reports(request):
             'amount': totals['amount'] or Decimal('0'),
             'avg': billing.format_minutes(all_minutes // n) if n else '0:00',
         },
-        'by_type': by_type, 'by_space': by_space, 'by_day': by_day,
+        'by_type': by_type, 'by_space': by_space, 'by_day': by_day, 'insights': insights,
         'plans_sold': plans_sold, 'sold_totals': {'n': sold_totals['n'] or 0, 'amount': sold_totals['amount'] or Decimal('0')},
         'active_subs': Subscription.objects.filter(status=Subscription.STATUS_ACTIVE, end_date__gte=today).count(),
         'expiring': Subscription.objects.filter(status=Subscription.STATUS_ACTIVE, end_date__gte=today,

@@ -237,7 +237,7 @@
             };
         })();
     </script>
-    <title>{% block title %}نظام إدارة الكافيه{% endblock %}</title>
+    <title>{% block title %}نظام إدارة مساحة العمل{% endblock %}</title>
     
     <!-- Dynamic Favicon from System Settings -->
     <link rel="icon" type="image/png" href="/favicon.ico">
@@ -252,12 +252,19 @@
     <!-- Font Awesome (local) -->
     <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}">
 
-    <!-- Charts / interactivity (local) -->
-    <script src="{% static 'vendor/js/apexcharts.min.js' %}"></script>
+    <!-- Interactivity (local). The chart libraries (ApexCharts 600 KB + Chart.js 208 KB)
+         are NOT loaded here: only the dashboard draws charts, so it loads them itself
+         in its extra_head block instead of every page paying for them. -->
     <script src="{% static 'vendor/js/alpine.min.js' %}" defer></script>
 
-    <!-- Tailwind CSS (local Play build) -->
-    <script src="{% static 'vendor/js/tailwind.js' %}"></script>
+    {% comment %}
+    Tailwind is no longer worked out inside the browser (the 407 KB "Play" script that
+    rebuilt the stylesheet on every page load and every DOM change). It is compiled ahead
+    of time into static/css/app.css — see tailwind.config.js, rebuild with `npm run css`.
+    The <link> sits at the very END of <head> on purpose: that is where the Play script
+    used to inject its stylesheet, so the cascade order against the page's own <style>
+    blocks is exactly what it was.
+    {% endcomment %}
 
     <!-- Site-wide color palette (settings/models.py SystemSetting.ui_color_theme):
          'teal' and 'indigo' are used interchangeably across the app's templates as the
@@ -295,12 +302,17 @@
                 // red (delete/danger) and amber/orange/yellow (warning) — those carry
                 // meaning across the whole app and must stay recognizable regardless of
                 // the chosen brand color.
-                tailwind.config = {
-                    theme: { extend: { colors: {
-                        teal: chosen, indigo: chosen, emerald: chosen, green: chosen,
-                        blue: chosen, purple: chosen, cyan: chosen, sky: chosen,
-                    } } }
-                };
+                // In static/css/app.css these colour families are built on CSS variables
+                // (--c-<family>-<shade>, as "R G B"), so re-skinning is just overriding
+                // the variables — no stylesheet rebuild in the browser.
+                var root = document.documentElement.style;
+                ['teal', 'indigo', 'emerald', 'green', 'blue', 'purple', 'cyan', 'sky'].forEach(function (family) {
+                    Object.keys(chosen).forEach(function (shade) {
+                        var n = parseInt(chosen[shade].slice(1), 16);
+                        root.setProperty('--c-' + family + '-' + shade,
+                            ((n >> 16) & 255) + ' ' + ((n >> 8) & 255) + ' ' + (n & 255));
+                    });
+                });
                 // The top navbar (templates/includes/sidebar.html) styles its
                 // active-tab background/icon and dropdown active-link color with
                 // hand-written CSS (not Tailwind classes), so it needs these as CSS
@@ -315,9 +327,6 @@
 
     <!-- SweetAlert2 (local) -->
     <script src="{% static 'vendor/js/sweetalert2.min.js' %}"></script>
-
-    <!-- Chart.js (local) -->
-    <script src="{% static 'vendor/js/chart.min.js' %}"></script>
 
     <style>
         body { font-family: 'Cairo', sans-serif; }
@@ -647,6 +656,7 @@
         });
     </script>
     {% block extra_head %}{% endblock %}
+    <link rel="stylesheet" href="{% static 'css/app.css' %}">
 </head>
 <body class="bg-gray-50 text-gray-800 antialiased selection:bg-teal-500 selection:text-white">
 
@@ -707,6 +717,30 @@
             <!-- Main Content -->
             {% block main_wrapper %}
             <main class="w-full grow p-6">
+                {% if user.is_authenticated and system_license and system_license.subscription_expires_at %}
+                {% if system_license.is_grace_period_active %}
+                <!-- The subscription has ended: the system keeps working only for the grace days -->
+                <div class="mb-4 rounded-2xl border-2 border-red-300 bg-red-50 px-4 py-3 flex flex-wrap items-center gap-3">
+                    <i class="fa-solid fa-triangle-exclamation text-red-600 text-xl"></i>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-black text-red-800">انتهى الاشتراك — سيُقفل النظام بعد {{ system_license.formatted_remaining }}</p>
+                        <p class="text-xs font-bold text-red-700">جدّد الاشتراك الآن بإدخال رمز التجديد حتى لا يتوقف العمل.</p>
+                    </div>
+                    <a href="{% url 'license_activation' %}" class="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-black">تجديد الاشتراك</a>
+                </div>
+                {% elif system_license.days_remaining <= 7 %}
+                <!-- The last week of the subscription -->
+                <div class="mb-4 rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 flex flex-wrap items-center gap-3">
+                    <i class="fa-solid fa-hourglass-half text-amber-600 text-xl"></i>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-black text-amber-900">ينتهي الاشتراك خلال {{ system_license.formatted_remaining }} — في {{ system_license.subscription_expires_at|date:"j/n/Y" }}</p>
+                        <p class="text-xs font-bold text-amber-800">بعد انتهائه يعمل النظام 5 أيام سماح فقط ثم يُقفل. تواصل مع المطوّر للتجديد.</p>
+                    </div>
+                    <a href="{% url 'license_activation' %}" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-black">إدخال رمز التجديد</a>
+                </div>
+                {% endif %}
+                {% endif %}
+                {% if report_export %}{% include 'includes/report_export.html' %}{% endif %}
                 {% block content %}{% endblock %}
             </main>
             {% endblock %}
