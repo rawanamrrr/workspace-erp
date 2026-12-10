@@ -67,7 +67,7 @@
                  desktop app can do, since a web page is never handed a real path. {% endcomment %}
               <div class="flex items-center gap-2">
                 <input type="text" id="{{ row.field }}" name="{{ row.field }}" value="{{ row.value }}"
-                       dir="ltr" placeholder="D:\DigiFlow-Backups"
+                       dir="ltr" placeholder="D:\DigiSpace-Backups"
                        class="text-sm border border-gray-200 rounded-lg px-3 py-1.5 w-72 text-left focus:border-teal-400 focus:outline-none">
                 <button type="button" onclick="pickFolderFor('{{ row.field }}')"
                         class="shrink-0 text-sm font-bold px-3 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 flex items-center gap-1.5">
@@ -102,7 +102,7 @@
     const input = document.getElementById(fieldId);
     if (!input) return;
     if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.pick_folder) {
-      alert('اختيار المجلد متاح من برنامج DigiFlow على الكمبيوتر فقط.\n'
+      alert('اختيار المجلد متاح من برنامج DigiSpace على الكمبيوتر فقط.\n'
             + 'من المتصفح أو الموبايل اكتب المسار الكامل يدوياً.');
       return;
     }

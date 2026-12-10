@@ -95,6 +95,7 @@ INSTALLED_APPS = [
     'restaurant',
     'workspace',
     'attendance_devices',
+    'assistant',
 ]
 
 

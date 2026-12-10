@@ -12,7 +12,7 @@ DEBUG = False
 ALLOWED_HOSTS = ['*']
 
 # 2c. CSRF — settings.py's own CSRF_TRUSTED_ORIGINS defaults to the real production HTTPS
-# domain (mekawyerp.shop), which obviously never matches http://localhost:8085 — that
+# domain (mekawyerp.shop), which obviously never matches http://localhost:8086 — that
 # mismatch alone was enough to make every POST (login included) fail CSRF verification
 # with a raw 403 page. Trusting the actual local origins fixes it.
 #
@@ -20,15 +20,15 @@ ALLOWED_HOSTS = ['*']
 # stay at Django's plain defaults: Secure=False, SameSite='Lax') — a `Secure` cookie is
 # ONLY ever sent back over HTTPS, with a narrow Chromium exception for the literal
 # `localhost` origin. That exception does NOT cover a phone/tablet on the same WiFi
-# connecting over plain http://192.168.x.x:8085 (a real LAN IP is not "localhost" to any
+# connecting over plain http://192.168.x.x:8086 (a real LAN IP is not "localhost" to any
 # browser) — Secure=True was tried once and it silently broke every other device on the
 # network from ever getting a session cookie at all, while only "fixing" the desktop app's
 # own window. If the desktop app's CSRF 403 comes back, that needs a narrower fix scoped to
 # just the pywebview window (e.g. a middleware keyed off the request's Host header) rather
 # than a blanket Secure=True that collateral-damages every LAN client.
 CSRF_TRUSTED_ORIGINS = [
-    f'http://localhost:{os.environ.get("POS_PORT", "8085")}',
-    f'http://127.0.0.1:{os.environ.get("POS_PORT", "8085")}',
+    f'http://localhost:{os.environ.get("POS_PORT", "8086")}',
+    f'http://127.0.0.1:{os.environ.get("POS_PORT", "8086")}',
 ]
 
 # A CSRF failure in the desktop window is a dead end — no address bar, no Back button, so

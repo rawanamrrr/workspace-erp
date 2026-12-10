@@ -1,0 +1,21 @@
+"""How people ask about some of the rules in «ثوابت النظام», besides the rule's own label."""
+SETTINGS_ASK = {
+    'shifts.cashier_can_close_shift': ('السماح للكاشير بإغلاق الوردية', 'خلي الموظف يقفل الوردية بنفسه'),
+    'shifts.cashier_can_open_shift': ('السماح للكاشير بفتح الوردية', 'خلي الموظف يفتح الوردية بنفسه'),
+    'shifts.shortage_alert_amount': ('تنبيه العجز في الوردية', 'يبلغني لو الدرج ناقص'),
+    'workspace.rounding_minutes': ('تقريب الوقت كل كام دقيقة', 'الحساب بالدقيقة أو بالساعة', 'المحاسبة كل نص ساعة'),
+    'workspace.grace_minutes': ('دقايق السماح كام', 'تغيير فترة السماح'),
+    'workspace.min_minutes': ('أقل مدة للحساب', 'الحد الأدنى للوقت'),
+    'workspace.print_entry_ticket': ('تشغيل تذكرة الدخول', 'وقف طباعة ورقة الدخول'),
+    'workspace.forgotten_after_hours': ('تنبيه الجلسة المنسية بعد كام ساعة',),
+    'cashier.allow_discount': ('منع الخصم', 'السماح بالخصم'),
+    'sales.allow_negative_stock': ('البيع بدون رصيد', 'البيع والمخزون صفر'),
+    'receipts.auto_print_invoice': ('الفاتورة تطبع لوحدها', 'وقف الطباعة التلقائية'),
+    'tax.vat_rate': ('تشغيل الضريبة', 'تغيير نسبة الضريبة', 'ضيف ضريبة على الفاتورة'),
+    'expenses.approval_threshold': ('حد المصروف اللي يحتاج موافقة', 'موافقة المدير على المصروف'),
+    'backups.daily_enabled': ('نسخ احتياطي تلقائي كل يوم',),
+    'backups.folder': ('مكان النسخ الاحتياطية', 'فين النسخ الاحتياطية'),
+    'wifi.enabled': ('تشغيل أكواد الواي فاي', 'ربط الراوتر'),
+    'api.enabled': ('ربط الموقع بالسيستم',),
+    'targets.monthly_revenue': ('تحديد هدف الشهر', 'تارجت المبيعات'),
+}

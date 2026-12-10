@@ -112,14 +112,7 @@
         if (!r.isConfirmed) return false;
         const form = {close_type: r.value, received_amount: r.value === 'cl' ? '0' : String(total)};
         if (r.value === 'cl' && customerId) form.customer_id = String(customerId);
-        let body;
-        try {
-            const res = await fetch('/restaurant/order/' + orderId + '/close/', {
-                method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
-                body: new URLSearchParams(form),
-            });
-            body = await res.json();
-        } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+        const body = await wsCloseOrder(orderId, form);
         if (body.status !== 'ok') { await Swal.fire({icon: 'error', title: 'لم يُسجَّل الدفع', text: body.message || ''}); return false; }
         if (!body.invoice_printed_directly) {
             const p = await Swal.fire({icon: 'success', title: 'تم الدفع', showCancelButton: true,
@@ -127,6 +120,63 @@
             if (p.isConfirmed) window.open('/sales/invoice/' + orderId + '/?style=thermal&autoprint=1', '_blank');
         }
         return true;
+    }
+
+    const WS_MANAGER = '<p class="text-sm font-bold text-gray-600 mt-3 mb-1">موافقة المدير</p>'
+        + '<input id="ws-mgr-name" class="swal2-input" style="margin:0 auto 8px;width:80%" placeholder="اسم دخول المدير" autocomplete="off">'
+        + '<input id="ws-mgr-pass" type="password" class="swal2-input" style="margin:0 auto;width:80%" placeholder="كلمة المرور" autocomplete="new-password">';
+    function wsManagerValues() {   // inside preConfirm; null (with a message) when something is missing
+        const name = document.getElementById('ws-mgr-name').value.trim(), pass = document.getElementById('ws-mgr-pass').value;
+        if (!name || !pass) { Swal.showValidationMessage('اكتب اسم المدير وكلمة المرور.'); return null; }
+        return {approver_username: name, approver_password: pass};
+    }
+    function wsText(v) { const d = document.createElement('div'); d.textContent = v || ''; return d.innerHTML; }
+
+    /* Record the payment of an invoice. When it would put the customer past their debt limit
+       the server asks for a manager, and the same payment is sent again with their approval. */
+    async function wsCloseOrder(orderId, form) {
+        let body;
+        try {
+            const res = await fetch('/restaurant/order/' + orderId + '/close/', {
+                method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
+                body: new URLSearchParams(form),
+            });
+            body = await res.json();
+        } catch (e) { return {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+        if (!body.needs_manager) return body;
+        const r = await Swal.fire({icon: 'warning', title: 'يلزم موافقة المدير', html: '<p class="text-sm font-bold">' + wsText(body.message) + '</p>' + WS_MANAGER,
+            showCancelButton: true, confirmButtonText: 'موافقة', cancelButtonText: 'رجوع', confirmButtonColor: '#0d9488',
+            preConfirm: () => wsManagerValues() || false});
+        if (!r.isConfirmed) return {status: 'error', message: 'لم يُسجَّل الدفع: الباقي يتجاوز حد الدين المسموح للعميل.'};
+        return wsCloseOrder(orderId, Object.assign({}, form, r.value));
+    }
+
+    /* Take a cafe item added by mistake off a visit's bill. `alone`: this user may do it
+       without a manager. Returns true once it is off. */
+    async function wsRemoveItem(sessionId, item, alone) {
+        const many = item.qty > 1;
+        const r = await Swal.fire({
+            title: 'حذف من الحساب',
+            html: '<p class="text-sm font-black mb-3">' + wsText(item.name) + '</p>'
+                + (many ? '<label class="block text-sm font-bold text-gray-600 mb-1">الكمية المحذوفة (من ' + item.qty + ')</label>'
+                    + '<input id="ws-rm-qty" type="number" min="1" step="1" max="' + item.qty + '" value="1" dir="ltr" class="swal2-input" style="margin:0 auto 12px;width:80%">' : '')
+                + '<input id="ws-rm-why" class="swal2-input" style="margin:0 auto;width:80%" placeholder="السبب (مثال: أُضيف بالخطأ)" maxlength="120">'
+                + (alone ? '' : WS_MANAGER),
+            showCancelButton: true, confirmButtonText: 'حذف', cancelButtonText: 'رجوع', confirmButtonColor: '#dc2626',
+            showLoaderOnConfirm: true, allowOutsideClick: () => !Swal.isLoading(),
+            preConfirm: async () => {
+                const qty = many ? Number(document.getElementById('ws-rm-qty').value) : item.qty;
+                const reason = document.getElementById('ws-rm-why').value.trim();
+                if (!(qty > 0) || qty > item.qty) { Swal.showValidationMessage('الكمية غير صحيحة.'); return false; }
+                if (!reason) { Swal.showValidationMessage('اكتب السبب.'); return false; }
+                const boss = alone ? {} : wsManagerValues();
+                if (!boss) return false;
+                const b = await wsPost('/workspace/session/' + sessionId + '/remove-item/', Object.assign({item_id: item.id, quantity: qty, reason}, boss));
+                if (b.status !== 'ok') { Swal.showValidationMessage(b.message); return false; }
+                return true;
+            },
+        });
+        return r.isConfirmed;
     }
 
     async function wsConfirm(title, text, confirmText, danger) {

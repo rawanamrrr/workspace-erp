@@ -43,7 +43,7 @@
         </div>
 
         <!-- Booking ahead (optional): the day chips appear only here -->
-        <div class="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1" x-show="mode === 'later'">
+        <div id="wsDays" class="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1" x-show="mode === 'later'">
             <template x-for="d in days" :key="d.iso">
                 <a :href="dateUrl(d.iso)" class="shrink-0 px-2.5 py-1 rounded-lg border text-center leading-tight transition"
                    :class="d.iso === P.day ? 'bg-teal-600 border-teal-600 text-white shadow' : 'bg-white border-gray-200 text-gray-600 hover:bg-teal-50 hover:border-teal-200'">
@@ -546,7 +546,11 @@
                             <template x-for="it in (bill.d ? bill.d.cafe : [])" :key="'c' + it.id">
                                 <div class="flex items-center justify-between px-3 py-1.5 text-[13px]">
                                     <span class="font-bold text-gray-700 truncate"><i class="fa-solid fa-mug-hot text-amber-600 ml-1"></i><span x-text="it.name"></span> <span class="text-gray-400" x-text="'× ' + it.qty"></span></span>
-                                    <b x-text="wsMoney(it.subtotal) + ' ج'"></b>
+                                    <span class="flex items-center gap-1.5 shrink-0">
+                                        <b x-text="wsMoney(it.subtotal) + ' ج'"></b>
+                                        <button type="button" x-show="CAN.cafe && it.removable && bill.d.order_open" @click="removeItem(it)" :disabled="bill.busy" title="حذف من الحساب" aria-label="حذف من الحساب"
+                                                class="w-7 h-7 rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50"><i class="fa-solid fa-trash-can text-[11px]"></i></button>
+                                    </span>
                                 </div>
                             </template>
                             <template x-for="(it, i) in bill.pending" :key="'p' + it.key">
@@ -713,7 +717,7 @@
 
                         <!-- Size / sugar / extras for one item, picked right here -->
                         <template x-if="bill.opt">
-                            <div class="absolute inset-0 bg-white rounded-xl border-2 border-teal-300 flex flex-col overflow-hidden">
+                            <div id="wsOptPanel" class="absolute inset-0 bg-white rounded-xl border-2 border-teal-300 flex flex-col overflow-hidden">
                                 <div class="shrink-0 px-3 py-2 bg-teal-50 flex items-center justify-between">
                                     <b class="text-sm text-teal-900 truncate" x-text="bill.opt.p.name"></b>
                                     <button type="button" @click="bill.opt = null" class="text-xs font-black text-gray-500 hover:text-red-600">رجوع</button>
@@ -777,7 +781,7 @@
                        showConfirmButton: false, showCloseButton: true, timer: 15000, timerProgressBar: true});
         }
         const CAN = {checkin: {{ can_checkin|yesno:"true,false" }}, book: {{ can_book|yesno:"true,false" }}, checkout: {{ can_checkout|yesno:"true,false" }},
-                     cafe: {{ can_add_cafe|yesno:"true,false" }}, pay: {{ can_pay|yesno:"true,false" }}};
+                     cafe: {{ can_add_cafe|yesno:"true,false" }}, pay: {{ can_pay|yesno:"true,false" }}, void: {{ can_void|yesno:"true,false" }}};
         const PAY = [{k: 'cash', t: 'كاش', i: 'fa-money-bill-wave'}, {k: 'visa', t: 'فيزا', i: 'fa-credit-card'}, {k: 'wallet', t: 'محفظة', i: 'fa-wallet'}, {k: 'instapay', t: 'إنستا باي', i: 'fa-mobile-screen'}, {k: 'cl', t: 'آجل', i: 'fa-book'}];
         const newBill = () => ({open: false, loading: false, s: null, d: null, pending: [], q: '', cat: '', method: 'cash', busy: false, error: '', sizeFor: null,
                                endedHere: false, split: false, pick: {}, quote: null, opt: null, dep: false, depAmount: '',
@@ -1253,6 +1257,11 @@
                 this.bill = newBill();
                 this.refreshLive();
             },
+            async removeItem(it) {   // added by mistake
+                this.bill.busy = true; this.bill.error = '';
+                if (await wsRemoveItem(this.bill.s.id, it, CAN.void)) await this.loadBill();
+                this.bill.busy = false;
+            },
             toggleSplit() { this.bill.split = !this.bill.split; this.bill.pick = {}; this.bill.quote = null; this.bill.error = ''; },
             async pickLine(it, qty) {
                 qty = Math.max(0, Math.min(it.qty, qty));
@@ -1416,14 +1425,7 @@
                 if (due > 0.01 && !cust) { this.bill.busy = false; this.bill.error = 'اختر العميل الذي سيُسجَّل عليه الباقي.'; return; }
                 const form = {close_type: this.bill.method, received_amount: String(Math.round((d.total - due) * 100) / 100)};
                 if (due > 0.01) form.customer_id = String(cust.id);
-                let body;
-                try {
-                    const res = await fetch('/restaurant/order/' + d.order_id + '/close/', {
-                        method: 'POST', headers: {'X-CSRFToken': WS_CSRF, 'X-Requested-With': 'XMLHttpRequest'},
-                        body: new URLSearchParams(form),
-                    });
-                    body = await res.json();
-                } catch (e) { body = {status: 'error', message: 'تعذر الاتصال بالخادم. حاول مرة أخرى.'}; }
+                const body = await wsCloseOrder(d.order_id, form);
                 this.bill.busy = false;
                 if (body.status !== 'ok') { this.bill.error = body.message || 'تعذر تسجيل الدفع.'; return; }
                 const orderId = d.order_id, printed = body.invoice_printed_directly;

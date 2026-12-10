@@ -31,7 +31,7 @@ LOCAL_APPS = [
     # these means PyInstaller's static import scan never sees their view/model/signal
     # modules, so the compiled EXE would ImportError or silently 500 on nearly every
     # restaurant page the moment it's opened.
-    'restaurant', 'workspace', 'attendance_devices',
+    'restaurant', 'workspace', 'attendance_devices', 'assistant',
 ]
 
 hiddenimports = []
@@ -143,7 +143,7 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name='DigiFlow',
+    name='DigiSpace',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -155,5 +155,5 @@ exe = EXE(
 
 coll = COLLECT(
     exe, a.binaries, a.datas,
-    strip=False, upx=False, name='DigiFlow',
+    strip=False, upx=False, name='DigiSpace',
 )

@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}أسئلة المساعد{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto p-4 space-y-4">
+    <div>
+        <h1 class="text-xl font-black text-gray-900">أسئلة المساعد</h1>
+        <p class="text-sm text-gray-500 mt-1">أسئلة كتبها الموظفون ولم يجد المساعد إجابة لها، أو ضغطوا أن إجابتها لم تُفد. اكتب الإجابة وسيستخدمها المساعد من الآن.</p>
+    </div>
+    <div class="flex gap-2 text-sm font-bold">
+        <a href="?show=open" class="px-4 py-2 rounded-xl border {% if show == 'open' %}bg-teal-600 text-white border-teal-600{% else %}bg-white text-gray-700 border-gray-200{% endif %}">بانتظار إجابة ({{ open_count }})</a>
+        <a href="?show=answered" class="px-4 py-2 rounded-xl border {% if show == 'answered' %}bg-teal-600 text-white border-teal-600{% else %}bg-white text-gray-700 border-gray-200{% endif %}">لها إجابة منك</a>
+        <a href="?show=all" class="px-4 py-2 rounded-xl border {% if show == 'all' %}bg-teal-600 text-white border-teal-600{% else %}bg-white text-gray-700 border-gray-200{% endif %}">الكل</a>
+    </div>
+    {% for q in rows %}
+    <form method="post" action="{% url 'assistant:question_save' q.pk %}" class="bg-white border border-gray-200 rounded-2xl p-4">
+        {% csrf_token %}
+        <div class="font-black text-gray-900">{{ q.text }}</div>
+        <div class="text-xs text-gray-500 mt-1">
+            {{ q.get_reason_display }}، سُئل {{ q.times }} {% if q.times > 10 or q.times < 3 %}مرة{% else %}مرات{% endif %}،
+            آخرها {{ q.last_at|date:"Y-m-d H:i" }}{% if q.user %} من {{ q.user.get_full_name|default:q.user.username }}{% endif %}{% if q.page_title %} في «{{ q.page_title }}»{% endif %}
+        </div>
+        <textarea name="answer" rows="3" placeholder="اكتب الإجابة هنا" aria-label="الإجابة" class="w-full mt-3 border border-gray-200 rounded-xl p-3 text-sm">{{ q.answer }}</textarea>
+        <div class="flex flex-wrap items-center gap-2 mt-2 text-sm font-bold">
+            <select name="audience" aria-label="من يرى الإجابة" class="border border-gray-200 rounded-xl px-3 py-2">
+                <option value="all" {% if q.audience == 'all' %}selected{% endif %}>يراها كل الموظفين</option>
+                <option value="managers" {% if q.audience == 'managers' %}selected{% endif %}>يراها المالك والمدير فقط</option>
+            </select>
+            <button name="action" value="save" class="px-4 py-2 rounded-xl bg-teal-600 text-white">حفظ الإجابة</button>
+            {% if not q.done %}<button name="action" value="done" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-700">لا يحتاج إجابة</button>{% endif %}
+            <button name="action" value="delete" onclick="return confirm('حذف السؤال وإجابته؟')" class="px-4 py-2 rounded-xl text-red-600">حذف</button>
+        </div>
+    </form>
+    {% empty %}
+    <div class="bg-white border border-gray-200 rounded-2xl p-8 text-center text-gray-500 font-bold">لا توجد أسئلة هنا.</div>
+    {% endfor %}
+</div>
+{% endblock %}

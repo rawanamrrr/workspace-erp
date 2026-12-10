@@ -813,6 +813,56 @@ def reopen(session, user):
     return session
 
 
+@transaction.atomic
+def remove_cafe_item(session, user, item_id, qty=None, reason='', approver=None):
+    """Take a drink added by mistake off a visit's bill, wholly or `qty` of it. If the time
+    was already ended (the mistake is usually seen while paying), it is ended again after."""
+    from sales.models import Order, OrderItem
+    from sales.services import cancel_line
+    session = Session.objects.select_for_update().get(pk=session.pk)
+    _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED, Session.STATUS_CHECKOUT)
+    reason = (reason or '').strip()
+    if not reason:
+        raise WorkspaceError('اكتب سبب الحذف.')
+    order = Order.objects.select_for_update().filter(pk=session.order_id).first()
+    if order is None or not order.is_open:
+        raise WorkspaceError('تم دفع الفاتورة — اعمل مرتجعاً بدلاً من الحذف.')
+    item = OrderItem.objects.select_for_update().filter(pk=item_id, order=order, is_void=False).first()
+    if item is None:
+        raise WorkspaceError('الصنف غير موجود على الحساب. حدّث الصفحة.')
+    if hasattr(item, 'workspace_line') or (item.product and (item.product.sku or '').startswith('WS-')):
+        raise WorkspaceError('يمكن حذف طلبات الكافيه فقط.')
+    if qty is not None and not 0 < qty <= item.quantity:
+        raise WorkspaceError('الكمية غير صحيحة.')
+    ended = session.status == Session.STATUS_CHECKOUT
+    if ended:
+        left_at, overridden, why = session.ended_at, session.end_overridden, session.end_override_reason
+        session = reopen(session, user)
+        order = session.order
+        earlier = left_at < timezone.now() - timedelta(minutes=1)
+        if earlier:      # the visit really ended back then: nothing of the gap may stay on it
+            session.pauses.filter(started_at=left_at, ended_at__gt=left_at).delete()
+            session.segments.filter(started_at__gt=left_at, ended_at__isnull=True).delete()
+    cancel_line(item, qty, user, reason[:200])
+    _recompute(order)
+    if ended:
+        session = checkout(session, user, ended_at=left_at if earlier else None, reason=why or reason)
+        session.end_overridden, session.end_override_reason = overridden, why
+        session.save(update_fields=['end_overridden', 'end_override_reason'])
+    paid = paid_deposits(session)[1]
+    if paid > 0:
+        time_ids = set(session.lines.values_list('order_item_id', flat=True))
+        cafe = sum((i.subtotal for i in order.items.filter(is_void=False) if i.pk not in time_ids), Decimal('0.00'))
+        time_total = session.time_amount if ended else preview(session)['time_total']
+        if paid > time_total + cafe + Decimal('0.01'):
+            raise WorkspaceError('العميل دفع جزءاً أكبر من الحساب بعد الحذف. أنهِ الجلسة ثم اعمل مرتجعاً للصنف.')
+    count = ('%f' % (qty if qty is not None else item.quantity)).rstrip('0').rstrip('.')
+    _log(session, 'note', user, 'حذف من الحساب: %s × %s — %s%s' % (
+        item.product.name if item.product else '', count, reason[:120],
+        ' (بموافقة %s)' % (approver.get_full_name() or approver.username) if approver else ''))
+    return session
+
+
 def mark_closed(session, user=None):
     """The invoice was paid: the visit is finished."""
     if session.status != Session.STATUS_CHECKOUT:

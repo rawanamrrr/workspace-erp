@@ -98,7 +98,7 @@ def html_to_pdf(html, base_url=None, landscape=False):
         logger.warning("No Edge/Chrome found for PDF rendering; caller should fall back to HTML.")
         return None
 
-    work_dir = tempfile.mkdtemp(prefix='digiflow-pdf-')
+    work_dir = tempfile.mkdtemp(prefix='digispace-pdf-')
     src_path = os.path.join(work_dir, f'{uuid.uuid4().hex}.html')
     pdf_path = os.path.join(work_dir, 'out.pdf')
 

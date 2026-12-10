@@ -1,0 +1,24 @@
+{% load static %}
+{# The help assistant. Opened by anything with data-assistant-open; see static/assistant/assistant.js #}
+<link rel="stylesheet" href="{% static 'assistant/assistant.css' %}?v=1">
+<div id="asst-root" dir="rtl"
+     data-user="{{ request.user.pk }}" data-csrf="{{ csrf_token }}" data-page="{{ request.resolver_match.view_name }}"
+     data-ask="{% url 'assistant:ask' %}" data-entry="{% url 'assistant:entry' %}"
+     data-suggest="{% url 'assistant:suggest' %}" data-feedback="{% url 'assistant:feedback' %}">
+    <section id="asst-panel" aria-hidden="true" aria-label="المساعد">
+        <header>
+            <strong>المساعد</strong>
+            <button type="button" id="asst-new">محادثة جديدة</button>
+            <button type="button" id="asst-close" aria-label="إغلاق"><i class="fas fa-xmark"></i></button>
+        </header>
+        <div id="asst-log" aria-live="polite"></div>
+        <form id="asst-form" autocomplete="off">
+            <input id="asst-input" type="text" maxlength="300" placeholder="اكتب سؤالك..." aria-label="سؤالك">
+            <button type="submit">إرسال</button>
+        </form>
+        {% if request.user.is_superuser or request.user.profile.is_master %}
+        <a class="asst-owner" href="{% url 'assistant:questions' %}">أسئلة الموظفين التي لم يجد لها إجابة</a>
+        {% endif %}
+    </section>
+</div>
+<script src="{% static 'assistant/assistant.js' %}?v=1"></script>

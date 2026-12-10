@@ -352,6 +352,7 @@ def _session_context(session):
         for it in order.items.filter(is_void=False).select_related('product'):
             if it.pk in time_item_ids:
                 continue
+            it.removable = not (it.product and (it.product.sku or '').startswith('WS-'))
             cafe_items.append(it)
             cafe_total += it.subtotal
     seats = []
@@ -399,6 +400,8 @@ def session_detail(request, pk):
         'can_checkout': has_permission(user, 'workspace', 'checkout'),
         'can_manage': has_permission(user, 'workspace', 'manage_sessions'),
         'can_order': has_permission(user, 'waiter', 'view'),
+        'can_add_cafe': has_permission(user, 'waiter', 'create'),
+        'can_void': has_permission(user, 'waiter', 'void'),
         'rules': services.get_rules(),
     })
     return render(request, 'workspace/session.html', ctx)
@@ -599,6 +602,7 @@ def session_bill(request, pk):
         for it in order.items.filter(is_void=False).select_related('product', 'variant'):
             row = {'id': it.pk, 'qty': float(it.quantity), 'subtotal': float(it.subtotal),
                    'price': float(it.price), 'is_time': it.pk in time_ids,
+                   'removable': it.pk not in time_ids and not (it.product and (it.product.sku or '').startswith('WS-')),
                    'name': (it.product.name if it.product else '') + (' — ' + it.variant.label if it.variant_id else '')
                            + (' (%s)' % '، '.join(str(m.get('option', '')) for m in it.modifiers) if it.modifiers else '')}
             (time_lines if it.pk in time_ids else cafe).append(row)
@@ -636,6 +640,34 @@ def session_bill(request, pk):
         code=session.discount_code.code if session.discount_code_id else '',
         tax_add=_tax_add(order),
     )
+
+
+@login_required
+@require_permission('workspace', 'view')
+@require_permission('waiter', 'create')
+@require_POST
+@api
+def session_remove_item(request, pk):
+    """Take a cafe item added by mistake off the visit. Whoever may cancel orders does it
+    alone; anyone else needs a manager's name and password."""
+    session = get_object_or_404(Session, pk=pk)
+    approver = None
+    if not has_permission(request.user, 'waiter', 'void'):
+        from accounts.approvals import authorize_inline
+        approver = authorize_inline(request.json.get('approver_username'), request.json.get('approver_password'), request.user)
+        if approver is None:
+            raise WorkspaceError('اسم المدير أو كلمة المرور غير صحيحة، أو ليست له صلاحية الموافقة.')
+    qty = request.json.get('quantity')
+    if qty is not None:
+        try:
+            qty = Decimal(str(qty))
+        except InvalidOperation:
+            qty = Decimal('0')
+        if not qty.is_finite():
+            raise WorkspaceError('الكمية غير صحيحة.')
+    services.remove_cafe_item(session, request.user, request.json.get('item_id'), qty,
+                              str(request.json.get('reason') or ''), approver)
+    return _ok()
 
 
 def _tax_add(order):
@@ -798,6 +830,8 @@ def _require_any(*actions):
                 return fn(request, *args, **kwargs)
             # Nobody matched: answer exactly as the single-permission decorator would.
             return require_permission('workspace', actions[0])(fn)(request, *args, **kwargs)
+        wrapper.access_checks = getattr(fn, 'access_checks', ()) + (
+            lambda u: any(has_permission(u, 'workspace', a) for a in actions),)
         return wrapper
     return deco
 
@@ -863,6 +897,7 @@ def bookings(request):
         # closing a visit on this screen: adding cafe items and taking the payment
         'can_add_cafe': has_permission(request.user, 'waiter', 'create'),
         'can_pay': has_permission(request.user, 'waiter', 'edit'),
+        'can_void': has_permission(request.user, 'waiter', 'void'),
         'can_setup': has_permission(request.user, 'workspace', 'setup'),
     })
 

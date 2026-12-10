@@ -1,32 +1,30 @@
-﻿; Inno Setup script — builds a one-click Windows installer for the DigiFlow desktop app.
-; Compile with:  ISCC.exe installer.iss   (output: installer_output\DigiFlow-Setup.exe)
-; Prerequisite:  build dist\DigiFlow first  (see docs/BUILD_EXE.md)
+﻿; Inno Setup script — builds a one-click Windows installer for the DigiSpace desktop app.
+; Compile with:  ISCC.exe installer.iss   (output: installer_output\DigiSpace-Setup.exe)
+; Prerequisite:  build dist\DigiSpace first  (see docs/BUILD_EXE.md)
 
-#define AppName "DigiFlow"
+#define AppName "DigiSpace"
 #define AppVer "1.0.0"
-#define AppPublisher "DigiFlow"
-#define AppExe "DigiFlow.exe"
+#define AppPublisher "DigiSpace"
+#define AppExe "DigiSpace.exe"
 
 [Setup]
-AppId={{A7F2C9E1-POS0-4B3A-9D5E-POSSYSTEM0001}
+AppId={{CEDF7DFD-513B-433C-BDBD-51A6087FB679}
 AppName={#AppName}
 AppVersion={#AppVer}
 AppPublisher={#AppPublisher}
-DefaultDirName={code:GetDefaultDir}
-DefaultGroupName=DigiFlow
+DefaultDirName={autopf}\DigiSpace
+DefaultGroupName=DigiSpace
 DisableProgramGroupPage=yes
-; The app first shipped as "Wholesale POS System" and was later renamed to DigiFlow, but
-; AppId deliberately stayed the same so upgrades keep working. Inno's default is to reuse
-; whatever folder and Start Menu group the PREVIOUS install registered, so an upgrade
-; silently landed back in "Program Files\Wholesale POS System" with the old name in the
-; Start Menu — the rename only ever showed up on machines that had never had the product.
-; Turning both off makes DefaultDirName/DefaultGroupName authoritative; GetDefaultDir below
-; still honours a genuinely custom folder an admin picked.
-UsePreviousAppDir=no
-UsePreviousGroup=no
+; DigiSpace (workspaces) is a separate product from DigiFlow (cafes): its own AppId, folder,
+; data and port, so the two live side by side and neither installer can replace the other.
+; Never put the DigiFlow AppId back here.
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
 OutputDir=installer_output
-OutputBaseFilename=DigiFlow-Setup
+OutputBaseFilename=DigiSpace-Setup
 SetupIconFile=app_icon.ico
+WizardImageFile=installer_assets\wizard-1x.bmp,installer_assets\wizard-2x.bmp
+WizardSmallImageFile=installer_assets\wizard-small-55.bmp,installer_assets\wizard-small-110.bmp
 UninstallDisplayIcon={app}\{#AppExe}
 Compression=lzma2/max
 SolidCompression=yes
@@ -45,7 +43,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; Ship the entire PyInstaller onedir output — but NEVER the runtime data\ folder
 ; (that's the customer's own database/media, created fresh on first launch).
-Source: "dist\DigiFlow\*"; DestDir: "{app}"; Excludes: "data\*,data,*.log"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "dist\DigiSpace\*"; DestDir: "{app}"; Excludes: "data\*,data,*.log"; Flags: recursesubdirs createallsubdirs ignoreversion
 ; PostgreSQL server installer — extracted to a temp folder, run silently, then deleted
 ; (deleteafterinstall), so ~350 MB never lingers in Program Files. Only extracted at all
 ; when the customer actually opted into installing it (Check), so a SQLite install pays
@@ -76,7 +74,7 @@ Filename: "{tmp}\postgresql-setup.exe"; \
   Parameters: "--mode unattended --unattendedmodeui minimal --disable-components stackbuilder --superpassword ""{code:GetPgPassword}"" --serverport {code:GetPgPort}"; \
   StatusMsg: "جارٍ تثبيت PostgreSQL (قد يستغرق عدة دقائق)... / Installing PostgreSQL..."; \
   Check: ShouldInstallPostgres; Flags: waituntilterminated
-; Must finish BEFORE the app can be launched below — starting DigiFlow without this
+; Must finish BEFORE the app can be launched below — starting DigiSpace without this
 ; present is exactly the broken-looking window this bundle exists to prevent.
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe";   Parameters: "/silent /install";   StatusMsg: "جارٍ تثبيت مكوّن Microsoft Edge WebView2... / Installing Microsoft Edge WebView2...";   Check: ShouldInstallWebView2; Flags: waituntilterminated
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
@@ -99,95 +97,6 @@ Type: files; Name: "{app}\db_config.json"
 var
   PgPage: TInputQueryWizardPage;
   PgOptPage: TInputOptionWizardPage;
-  { Where a previous version installed itself, read BEFORE this install rewrites the
-    uninstall key. Empty string on a first-time install. }
-  PrevDir: string;
-
-const
-  OLD_PRODUCT_NAME = 'Wholesale POS System';
-  UNINST_KEY = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{A7F2C9E1-POS0-4B3A-9D5E-POSSYSTEM0001}_is1';
-
-{ Setup runs 32-bit while the app installs 64-bit, so a previous install's key may sit in
-  either registry view depending on which build wrote it — check both. }
-function ReadPreviousAppDir(): string;
-var
-  S: string;
-begin
-  Result := '';
-  if RegQueryStringValue(HKLM, UNINST_KEY, 'Inno Setup: App Path', S) then
-    Result := S
-  else if IsWin64 and RegQueryStringValue(HKLM64, UNINST_KEY, 'Inno Setup: App Path', S) then
-    Result := S;
-end;
-
-function InitializeSetup(): Boolean;
-begin
-  PrevDir := ReadPreviousAppDir();
-  Result := True;
-end;
-
-{ Keep a deliberately-chosen custom folder (someone who installed to D:\DigiFlow meant it),
-  but never inherit the old product-name folder — that is the thing being fixed here. }
-function GetDefaultDir(Param: string): string;
-begin
-  if (PrevDir <> '') and
-     (CompareText(ExtractFileName(RemoveBackslash(PrevDir)), OLD_PRODUCT_NAME) <> 0) then
-    Result := RemoveBackslash(PrevDir)
-  else
-    Result := ExpandConstant('{autopf}\DigiFlow');
-end;
-
-{ Retire an old-named install once the new one is in place. }
-procedure MigrateFromOldFolder();
-var
-  ResultCode: Integer;
-  NewDir, OldGroup: string;
-begin
-  NewDir := RemoveBackslash(ExpandConstant('{app}'));
-  if (PrevDir = '') or (not DirExists(PrevDir)) or
-     (CompareText(RemoveBackslash(PrevDir), NewDir) = 0) then
-    Exit;
-
-  { The customer's database normally lives in C:\ProgramData\DigiFlow\data, because a
-    cashier running the app without admin rights cannot write inside Program Files. But an
-    install that was ever launched as administrator keeps it in the program folder
-    deleting the old folder without checking would wipe out the shop's entire database.
-    So copy it across first, and if that copy fails for any reason leave the old folder
-    completely untouched rather than risk it. }
-  if FileExists(PrevDir + '\data\db.sqlite3') and
-     (not FileExists(NewDir + '\data\db.sqlite3')) then
-  begin
-    if (not Exec('cmd.exe',
-                 '/c xcopy "' + RemoveBackslash(PrevDir) + '\data" "' + NewDir + '\data" /E /I /Y /Q',
-                 '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
-      Exit;
-  end;
-
-  DelTree(RemoveBackslash(PrevDir), True, True, True);
-
-  OldGroup := ExpandConstant('{commonprograms}') + '\' + OLD_PRODUCT_NAME;
-  if DirExists(OldGroup) then
-    DelTree(OldGroup, True, True, True);
-end;
-
-{ Windows cannot delete a running .exe, so if the old-named install was open while the
-  upgrade ran, its program files survive as a dead half-gigabyte copy — and a shortcut
-  someone pinned to the taskbar still launches that stale build, which then looks like
-  the update did nothing. The registry now points at the new folder, so the migration
-  above will never look at the old one again; clean it up here instead. Only ever when
-  its data folder is already gone, i.e. the database was migrated and nothing is at risk. }
-procedure PurgeLegacyFolder();
-var
-  Legacy: string;
-begin
-  Legacy := RemoveBackslash(ExpandConstant('{commonpf}') + '\' + OLD_PRODUCT_NAME);
-  if (not DirExists(Legacy)) or
-     (CompareText(Legacy, RemoveBackslash(ExpandConstant('{app}'))) = 0) then
-    Exit;
-  if DirExists(Legacy + '\data') then
-    Exit;
-  DelTree(Legacy, True, True, True);
-end;
 
 { Is a PostgreSQL server already on this machine? Used to decide whether to offer
   installing the bundled one — installing a second server over an existing one would
@@ -232,7 +141,7 @@ begin
   PgPage.Add('كلمة المرور / Password:', True);
   PgPage.Add('الخادم / Host:', False);
   PgPage.Add('المنفذ / Port:', False);
-  PgPage.Values[0] := 'digiflow';
+  PgPage.Values[0] := 'digispace';
   PgPage.Values[1] := 'postgres';
   PgPage.Values[3] := '127.0.0.1';
   PgPage.Values[4] := '5432';
@@ -387,9 +296,6 @@ begin
   if CurStep <> ssPostInstall then
     Exit;
 
-  MigrateFromOldFolder();
-  PurgeLegacyFolder();
-
   if PgOptPage.Values[0] then
   begin
     Json :=
@@ -403,8 +309,15 @@ begin
       '}' + #13#10;
     SaveStringToFile(ExpandConstant('{app}\db_config.json'), Json, False);
   end
-  else
-    { Unticked on a REinstall must actively go back to SQLite — a stale config file
-      left behind would silently keep pointing at the old PostgreSQL server. }
-    DeleteFile(ExpandConstant('{app}\db_config.json'));
+  else if FileExists(ExpandConstant('{app}\db_config.json')) then
+  begin
+    { An update must not quietly move a PostgreSQL customer onto an empty SQLite file (it
+      looks like all their data vanished). Keep the connection unless they say otherwise;
+      a silent install always keeps it. }
+    if SuppressibleMsgBox('البرنامج متصل حالياً بقاعدة بيانات PostgreSQL.' + #13#10 +
+         'هل تريد إلغاء هذا الاتصال والبدء بقاعدة بيانات داخلية (SQLite)؟ لن تظهر بياناتك الحالية.' + #13#10#13#10 +
+         'The app is connected to PostgreSQL. Disconnect and use the built-in SQLite database instead?',
+         mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+      DeleteFile(ExpandConstant('{app}\db_config.json'));
+  end;
 end;

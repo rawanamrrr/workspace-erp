@@ -1,0 +1,62 @@
+/* The help assistant. Own names and own colours: app.css is precompiled and is not touched. */
+#asst-root { --a: #156FAC; --a2: #105a8c; --ink: #0D1426; --line: #e2e8f0; font-family: 'Cairo', sans-serif; }
+#asst-root [hidden] { display: none !important; }
+#asst-root button { font-family: inherit; cursor: pointer; }
+#asst-root button:focus-visible, #asst-root input:focus-visible, #asst-root a:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+
+#asst-panel { position: fixed; top: 0; bottom: 0; left: 0; width: 380px; max-width: 100vw; z-index: 2147482000; background: #fff;
+    border-right: 1px solid var(--line); box-shadow: 0 0 32px rgba(13, 20, 38, .18); display: flex; flex-direction: column;
+    transform: translateX(-105%); visibility: hidden; transition: transform .2s ease-out, visibility 0s .2s; }
+#asst-panel.asst-on { transform: none; visibility: visible; transition: transform .2s ease-out; }
+#asst-panel header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--ink); color: #fff; }
+#asst-panel header strong { flex: 1; font-size: 16px; font-weight: 800; }
+#asst-panel header button { color: #fff; background: rgba(255, 255, 255, .12); border: 0; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; }
+#asst-panel header button:hover { background: rgba(255, 255, 255, .22); }
+
+#asst-log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: #f8fafc; }
+.asst-msg { max-width: 94%; border-radius: 12px; padding: 10px 14px; font-size: 14px; line-height: 1.8; color: var(--ink); }
+.asst-me { align-self: flex-start; background: var(--a); color: #fff; font-weight: 600; }
+.asst-bot { align-self: flex-end; background: #fff; border: 1px solid var(--line); width: 94%; }
+.asst-wait { color: #64748b; width: auto; }
+.asst-msg p { margin: 0 0 6px; }
+.asst-msg ul { margin: 0 0 6px; padding-right: 18px; list-style: disc; }
+.asst-msg li { margin-bottom: 4px; }
+.asst-title { display: block; font-weight: 800; margin-bottom: 4px; }
+.asst-items { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+#asst-root .asst-item { text-align: right; background: #f1f7fb; color: var(--a2); border: 1px solid #cfe3f0; border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 700; line-height: 1.6; }
+#asst-root .asst-item:hover { background: #e2eff7; }
+.asst-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+#asst-root .asst-go { background: var(--a); color: #fff; border: 0; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 800; }
+#asst-root .asst-go:hover { background: var(--a2); }
+#asst-root .asst-link { background: none; border: 0; color: var(--a2); padding: 8px 6px; font-size: 13px; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+.asst-steps { margin: 6px 0; padding-right: 22px; list-style: decimal; }
+.asst-also { margin-top: 12px; font-size: 12px; font-weight: 700; color: #64748b; }
+#asst-root .asst-bad { display: block; margin-top: 10px; background: none; border: 0; padding: 4px 0; font-size: 12px; color: #64748b; }
+#asst-root .asst-bad:not(:disabled):hover { color: #b91c1c; }
+
+#asst-form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); background: #fff; margin: 0; }
+#asst-input { flex: 1; min-width: 0; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; font-size: 16px; font-family: inherit; color: var(--ink); background: #fff; }
+#asst-form button { background: var(--a); color: #fff; border: 0; border-radius: 8px; padding: 0 16px; font-size: 14px; font-weight: 800; }
+.asst-owner { display: block; text-align: center; padding: 0 12px 12px; font-size: 12px; font-weight: 700; color: #64748b; text-decoration: underline; text-underline-offset: 4px; }
+
+/* Four pieces stop presses outside the lit part; the darkness itself is the ring's shadow. */
+.asst-shade { position: fixed; z-index: 2147483000; }
+.asst-shade.asst-full { background: rgba(8, 14, 28, .68); }
+.asst-ring { position: fixed; z-index: 2147483001; pointer-events: none; border: 3px solid #52D766; border-radius: 10px; box-shadow: 0 0 0 4px rgba(82, 215, 102, .28); }
+.asst-ring.asst-dark { box-shadow: 0 0 0 4px rgba(82, 215, 102, .28), 0 0 0 200vmax rgba(8, 14, 28, .68); }
+.asst-note { position: fixed; z-index: 2147483002; width: 320px; max-width: calc(100vw - 20px); background: #fff; color: var(--ink); border-radius: 12px; padding: 14px 16px 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
+.asst-note-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 700; color: #64748b; margin-bottom: 6px; }
+.asst-count { white-space: nowrap; }
+.asst-note-text { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.8; }
+.asst-warn { margin: 8px 0 0; font-size: 13px; font-weight: 700; line-height: 1.7; color: #b91c1c; }
+.asst-extra { margin: 8px 0 0; font-size: 13px; line-height: 1.7; color: #475569; }
+.asst-note-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+#asst-root .asst-end { margin-right: auto; color: #64748b; }
+.asst-shake { animation: asst-shake .35s; }
+@keyframes asst-shake { 25% { transform: translateX(6px); } 75% { transform: translateX(-6px); } }
+.asst-toast { position: fixed; z-index: 2147483002; bottom: 20px; right: 50%; transform: translateX(50%); max-width: calc(100vw - 20px); display: flex; flex-wrap: wrap; align-items: center; gap: 12px; background: var(--ink); color: #fff; border-radius: 10px; padding: 12px 16px; font-size: 14px; font-weight: 700; }
+#asst-root .asst-toast button { background: none; border: 0; color: #8fe39b; font-size: 13px; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
+
+@media (max-width: 700px) { #asst-panel { width: 100vw; border: 0; } }
+@media (prefers-reduced-motion: reduce) { #asst-panel, .asst-shake { transition: none; animation: none; } }
+@media print { #asst-root { display: none !important; } }

@@ -11,7 +11,7 @@ import socket
 
 
 def _port():
-    return os.environ.get('POS_PORT', '8085')
+    return os.environ.get('POS_PORT', '8086')
 
 
 def primary_lan_ip():

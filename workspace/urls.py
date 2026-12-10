@@ -33,6 +33,7 @@ urlpatterns = [
     path('session/<int:pk>/reopen/', views.session_reopen, name='session_reopen'),
     path('session/<int:pk>/undo-checkout/', views.session_undo_checkout, name='session_undo_checkout'),
     path('session/<int:pk>/split/', views.session_split, name='session_split'),
+    path('session/<int:pk>/remove-item/', views.session_remove_item, name='session_remove_item'),
     path('session/<int:pk>/code/', views.session_code, name='session_code'),
     path('booking/<int:pk>/confirm/', views.booking_confirm, name='booking_confirm'),
     path('booking/<int:pk>/deposit/', views.booking_deposit, name='booking_deposit'),

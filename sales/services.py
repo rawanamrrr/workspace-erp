@@ -114,6 +114,34 @@ def restore_item_stock(item, qty, user, reason=''):
     restore_item_recipe(item, qty, user, note)
 
 
+def cancel_line(item, qty, user, reason=''):
+    """Cancel an ordered line, or `qty` of it, and return its stock. A part is split off as
+    its own cancelled line, so the rest stays untouched. The caller recomputes the totals."""
+    from django.utils import timezone
+    from .models import OrderItem
+    now = timezone.now()
+    if qty is not None and qty < item.quantity:
+        OrderItem.objects.create(
+            order=item.order, product=item.product, variant=item.variant,
+            quantity=qty, price=item.price, sell_unit=item.sell_unit,
+            serial_number=item.serial_number, cost_price=item.cost_price,
+            price_tier=item.price_tier, modifiers=item.modifiers, note=item.note,
+            kitchen_status=item.kitchen_status, printed=item.printed,
+            recipe_deducted=item.recipe_deducted,
+            is_void=True, void_reason=reason, voided_by=user, voided_at=now,
+        )
+        item.quantity = item.quantity - qty
+        item.save(update_fields=['quantity'])
+    else:
+        qty = item.quantity
+        item.is_void = True
+        item.void_reason = reason
+        item.voided_by = user
+        item.voided_at = now
+        item.save(update_fields=['is_void', 'void_reason', 'voided_by', 'voided_at'])
+    restore_item_stock(item, qty, user, reason)
+
+
 def restore_item_recipe(item, qty, user, note):
     """Return the ingredients selling `qty` of this line used (only if they were taken)."""
     from products.inventory_services import restore_stock

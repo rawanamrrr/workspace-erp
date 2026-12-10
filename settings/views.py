@@ -23,8 +23,10 @@ from sales.printer_utils import get_available_printers
 
 @login_required
 def user_guide_view(request):
+    from assistant.guide import build
     return render(request, 'settings/user_guide.html', {
-        'title': 'دليل المستخدم الشامل',
+        'title': 'دليل المستخدم',
+        'sections': build(request.user),
     })
 
 
@@ -262,7 +264,7 @@ def download_database(request):
     stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     postgres = _is_postgres()
     suffix = '.dump' if postgres else '.db'
-    work_dir = tempfile.mkdtemp(prefix='digiflow-backup-')
+    work_dir = tempfile.mkdtemp(prefix='digispace-backup-')
     target = os.path.join(work_dir, f'backup_{stamp}{suffix}')
 
     try:
@@ -343,7 +345,7 @@ def import_database(request):
         )
         return redirect('settings_view')
 
-    work_dir = tempfile.mkdtemp(prefix='digiflow-restore-')
+    work_dir = tempfile.mkdtemp(prefix='digispace-restore-')
     upload_path = os.path.join(work_dir, 'upload.bin')
     try:
         with open(upload_path, 'wb') as destination:
@@ -406,11 +408,5 @@ def favicon_view(request):
     except Exception:
         pass
 
-    # Fallback: return an empty 1x1 transparent PNG
-    # Prevents 404 errors when no logo is set
-    transparent_png = base64.b64decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
-    )
-    response = HttpResponse(transparent_png, content_type='image/png')
-    response['Cache-Control'] = 'public, max-age=3600'
-    return response
+    # No logo uploaded yet: show the product's own icon.
+    return redirect('/static/brand/icon.png')

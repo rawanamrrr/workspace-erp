@@ -4,6 +4,17 @@ from django.shortcuts import redirect
 from django.urls import reverse
 import json
 
+def _tag(wrapper, view_func, check):
+    """Record on the wrapped view the exact test this decorator applies.
+
+    `access_checks` is a tuple of user -> bool, accumulated through every stacked
+    decorator (functools.wraps copies it outwards), so other code can ask "would this user
+    get into this page?" without repeating the rule. The help assistant relies on it: the
+    permission is written once, on the view."""
+    wrapper.access_checks = getattr(view_func, 'access_checks', ()) + (check,)
+    return wrapper
+
+
 def has_permission(user, module, action):
     """
     Checks if a user has a specific permission.
@@ -108,7 +119,7 @@ def require_profit_view(view_func):
             return view_func(request, *args, **kwargs)
         messages.error(request, 'ليس لديك صلاحية الاطلاع على بيانات الأرباح.')
         return redirect('dashboard')
-    return _wrapped_view
+    return _tag(_wrapped_view, view_func, can_view_profit)
 
 
 def has_granular_action(user, module, action, fallback_module, fallback_action):
@@ -169,7 +180,8 @@ def require_granular_action(module, action, fallback_module, fallback_action):
                     status=403,
                 )
             raise PermissionDenied("You do not have permission to perform this action.")
-        return _wrapped_view
+        return _tag(_wrapped_view, view_func, lambda u: has_granular_action(
+            u, module, action, fallback_module, fallback_action))
     return decorator
 
 
@@ -253,7 +265,7 @@ def require_granular_action_open(module, action):
                     status=403,
                 )
             raise PermissionDenied("You do not have permission to perform this action.")
-        return _wrapped_view
+        return _tag(_wrapped_view, view_func, lambda u: has_granular_action_open(u, module, action))
     return decorator
 
 
@@ -349,5 +361,5 @@ def require_permission(module, action):
                     )
                 # Can raise PermissionDenied to render a custom 403 page
                 raise PermissionDenied("You do not have permission to perform this action.")
-        return _wrapped_view
+        return _tag(_wrapped_view, view_func, lambda u: has_permission(u, module, action))
     return decorator

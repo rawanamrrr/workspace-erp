@@ -3,8 +3,8 @@ from django.urls import path
 
 
 class CustomAdminSite(AdminSite):
-    site_header  = "DigiFlow | لوحة الإدارة"
-    site_title   = "DigiFlow Admin"
+    site_header  = "DigiSpace | لوحة الإدارة"
+    site_title   = "DigiSpace Admin"
     index_title  = "لوحة التحكم الرئيسية"
 
     def get_urls(self):

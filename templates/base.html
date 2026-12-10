@@ -869,5 +869,6 @@
     
 
     {% block extra_scripts %}{% endblock %}
+    {% if request.user.is_authenticated %}{% include 'assistant/widget.html' %}{% endif %}
 </body>
 </html>

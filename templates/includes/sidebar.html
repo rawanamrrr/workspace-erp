@@ -95,7 +95,7 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                 {% if sys_settings.logo_base64 %}
                     <img src="{{ sys_settings.logo_base64 }}" alt="Logo" class="max-w-[80%] max-h-[80%] object-contain rounded">
                 {% else %}
-                    <i class="fas fa-store text-xs"></i>
+                    <img src="/static/brand/mark-dark.svg" alt="DigiSpace" style="width:84%;height:84%">
                 {% endif %}
             </div>
             <span class="text-sm font-black text-gray-900 hidden lg:block truncate max-w-[160px]">{{ sys_settings.shop_name|default:"نظام المبيعات" }}</span>
@@ -103,6 +103,12 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
 
         <!-- ── Right tools ── -->
         <div class="flex items-center gap-1 shrink-0">
+
+            <!-- The help assistant (assistant/): on every screen size, unlike the written guide -->
+            <button type="button" class="tnav-link" data-assistant-open title="اسأل المساعد عن أي شيء في النظام">
+                <i class="fas fa-circle-question text-xs text-teal-500"></i>
+                <span class="text-xs">المساعد</span>
+            </button>
 
             <!-- User Guide -->
             <a href="{% url 'user_guide' %}" class="tnav-link hidden md:flex" title="دليل المستخدم">
@@ -576,7 +582,11 @@ document.addEventListener('click', function(e) {
     }
 });
 window.addEventListener('resize', closeAllDd);
-document.addEventListener('scroll', closeAllDd, true);
+document.addEventListener('scroll', function(e) {
+    // A long menu scrolls inside itself; only the page moving underneath should close it.
+    if (e.target.closest && e.target.closest('.tnav-dropdown-menu')) return;
+    closeAllDd();
+}, true);
 
 // ── Auto-fit nav items to always stay on one row (no wrap, no scroll) ──
 function fitTopnavItems() {

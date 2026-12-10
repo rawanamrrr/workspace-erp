@@ -159,7 +159,7 @@
 
     <!-- ===== HEADER BAR ===== -->
     <div class="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-5 fade-up">
-        <div>
+        <div class="shrink-0">
             <div class="flex items-center gap-3 mb-1">
                 <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-indigo-100">
                     <i class="fas fa-building-user text-white text-lg"></i>
@@ -180,17 +180,17 @@
             </p>
         </div>
 
-        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full xl:w-auto">
+        <div class="flex flex-wrap justify-start items-center gap-3 w-full xl:w-auto min-w-0">
             <!-- Quick Date Ranges -->
             <div class="flex items-center gap-1 bg-gray-100/80 p-1 rounded-2xl border border-gray-200 no-print self-center">
-                <button type="button" onclick="setRange('today')" class="px-3 py-1.5 text-xs font-bold rounded-xl transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600" id="btn-today">اليوم</button>
-                <button type="button" onclick="setRange('yesterday')" class="px-3 py-1.5 text-xs font-bold rounded-xl transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600">أمس</button>
-                <button type="button" onclick="setRange('7days')" class="px-3 py-1.5 text-xs font-bold rounded-xl transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600">7 أيام</button>
-                <button type="button" onclick="setRange('thisMonth')" class="px-3 py-1.5 text-xs font-bold rounded-xl transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600">الشهر</button>
+                <button type="button" onclick="setRange('today')" class="px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600" id="btn-today">اليوم</button>
+                <button type="button" onclick="setRange('yesterday')" class="px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600">أمس</button>
+                <button type="button" onclick="setRange('7days')" class="px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600">7 أيام</button>
+                <button type="button" onclick="setRange('thisMonth')" class="px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600">الشهر</button>
             </div>
 
             <!-- Custom Date Filter Form -->
-            <form id="filterForm" method="get" class="flex items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-gray-200 shadow-sm">
+            <form id="filterForm" method="get" class="flex flex-wrap items-center gap-2 bg-white px-3 py-2 rounded-2xl border border-gray-200 shadow-sm">
                 <i class="fas fa-calendar text-gray-300 text-sm"></i>
                 <input type="date" id="date_from" name="date_from" value="{{ date_from|default:'' }}" class="text-sm text-gray-700 bg-transparent focus:outline-none w-28 border-none p-0">
                 <span class="text-gray-300 text-xs font-bold">←</span>
@@ -226,7 +226,7 @@
             </a>
             {% endif %}
             {% if can_reception %}
-            <a href="{% url 'workspace:bookings' %}" class="flex items-center gap-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-2xl text-sm font-bold shadow-lg shadow-teal-100 transition-all hover:scale-105">
+            <a href="{% url 'workspace:bookings' %}" class="flex items-center gap-2 px-4 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-2xl text-sm font-bold shadow-lg shadow-teal-100 transition-all hover:scale-105 whitespace-nowrap">
                 <i class="fas fa-bell-concierge"></i> الاستقبال
             </a>
             {% endif %}

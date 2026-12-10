@@ -7,7 +7,7 @@ color 0A
 :: KDS / waiter table-map / delivery screens get live websocket updates.
 :: ------------------------------------------------
 set VENV_NAME=venv
-set PORT=8085
+set PORT=8086
 
 echo ==================================================
 echo    Cafe ERP - Live Production Launcher

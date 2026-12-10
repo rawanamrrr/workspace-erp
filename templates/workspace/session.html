@@ -178,7 +178,13 @@
                     {% for it in cafe_items %}
                     <div class="px-5 py-2.5 flex items-center justify-between gap-3">
                         <p class="text-sm font-bold text-gray-700 truncate">{{ it.product.name }} <span class="text-gray-400">× {{ it.quantity|floatformat:"-2" }}</span></p>
-                        <span class="text-sm font-black text-gray-800 tabular-nums">{{ it.subtotal|floatformat:2 }}</span>
+                        <span class="flex items-center gap-2 shrink-0">
+                            <span class="text-sm font-black text-gray-800 tabular-nums">{{ it.subtotal|floatformat:2 }}</span>
+                            {% if can_add_cafe and it.removable and order.is_open %}
+                            <button type="button" data-name="{{ it.product.name }}" @click="removeItem({{ it.pk }}, {{ it.quantity|stringformat:'f' }}, $el.dataset.name)" title="حذف من الحساب" aria-label="حذف من الحساب"
+                                    class="w-7 h-7 rounded-lg border border-red-200 text-red-600 hover:bg-red-50"><i class="fa-solid fa-trash-can text-[11px]"></i></button>
+                            {% endif %}
+                        </span>
                     </div>
                     {% endfor %}
                     <div class="px-5 py-2.5 flex items-center justify-between bg-amber-50/50">
@@ -382,8 +388,11 @@
                 window.location.href = {% if can_order %}r.pay_url{% else %}r.url{% endif %};
             },
             async reopen() {
-                if (await wsConfirm('إعادة فتح الجلسة', 'ستُحذف بنود الوقت من الفاتورة ويعود العداد للعمل من وقت الدخول الأصلي.', 'إعادة فتح', true))
+                if (await wsConfirm('إعادة فتح الجلسة', 'ستُحذف بنود الوقت من الفاتورة ويستمر الحساب من حيث توقف، ولا تُحسب الفترة منذ الإنهاء.', 'إعادة فتح', true))
                     this.act("{% url 'workspace:session_reopen' session.pk %}");
+            },
+            async removeItem(id, qty, name) {
+                if (await wsRemoveItem({{ session.pk }}, {id, qty, name}, {{ can_void|yesno:"true,false" }})) window.location.reload();
             },
             async cancelSession() {
                 const reason = await wsAskText('إلغاء الجلسة', 'سبب الإلغاء', 'إلغاء الجلسة');

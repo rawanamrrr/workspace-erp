@@ -15,8 +15,8 @@ import threading
 import webbrowser
 from datetime import datetime
 
-PORT = 8085
-WINDOW_TITLE = 'DigiFlow'
+PORT = 8086
+WINDOW_TITLE = 'DigiSpace'
 
 
 def _silence_child_console_windows():
@@ -64,7 +64,7 @@ def _app_dir():
 def _data_dir():
     """Prefers a `data/` folder NEXT TO the .exe (simplest — one self-contained folder,
     fine for a portable/USB install or running dist/POS directly during dev/testing).
-    Falls back to %ProgramData%\\DigiFlow when that's not writable — which is
+    Falls back to %ProgramData%\\DigiSpace when that's not writable — which is
     exactly the installer's default (Program Files requires admin elevation to write into,
     but the app runs as whatever regular Windows user double-clicks the Start Menu icon
     afterward — this used to hard-crash with PermissionError on every single launch for
@@ -78,7 +78,7 @@ def _data_dir():
     except PermissionError:
         pass
     fallback_root = os.environ.get('ProgramData') or os.environ.get('APPDATA') or app_dir
-    fallback = os.path.join(fallback_root, 'DigiFlow', 'data')
+    fallback = os.path.join(fallback_root, 'DigiSpace', 'data')
     os.makedirs(os.path.join(fallback, 'media'), exist_ok=True)
     return fallback
 
@@ -112,7 +112,7 @@ def _load_db_config():
         return None
 
     os.environ.setdefault('DJANGO_DB_ENGINE', 'postgres')
-    os.environ.setdefault('DJANGO_DB_NAME', cfg.get('name') or 'digiflow')
+    os.environ.setdefault('DJANGO_DB_NAME', cfg.get('name') or 'digispace')
     os.environ.setdefault('DJANGO_DB_USER', cfg.get('user') or 'postgres')
     os.environ.setdefault('DJANGO_DB_PASSWORD', cfg.get('password') or '')
     os.environ.setdefault('DJANGO_DB_HOST', cfg.get('host') or '127.0.0.1')
@@ -338,7 +338,7 @@ class _PrintAPI:
         return True
 
 
-_SINGLE_INSTANCE_MUTEX_NAME = 'Global\\DigiFlow_SingleInstance'
+_SINGLE_INSTANCE_MUTEX_NAME = 'Global\\DigiSpace_SingleInstance'
 _ERROR_ALREADY_EXISTS = 183
 
 
@@ -452,7 +452,7 @@ def _ensure_postgres_database():
         conn.close()
 
 
-ATTENDANCE_SYNC_MINUTES = int(os.environ.get('DIGIFLOW_ATTENDANCE_SYNC_MINUTES', '5'))
+ATTENDANCE_SYNC_MINUTES = int(os.environ.get('DIGISPACE_ATTENDANCE_SYNC_MINUTES', '5'))
 
 
 def _backup_target_dir():
@@ -476,7 +476,7 @@ def _backup_target_dir():
         # Prove it is really writable now rather than discovering it isn't at 2am: a
         # disconnected USB drive or a permission-protected folder both look fine to
         # makedirs but fail on the first write.
-        probe = os.path.join(chosen, '.digiflow-write-test')
+        probe = os.path.join(chosen, '.digispace-write-test')
         with open(probe, 'w') as fh:
             fh.write('ok')
         os.unlink(probe)
@@ -666,9 +666,9 @@ def main():
         if _mutex is None:
             _log('could not reclaim the single-instance lock after killing the stale process')
             _error_box('النظام كان معلّقاً وتعذّر إغلاقه تلقائياً.\n\n'
-                        'افتح Task Manager وأنهِ العملية باسم DigiFlow ثم شغّل البرنامج مرة أخرى.\n\n'
+                        'افتح Task Manager وأنهِ العملية باسم DigiSpace ثم شغّل البرنامج مرة أخرى.\n\n'
                         'The previous instance was hung and could not be closed automatically — '
-                        'end the DigiFlow task in Task Manager, then start the program again.')
+                        'end the DigiSpace task in Task Manager, then start the program again.')
             sys.exit(1)
         _log('stale instance cleared — continuing startup')
 
@@ -738,11 +738,11 @@ def main():
                 + chr(10) + chr(10)
                 + f'السبب: {_wv_problem}'
                 + chr(10) + chr(10)
-                + 'الحل: أعد تشغيل ملف تثبيت البرنامج (DigiFlow-Setup) — سيقوم بتثبيت المكوّن الناقص تلقائياً.'
+                + 'الحل: أعد تشغيل ملف تثبيت البرنامج (DigiSpace-Setup) — سيقوم بتثبيت المكوّن الناقص تلقائياً.'
                 + chr(10) + chr(10)
                 + f'Cannot start: {_wv_problem}'
                 + chr(10)
-                + 'Re-run the DigiFlow installer, which installs the missing component automatically.')
+                + 'Re-run the DigiSpace installer, which installs the missing component automatically.')
             sys.exit(1)
         # window.open()/target="_blank" popups (invoice & draft printing, payment
         # receipts, etc.) must stay inside this window rather than going to the

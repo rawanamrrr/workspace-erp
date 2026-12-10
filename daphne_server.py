@@ -24,7 +24,7 @@ def get_local_ip():
 
 if __name__ == '__main__':
     lan_ip = get_local_ip()
-    port = int(os.environ.get('PORT', '8085'))
+    port = int(os.environ.get('PORT', '8086'))
 
     print("----------------------------------------------------------------")
     print(" Cafe ERP - ASGI Server (HTTP + Live KDS/Waiter)")

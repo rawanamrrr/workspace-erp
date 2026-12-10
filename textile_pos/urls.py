@@ -8,8 +8,8 @@ from textile_pos.admin_site import CustomAdminSite
 # Monkey-patch the default admin.site to use our custom class
 # This preserves all existing model registrations from app admin.py files
 admin.site.__class__ = CustomAdminSite
-admin.site.site_header = "DigiFlow | لوحة الإدارة"
-admin.site.site_title  = "DigiFlow Admin"
+admin.site.site_header = "DigiSpace | لوحة الإدارة"
+admin.site.site_title  = "DigiSpace Admin"
 admin.site.index_title = "لوحة التحكم الرئيسية"
 
 urlpatterns = [
@@ -38,6 +38,7 @@ urlpatterns = [
     path('restaurant/', include('restaurant.urls', namespace='restaurant')),
     path('workspace/', include('workspace.urls', namespace='workspace')),
     path('attendance-devices/', include('attendance_devices.urls', namespace='attendance_devices')),
+    path('assistant/', include('assistant.urls', namespace='assistant')),
 ]
 
 # Serve media files in development — plus DJANGO_SERVE_MEDIA=True for a temporary

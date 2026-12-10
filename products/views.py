@@ -1125,7 +1125,7 @@ def product_report_excel(request, pk):
     sys_settings = SystemSetting.objects.first()
     # Falls back to the product name, never a specific shop's name — this is the header
     # of an exported report, and the settings row it reads is always present in practice.
-    shop_name = (sys_settings.shop_name if sys_settings else '') or 'DigiFlow'
+    shop_name = (sys_settings.shop_name if sys_settings else '') or 'DigiSpace'
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -3807,7 +3807,7 @@ def warehouse_export_excel(request, pk):
     sys_settings = SystemSetting.objects.first()
     # Falls back to the product name, never a specific shop's name — this is the header
     # of an exported report, and the settings row it reads is always present in practice.
-    shop_name = (sys_settings.shop_name if sys_settings else '') or 'DigiFlow'
+    shop_name = (sys_settings.shop_name if sys_settings else '') or 'DigiSpace'
 
     wb = openpyxl.Workbook()
     ws = wb.active

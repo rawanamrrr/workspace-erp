@@ -168,7 +168,7 @@ POLICY_REGISTRY = {
     'backups.folder': dict(
         group='backups', type='path', default='',
         label='مكان حفظ النسخ الاحتياطية',
-        help='المسار الكامل للمجلد الذي تُحفظ فيه النسخ، مثل D:\\DigiFlow-Backups — يُفضّل قرص أو مكان غير القرص الذي عليه البرنامج. اتركه فارغاً لحفظها داخل مجلد بيانات البرنامج.'),
+        help='المسار الكامل للمجلد الذي تُحفظ فيه النسخ، مثل D:\\DigiSpace-Backups — يُفضّل قرص أو مكان غير القرص الذي عليه البرنامج. اتركه فارغاً لحفظها داخل مجلد بيانات البرنامج.'),
     'backups.keep_count': dict(
         group='backups', type='int', default=30,
         label='عدد النسخ المحفوظة',

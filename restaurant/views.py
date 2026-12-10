@@ -496,6 +496,9 @@ def void_order_item(request, item_id):
     # Workspace time / plan lines are written by the system, not ordered from the menu.
     if hasattr(item, 'workspace_line'):
         return JsonResponse({'status': 'error', 'message': 'هذا بند وقت الجلسة — لتعديله أعد فتح الجلسة من شاشتها.'}, status=400)
+    ws = _open_workspace_session(order)
+    if ws is not None and (not ws.is_running or (item.product and (item.product.sku or '').startswith('WS-'))):
+        return JsonResponse({'status': 'error', 'message': 'احذف الصنف من نافذة حساب الزائر في شاشة الاستقبال.'}, status=400)
     # is_open=False means this is a FINALIZED POS sale (sales.views.submit_order_ajax
     # never opens a tab — a walk-in checkout is done the moment it's rung up, whether
     # paid in full or on آجل credit), not a waiter's still-being-built table tab. Either
@@ -547,30 +550,8 @@ def void_order_item(request, item_id):
 
     table_freed = False
     with db_transaction.atomic():
-        if qty is not None and qty < item.quantity:
-            # Partial cancel: carve the cancelled quantity into its OWN voided row
-            # (same "split a whole row off" approach as sales.services._split_order_item,
-            # just landing straight in is_void=True instead of a new order) — leaves the
-            # rest of this line active and completely untouched.
-            OrderItem.objects.create(
-                order=item.order, product=item.product, variant=item.variant,
-                quantity=qty, price=item.price, sell_unit=item.sell_unit,
-                serial_number=item.serial_number, cost_price=item.cost_price,
-                price_tier=item.price_tier, modifiers=item.modifiers, note=item.note,
-                kitchen_status=item.kitchen_status, printed=item.printed,
-                recipe_deducted=item.recipe_deducted,
-                is_void=True, void_reason=reason, voided_by=request.user, voided_at=timezone_now(),
-            )
-            item.quantity = item.quantity - qty
-            item.save(update_fields=['quantity'])
-            restore_item_stock(item, qty, request.user, reason)
-        else:
-            item.is_void = True
-            item.void_reason = reason
-            item.voided_by = request.user
-            item.voided_at = timezone_now()
-            item.save(update_fields=['is_void', 'void_reason', 'voided_by', 'voided_at'])
-            restore_item_stock(item, item.quantity, request.user, reason)
+        from sales.services import cancel_line
+        cancel_line(item, qty, request.user, reason)
 
         _recompute_order_totals(order)
         update_fields = ['subtotal_amount', 'service_charge', 'vat_amount', 'total_amount']
@@ -581,7 +562,8 @@ def void_order_item(request, item_id):
         # true — a table only ever has one open tab at a time via table.open_order — but
         # checked explicitly rather than assumed); if one exists, that order keeps the
         # table occupied and this order alone doesn't get to free it.
-        if order.is_open and not order.items.filter(is_void=False).exists():
+        # (A visit's invoice stays open: the time still has to go on it.)
+        if order.is_open and ws is None and not order.items.filter(is_void=False).exists():
             other_open = Order.objects.filter(
                 table_id=order.table_id, is_open=True
             ).exclude(id=order.id).exists() if order.table_id else False
@@ -714,6 +696,44 @@ def _deduct_recipe_for_item(item, user):
 #  Check close type (Cash / Visa / CL)
 # ─────────────────────────────────────────────
 
+def _refuse_credit(request, order, customer, debt):
+    """The cashier's rules for selling on account, for a bill closed at reception: not to a
+    blacklisted customer, and not past the credit limit unless a manager agrees (their name
+    and password come with the request). None when it may go on the customer's account."""
+    from accounts import approvals
+    from accounts.permissions import has_permission
+    from crm.models import Customer
+    from settings.policies import get_policy
+    customer = Customer.objects.select_for_update().get(pk=customer.pk)
+    if customer.is_blacklisted:
+        return JsonResponse({'status': 'error', 'message':
+                             'هذا العميل في القائمة السوداء — غير مسموح بتسجيل الباقي عليه. يجب دفع الحساب كاملاً.'}, status=400)
+    limit = customer.credit_limit or 0
+    if limit <= 0 or not get_policy('customers.enforce_credit_limit'):
+        return None
+    owed = customer.get_balance()
+    if order.customer_id == customer.pk and not order.is_void and order.items.exists():
+        owed -= order.total_amount - (order.received_amount or 0)     # this very bill is already counted
+    if owed + debt <= limit:
+        return None
+    user = request.user
+    if user.is_superuser or has_permission(user, 'financial', 'manage'):
+        return None
+    name, password = request.POST.get('approver_username'), request.POST.get('approver_password')
+    approver = approvals.authorize_inline(name, password, user)
+    if approver is None:
+        message = 'تجاوز حد الدين للعميل: الحد %.2f ج، وعليه الآن %.2f ج، والمطلوب تسجيله %.2f ج.' % (limit, max(owed, 0), debt)
+        if name or password:
+            message = 'اسم المدير أو كلمة المرور غير صحيحة، أو ليست له صلاحية الموافقة.'
+        return JsonResponse({'status': 'error', 'needs_manager': True, 'message': message}, status=400)
+    approvals.record_approvals(user, approver, [{
+        'kind': approvals.OVER_CREDIT_LIMIT,
+        'message': 'تجاوز حد الدين: %s %s — فاتورة #%s' % (customer.first_name, customer.last_name or '', order.pk),
+        'detail': {'customer_id': customer.pk, 'order_id': order.pk, 'debt': float(debt), 'owed': float(owed)},
+    }])
+    return None
+
+
 @login_required
 @require_permission('waiter', 'edit')
 @require_POST
@@ -770,6 +790,10 @@ def close_check(request, order_id):
         customer = None
 
     with db_transaction.atomic():
+        if customer:
+            refused = _refuse_credit(request, order, customer, remaining)
+            if refused is not None:
+                return refused
         order.close_type = close_type
         order.is_open = False
         order.is_completed = True
