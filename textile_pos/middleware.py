@@ -42,3 +42,25 @@ class LocalhostSecureCookieMiddleware:
                 response.cookies[cookie_name]['secure'] = True
 
         return response
+
+
+class NoStorePagesMiddleware:
+    """Pages and JSON never come from the browser cache.
+
+    Responses had no Cache-Control at all, so the desktop window (WebView2) was free to
+    reuse an old copy: after printing an invoice and coming back, reception still showed a
+    visitor who had already paid and left. Live screens must always be fetched fresh.
+    Static files and media keep their normal caching.
+    """
+
+    SKIP_PREFIXES = ('/static/', '/media/')
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if not request.path.startswith(self.SKIP_PREFIXES) and not response.has_header('Cache-Control'):
+            from django.utils.cache import add_never_cache_headers
+            add_never_cache_headers(response)
+        return response

@@ -102,6 +102,7 @@ MIDDLEWARE = [
     # Per-request memo for the policy / licence rows (textile_pos/request_cache.py).
     'textile_pos.request_cache.RequestCacheMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'textile_pos.middleware.NoStorePagesMiddleware',
     # Serves STATIC_ROOT directly from Django/Daphne even with DEBUG=False and no
     # nginx/reverse proxy in front (runserver's DEBUG=True auto-serving stops working
     # the moment DEBUG=False — this replaces that for a standalone Daphne process, e.g.

@@ -966,10 +966,15 @@ def close_shift(request, pk):
         transaction_type__in=['SALE', 'EXPENSE', 'WITHDRAWAL', 'REFUND']
     )
 
-    # Accounts available for end-of-shift withdrawal (exclude the cash drawer itself)
-    withdrawal_accounts = _exclude_dead_coded_accounts(
-        Account.objects.filter(is_active=True).exclude(account_type='CASH_DRAWER')
-    ).order_by('account_type', 'name')
+    # Where the drawer's money can go at the end of a shift: only places that actually
+    # hold money (safe, bank, wallets). Listing every account let a receptionist send the
+    # day's cash into «Expenses», «Equity» or «COGS» with one click. A fresh install has
+    # no safe yet, so one is created the first time it is needed.
+    MONEY_TYPES = ('SAFE', 'BANK', 'VODAFONE_CASH', 'INSTAPAY')
+    if not Account.objects.filter(account_type='SAFE', is_active=True).exists():
+        Account.objects.create(name='الخزنة الرئيسية', account_type='SAFE')
+    withdrawal_accounts = Account.objects.filter(
+        is_active=True, account_type__in=MONEY_TYPES).order_by('account_type', 'name')
 
     if request.method == 'POST':
         if not request.user.is_superuser and shift.employee != request.user:
@@ -1003,7 +1008,8 @@ def close_shift(request, pk):
             withdraw_account_id = request.POST.get('withdraw_account_id', '').strip()
             if withdraw_account_id and withdraw_account_id != '0' and actual > 0:
                 try:
-                    target_account = Account.objects.get(pk=int(withdraw_account_id), is_active=True)
+                    target_account = Account.objects.get(pk=int(withdraw_account_id), is_active=True,
+                                                         account_type__in=MONEY_TYPES)
                     cash_drawer = Account.objects.filter(account_type='CASH_DRAWER').first()
                     # العد الفعلي (actual) أكبر من المتوقع (expected) — فيه زيادة حقيقية في
                     # الدرج (مثلاً عميل دفع أكتر بالغلط، أو فكة زيادة) — مش خطأ يمنع القفل.

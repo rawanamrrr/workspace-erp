@@ -60,7 +60,7 @@ class SystemSetting(models.Model):
     logo_base64 = models.TextField(blank=True, null=True, verbose_name="كود اللوجو (Base64)")
     
     # Receipt Footer
-    return_policy = models.TextField(blank=True, default="البضاعة المباعة ترد وتستبدل خلال 14 يوم", verbose_name="سياسة الاسترجاع")
+    return_policy = models.TextField(blank=True, default="", verbose_name="سياسة الاسترجاع")
     thank_you_text = models.CharField(max_length=200, default="شكراً لزيارتكم", verbose_name="رسالة الشكر")
     
     # QR Options

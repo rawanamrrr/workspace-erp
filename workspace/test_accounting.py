@@ -348,3 +348,18 @@ class NewReportsTests(FullDayAccountingTests):
             page = self.client.get(reverse('workspace:bookings')).content.decode()
         self.assertIn('وردية مفتوحة منذ', page)
         self.check_in(guest_name='x')     # with a shift open, «بدء الآن» goes ahead
+
+
+class CloseShiftTransferListTests(AccountingTestBase):
+    """End-of-shift «move today's money to…» must only offer places that hold money."""
+
+    def test_only_money_accounts_are_offered(self):
+        from financial.models import DailyShift
+        shift = DailyShift.objects.filter(is_closed=False).first() or DailyShift.objects.create(
+            employee=self.owner, start_balance=0)
+        self.client.force_login(self.owner)
+        r = self.client.get(reverse('financial:close_shift', args=[shift.pk]))
+        self.assertEqual(r.status_code, 200)
+        types = {a.account_type for a in r.context['withdrawal_accounts']}
+        self.assertIn('SAFE', types)
+        self.assertTrue(types <= {'SAFE', 'BANK', 'VODAFONE_CASH', 'INSTAPAY'}, types)
