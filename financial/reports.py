@@ -247,11 +247,13 @@ def sales_analytics(date_from=None, date_to=None):
         qty=Coalesce(Sum('quantity'), ZERO), revenue=Coalesce(Sum(rev), ZERO)
     ).order_by('-revenue')[:10])
 
-    # Profit leaders (COGS-based, in Python to use OrderItem.cogs property).
+    # Profit leaders (COGS-based), added up in the database.
+    from sales.models import line_cogs_expr
     prof = {}
-    for it in items.select_related('product'):
-        name = it.product.name if it.product else 'صنف محذوف'
-        prof[name] = prof.get(name, ZERO) + it.gross_profit
+    for r in items.values('product__name').annotate(
+            rv=Coalesce(Sum(rev), ZERO), cg=Sum(line_cogs_expr())).order_by():
+        name = r['product__name'] or 'صنف محذوف'
+        prof[name] = prof.get(name, ZERO) + (Decimal(str(r['rv'] or 0)) - Decimal(str(r['cg'] or 0))).quantize(Decimal('0.01'))
     top_profit = sorted(({'name': k, 'profit': v} for k, v in prof.items()), key=lambda r: r['profit'], reverse=True)[:10]
 
     by_hour = {h: ZERO for h in range(24)}
@@ -359,17 +361,21 @@ def profitability(date_from=None, date_to=None, group='product'):
     if date_to:
         orders = orders.filter(created_at__date__lte=date_to)
 
-    items = OrderItem.objects.filter(order__in=orders, is_void=False).select_related('product', 'product__category')
+    from sales.models import line_revenue_expr, line_cogs_expr
+    items = OrderItem.objects.filter(order__in=orders, is_void=False)
+    if group == 'category':
+        key_field, missing = 'product__category__name', 'بدون قسم'
+    else:
+        key_field, missing = 'product__name', 'صنف محذوف'
     buckets = {}
-    for it in items:
-        if group == 'category':
-            key = it.product.category.name if it.product and it.product.category else 'بدون قسم'
-        else:
-            key = it.product.name if it.product else 'صنف محذوف'
+    for r in (items.values(key_field)
+              .annotate(qty=Sum('quantity'), revenue=Sum(line_revenue_expr()), cogs=Sum(line_cogs_expr()))
+              .order_by()):
+        key = r[key_field] or missing
         b = buckets.setdefault(key, {'name': key, 'qty': Decimal('0'), 'revenue': Decimal('0.00'), 'cogs': Decimal('0.00')})
-        b['qty'] += Decimal(str(it.quantity or 0))
-        b['revenue'] += Decimal(str(it.subtotal or 0))
-        b['cogs'] += Decimal(str(it.cogs or 0))
+        b['qty'] += Decimal(str(r['qty'] or 0))
+        b['revenue'] += Decimal(str(r['revenue'] or 0)).quantize(Decimal('0.01'))
+        b['cogs'] += Decimal(str(r['cogs'] or 0)).quantize(Decimal('0.01'))
 
     rows = []
     tot_rev = tot_cogs = Decimal('0.00')

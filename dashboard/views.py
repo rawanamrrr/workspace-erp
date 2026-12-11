@@ -1,6 +1,6 @@
 from django.shortcuts import render, resolve_url, redirect
 from django.core.exceptions import PermissionDenied
-from django.db.models import Sum, F, Q, DecimalField, Value
+from django.db.models import Sum, F, Q, DecimalField, Value, ExpressionWrapper
 from django.db.models.functions import Coalesce
 from django.contrib.auth.decorators import login_required
 from accounts.permissions import require_permission, has_permission, require_profit_view, dashboard_widget_visible, has_granular_action, cashier_can_open_shift, cashier_can_close_shift
@@ -154,9 +154,9 @@ def dashboard(request):
         paid_orders = paid_orders.filter(created_at__date__lte=date_to)
     if shift_id:
         paid_orders = paid_orders.filter(shift_id=shift_id)
-    revenue = float(sum(
-        (Decimal(str(o.total_amount or 0)) - Decimal(str((o.vat_breakdown() or {}).get('tax') or 0))
-         for o in paid_orders), Decimal('0')))
+    from sales.models import orders_vat_total
+    revenue = float(Decimal(str(paid_orders.aggregate(t=Sum('total_amount'))['t'] or 0))
+                    - orders_vat_total(paid_orders))
 
     # Packages / subscriptions belong to the month: in a view shorter than a month (the
     # default "today", yesterday, a week…) their price is shown apart, not in the revenue.
@@ -171,7 +171,9 @@ def dashboard(request):
         packages_apart = True                       # the default view is today
     else:
         packages_apart = _span_from is not None and (_span_to - _span_from).days < 27
-    packages_revenue = float(sum((s.total_price for s in sales_qs.filter(product__sku__startswith='WS-PLAN-')), 0))
+    packages_revenue = float(sales_qs.filter(product__sku__startswith='WS-PLAN-').aggregate(
+        t=Sum(ExpressionWrapper(F('quantity') * F('unit_price') - F('discount'),
+                                output_field=DecimalField(max_digits=18, decimal_places=2))))['t'] or 0)
     if packages_apart:
         revenue -= packages_revenue
 
@@ -203,10 +205,7 @@ def dashboard(request):
         orders_for_vat = orders_for_vat.filter(created_at__date__lte=date_to)
     if shift_id:
         orders_for_vat = orders_for_vat.filter(shift_id=shift_id)
-    included_vat_total = sum(
-        (vb['tax'] for vb in (o.vat_breakdown() for o in orders_for_vat) if vb and vb['included']),
-        Decimal('0'),
-    )
+    included_vat_total = orders_vat_total(orders_for_vat, included_only=True)
     # (VAT already taken out above)
 
     # Net out sales returns — otherwise this KPI only ever grows, even for goods that
@@ -286,10 +285,14 @@ def dashboard(request):
         except ValueError: pass
             
     start_date = end_date - timedelta(days=6)
-    history_data = StockTransaction.objects.filter(transaction_type='OUT', created_at__date__range=[start_date, end_date]).values('product_id', 'created_at__date', 'quantity')
+    # Real time bounds (not "__date") so only the last 7 days are read, not the whole year.
+    _start_at = timezone.make_aware(datetime.combine(start_date, datetime.min.time()))
+    _end_at = timezone.make_aware(datetime.combine(end_date + timedelta(days=1), datetime.min.time()))
+    history_data = StockTransaction.objects.filter(transaction_type='OUT', created_at__gte=_start_at,
+                                                   created_at__lt=_end_at).values('product_id', 'created_at', 'quantity')
     sales_map = {}
     for item in history_data:
-        pid, d_str = item['product_id'], item['created_at__date'].strftime('%Y-%m-%d')
+        pid, d_str = item['product_id'], timezone.localtime(item['created_at']).strftime('%Y-%m-%d')
         if pid not in sales_map: sales_map[pid] = {}
         sales_map[pid][d_str] = sales_map[pid].get(d_str, 0) + float(item['quantity'])
 

@@ -1328,8 +1328,12 @@ def reports(request):
         a, b = _month_range(date_from.year, m)
         if date_from == a and date_to in (b, min(b, today)):
             picked_month = m
+    # Day bounds as real times (not "__date"): the database then reads only the period,
+    # instead of converting the date of every visit ever made for each figure below.
+    def _at(d):
+        return timezone.make_aware(datetime.combine(d, datetime.min.time()))
     closed = Session.objects.filter(status__in=[Session.STATUS_CLOSED, Session.STATUS_CHECKOUT],
-                                    started_at__date__gte=date_from, started_at__date__lte=date_to)
+                                    started_at__gte=_at(date_from), started_at__lt=_at(date_to + timedelta(days=1)))
     totals = closed.aggregate(n=Count('id'), minutes=Sum('billed_minutes'), covered=Sum('covered_minutes'),
                               amount=Sum('time_amount'), people=Sum('party_size'))
     n = totals['n'] or 0
@@ -1368,8 +1372,11 @@ def reports(request):
     # Busy hours and days (by when people came in), in local time.
     hour_counts, day_counts = [0] * 24, [0] * 7
     day_hours = [[0] * 24 for _ in range(7)]
+    # One time-zone lookup for the whole period: timezone.localtime() per visit takes a
+    # lock each time, and with a year of visits and other devices working that queued up.
+    tz = timezone.get_current_timezone()
     for started, people in closed.values_list('started_at', 'party_size'):
-        local = timezone.localtime(started)
+        local = started.astimezone(tz)
         hour_counts[local.hour] += people or 1
         weekday = (local.weekday() + 2) % 7     # Saturday first
         day_counts[weekday] += people or 1

@@ -186,37 +186,36 @@
                         <div class="font-bold text-gray-800 text-sm" id="defaultCashCustomerDisplay">عميل نقدي</div>
                         <div class="text-[10px] text-gray-500">الافتراضي</div>
                     </div>
-                    {% for customer in customers %}
-                    {% with bal=customer_balances|get_item:customer.id|default:0 %}
-                    <div class="customer-option p-3 hover:bg-gray-100 cursor-pointer border-b border-gray-100 transition-colors"
-                        data-id="{{ customer.id }}" data-type="{{ customer.customer_type }}"
-                        data-name="{{ customer.first_name }} {{ customer.last_name }}"
-                        data-address="{{ customer.address|default:"" }}" data-balance="{{ bal }}"
-                        data-credit-limit="{{ customer.credit_limit|default:0 }}" data-phone="{{ customer.phone|default:"" }}"
-                        data-search="{{ customer.first_name }} {{ customer.last_name }} {{ customer.phone }}"
-                        onclick="selectCustomerFromData(this)">
-                        <div class="font-bold text-gray-800 text-sm">{{ customer.first_name }} {{ customer.last_name }}
-                        </div>
-                        <div class="flex justify-between mt-1 items-center">
-                            <span class="text-teal-600 font-mono text-xs">{{ customer.phone }}</span>
-                            <div class="flex items-center gap-1">
-                                <span class="text-[10px] bg-gray-100 px-2 rounded text-gray-600">{{ customer.get_customer_type_display }}</span>
-                                {% if bal > 0 %}
-                                <span
-                                    class="text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold">عليه
-                                    {{ bal|floatformat:2 }}</span>
-                                {% elif bal < 0 %} <span
-                                    class="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">
-                                    له {{ bal|floatformat:2|slice:"1:" }}</span>
-                                    {% else %}
-                                    <span
-                                        class="text-[10px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">سوا</span>
-                                    {% endif %}
-                            </div>
-                        </div>
-                    </div>
-                    {% endwith %}
-                    {% endfor %}
+                    {{ pos_customers|json_script:"pos-customers-data" }}
+                    <script>
+                    // The customer picker, built here from compact data (same elements and data-*
+                    // the rest of this page reads) instead of thousands of server-written blocks.
+                    (function () {
+                        var box = document.currentScript.parentNode;
+                        var rows = JSON.parse(document.getElementById('pos-customers-data').textContent);
+                        var frag = document.createDocumentFragment();
+                        function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+                        rows.forEach(function (r) {
+                            var id = r[0], type = r[1], typeLabel = r[2], first = r[3], last = r[4], address = r[5],
+                                bal = r[6] || 0, limit = r[7] || 0, phone = r[8];
+                            var d = el('div', 'customer-option p-3 hover:bg-gray-100 cursor-pointer border-b border-gray-100 transition-colors');
+                            d.dataset.id = id; d.dataset.type = type; d.dataset.name = first + ' ' + last;
+                            d.dataset.address = address; d.dataset.balance = bal; d.dataset.creditLimit = limit;
+                            d.dataset.phone = phone; d.dataset.search = first + ' ' + last + ' ' + phone;
+                            d.setAttribute('onclick', 'selectCustomerFromData(this)');
+                            d.appendChild(el('div', 'font-bold text-gray-800 text-sm', first + ' ' + last));
+                            var line = el('div', 'flex justify-between mt-1 items-center');
+                            line.appendChild(el('span', 'text-teal-600 font-mono text-xs', phone));
+                            var tags = el('div', 'flex items-center gap-1');
+                            tags.appendChild(el('span', 'text-[10px] bg-gray-100 px-2 rounded text-gray-600', typeLabel));
+                            if (bal > 0) tags.appendChild(el('span', 'text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold', 'عليه ' + bal.toFixed(2)));
+                            else if (bal < 0) tags.appendChild(el('span', 'text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold', 'له ' + Math.abs(bal).toFixed(2)));
+                            else tags.appendChild(el('span', 'text-[10px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full', 'سوا'));
+                            line.appendChild(tags); d.appendChild(line); frag.appendChild(d);
+                        });
+                        box.appendChild(frag);
+                    })();
+                    </script>
                     <div id="noResultsMsg" class="hidden p-4 text-center border-t border-gray-100 bg-gray-50">
                         <div class="flex flex-col items-center gap-2">
                             <div class="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center">

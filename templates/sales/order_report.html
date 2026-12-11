@@ -96,6 +96,7 @@
                 </tr>
             </tfoot>
         </table>
+        {% if rows_cut %}<p class="no-print mt-2 text-center text-xs text-gray-500">يُعرض أحدث {{ rows_shown }} سطر فقط، والإجمالي يشمل الكل. اختر فترة لعرض سطور أخرى.</p>{% endif %}
 
         <div class="mt-8 text-center text-xs text-gray-400">
             تمت الطباعة: {% now "Y-m-d H:i" %} بواسطة {{ request.user.username }}

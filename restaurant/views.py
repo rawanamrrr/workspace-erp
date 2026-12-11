@@ -5,7 +5,7 @@ from decimal import Decimal, InvalidOperation
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction as db_transaction
-from django.db.models import Exists as _Exists, OuterRef as _OuterRef, Prefetch as _Prefetch
+from django.db.models import Exists as _Exists, OuterRef as _OuterRef, Prefetch as _Prefetch, Sum
 from django.db.models.functions import Length as _Length
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -990,20 +990,22 @@ def product_sales_report(request):
         items = items.filter(order__shift_id=shift_id)
 
     # Group by (product, variant/size) — size is a primary dimension in reporting.
+    # Added up in the database: a year of lines is far too many to load one by one.
+    from sales.models import line_revenue_expr
+    from products.models import Product as _Product, ProductVariant as _Variant
+    grouped = list(items.filter(product__isnull=False).values('product_id', 'variant_id')
+                   .annotate(q=Sum('quantity'), r=Sum(line_revenue_expr())).order_by())
+    products = _Product.objects.select_related('category').in_bulk({g['product_id'] for g in grouped})
+    variants = _Variant.objects.select_related('size').in_bulk({g['variant_id'] for g in grouped if g['variant_id']})
     rows_by_key = {}
-    for it in items:
-        if not it.product_id:
-            continue
-        size_label = it.variant.label if it.variant_id else ''
-        key = (it.product_id, it.variant_id)
-        row = rows_by_key.setdefault(key, {
-            'product': it.product,
-            'size_label': size_label,
-            'quantity': Decimal('0'),
-            'revenue': Decimal('0'),
-        })
-        row['quantity'] += it.quantity
-        row['revenue'] += it.subtotal
+    for g in grouped:
+        v = variants.get(g['variant_id']) if g['variant_id'] else None
+        rows_by_key[(g['product_id'], g['variant_id'])] = {
+            'product': products[g['product_id']],
+            'size_label': v.label if v else '',
+            'quantity': Decimal(str(g['q'] or 0)),
+            'revenue': Decimal(str(g['r'] or 0)).quantize(Decimal('0.01')),
+        }
 
     # Grouped by category for the page, not just one flat best-sellers list — each
     # category's own rows are still ranked by revenue internally, categories
@@ -1089,14 +1091,15 @@ def category_sales_report(request):
         items = items.filter(order__created_at__date__lte=date_to)
 
     categories = Category.objects.filter(is_active=True).order_by('name')
+    # One grouped query for every category instead of loading each sold line.
+    from sales.models import line_revenue_expr
+    per_cat = {g['product__category_id']: g for g in
+               items.values('product__category_id').annotate(q=Sum('quantity'), r=Sum(line_revenue_expr())).order_by()}
     rows = []
     for cat in categories:
-        cat_items = items.filter(product__category=cat)
-        # subtotal (quantity * price) computed per-row in Python — Sum('price') alone
-        # would ignore quantity and Django can't multiply two annotated fields here
-        # without an extra annotate() pass, so this stays simple.
-        revenue = sum((it.subtotal for it in cat_items), Decimal('0'))
-        qty = sum((it.quantity for it in cat_items), Decimal('0'))
+        g = per_cat.get(cat.id) or {}
+        revenue = Decimal(str(g.get('r') or 0)).quantize(Decimal('0.01'))
+        qty = Decimal(str(g.get('q') or 0))
         rows.append({
             'category': cat, 'quantity': qty, 'revenue': revenue,
             'code_range': (f"{cat.code_range_start}-{cat.code_range_end}"

@@ -425,16 +425,22 @@ def sold_items_report(request):
 
     queryset = queryset.order_by('-created_at')
 
-    total_quantity = 0
-    total_revenue = 0
-    for item in queryset:
-        total_quantity += item.quantity
-        total_revenue += item.total_price
+    from django.db.models import Count, DecimalField, ExpressionWrapper
+    agg = queryset.aggregate(
+        q=Sum('quantity'), n=Count('id'),
+        r=Sum(ExpressionWrapper(F('quantity') * F('unit_price') - F('discount'),
+                                output_field=DecimalField(max_digits=18, decimal_places=2))))
+    total_quantity = agg['q'] or 0
+    total_revenue = agg['r'] or 0
 
     sys_settings = SystemSetting.objects.first()
 
+    # A year of lines is ~300k rows: the totals cover all of them, the table shows the
+    # latest REPORT_ROWS (choosing a period narrows it down).
+    REPORT_ROWS = 1000
     context = {
-        'sold_items': queryset,
+        'sold_items': queryset[:REPORT_ROWS],
+        'rows_cut': agg['n'] > REPORT_ROWS, 'rows_shown': REPORT_ROWS, 'rows_total': agg['n'],
         'title': 'تقرير مبيعات الأصناف',
         'total_quantity': total_quantity,
         'total_revenue': total_revenue,

@@ -99,12 +99,17 @@ def summary(branch, date_from=None, date_to=None):
 
     # The period the rest of the dashboard is showing (today when nothing is picked).
     start, end = _day(date_from) or (None if date_to else today), _day(date_to) or today
+    # Day bounds as real times (not "__date"), so the database can use its index
+    # instead of converting every visit of every past day.
+    def _at(d):
+        return timezone.make_aware(datetime.combine(d, datetime.min.time()))
+    end_at = _at(end + timedelta(days=1))
     visits = Session.objects.filter(branch=branch).exclude(status=Session.STATUS_CANCELLED)
-    ended = visits.filter(status__in=[Session.STATUS_CHECKOUT, Session.STATUS_CLOSED], ended_at__date__lte=end)
-    started = visits.filter(started_at__date__lte=end)
+    ended = visits.filter(status__in=[Session.STATUS_CHECKOUT, Session.STATUS_CLOSED], ended_at__lt=end_at)
+    started = visits.filter(started_at__lt=end_at)
     sold = Subscription.objects.filter(start_date__lte=end)
     if start:
-        ended, started, sold = (ended.filter(ended_at__date__gte=start), started.filter(started_at__date__gte=start),
+        ended, started, sold = (ended.filter(ended_at__gte=_at(start)), started.filter(started_at__gte=_at(start)),
                                 sold.filter(start_date__gte=start))
     agg = ended.aggregate(money=Sum('time_amount'), minutes=Sum('billed_minutes'))
     ended_count = ended.count()

@@ -85,3 +85,41 @@ class CafeReportsCountBothScreensTests(AccountingTestBase):
         r = self.page('restaurant:product_sales_report', period='all')
         names = [row['product'].name for c in r.context['categories'] for row in c['rows']]
         self.assertFalse([n for n in names if n.startswith('وقت')], names)
+
+
+class ReportsAddUpInTheDatabaseTests(CafeReportsCountBothScreensTests):
+    """The busy-year speed-up adds figures up in the database; they must equal what the
+    old line-by-line way gave (revenue, cost, profit, tax)."""
+
+    def test_profit_and_tax_match_line_by_line(self):
+        from financial.reports import profitability, sales_analytics
+        from sales.models import OrderItem, orders_vat_total
+        Order.objects.filter(pk=Order.objects.first().pk).update(
+            vat_rate_snapshot=D('14'), vat_included_snapshot=True)
+        Order.objects.filter(pk=Order.objects.last().pk).update(
+            vat_rate_snapshot=D('14'), vat_included_snapshot=False, vat_amount=D('5.25'))
+        lines = OrderItem.objects.filter(is_void=False).exclude(order__status='void')
+        rows, totals = profitability()
+        self.assertEqual(totals['revenue'], sum((it.subtotal for it in lines), D('0')))
+        self.assertEqual(totals['cogs'], sum((it.cogs for it in lines), D('0')))
+        by_name = {r['name']: r for r in rows}
+        self.assertEqual(by_name['Coffee']['qty'], D('2'))
+        top = {r['name']: r['profit'] for r in sales_analytics()['top_profit']}
+        self.assertEqual(top['Latte'], sum((it.gross_profit for it in lines if it.product.name == 'Latte'), D('0')))
+        orders = Order.objects.active()
+        self.assertEqual(orders_vat_total(orders),
+                         sum(((o.vat_breakdown() or {}).get('tax') or D('0') for o in orders), D('0')))
+        self.assertEqual(orders_vat_total(orders, included_only=True),
+                         sum((vb['tax'] for vb in (o.vat_breakdown() for o in orders) if vb and vb['included']), D('0')))
+        self.assertGreater(orders_vat_total(orders), D('5.25'))
+
+    def test_long_reports_show_latest_rows_with_full_totals(self):
+        r = self.page('sold_items_report')
+        from products.models import StockTransaction
+        out = StockTransaction.objects.filter(transaction_type='OUT')
+        self.assertEqual(r.context['total_quantity'], sum((t.quantity for t in out), D('0')))
+        self.assertEqual(r.context['total_revenue'], sum((t.total_price for t in out), D('0')))
+        self.assertFalse(r.context['rows_cut'])
+        r = self.page('order_report')
+        self.assertEqual(r.context['count'], 2)
+        self.assertFalse(r.context['rows_cut'])

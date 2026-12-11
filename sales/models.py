@@ -864,3 +864,57 @@ class SavedOrderItem(models.Model):
         return f"{self.product_id} x{self.quantity}"
 
 
+# ── Report helpers: add up many invoices in the database instead of loading each one ──
+# A year of a busy shop is ~100k invoices and ~300k lines; building a Python object for
+# each one made the profit / analytics / dashboard pages take minutes and stall every
+# other screen while they ran. These give the same figures from one query each.
+
+def line_revenue_expr():
+    """quantity × price of an OrderItem (== OrderItem.subtotal), for Sum()."""
+    from django.db.models import F, DecimalField, ExpressionWrapper
+    return ExpressionWrapper(F('quantity') * F('price'),
+                             output_field=DecimalField(max_digits=18, decimal_places=4))
+
+
+def line_cogs_expr(prefix=''):
+    """cost_price × box quantity of an OrderItem (== OrderItem.cogs), for Sum().
+    A 'strip' line with more than one strip per box is divided down, as box_quantity does."""
+    from django.db.models import Case, When, F, Q, DecimalField, ExpressionWrapper
+    dec = DecimalField(max_digits=18, decimal_places=4)
+    qty = Case(
+        When(Q(**{prefix + 'sell_unit': 'strip'}) & Q(**{prefix + 'product__strips_per_box__gt': 1}),
+             then=ExpressionWrapper(F(prefix + 'quantity') * 1.0 / F(prefix + 'product__strips_per_box'),
+                                    output_field=dec)),
+        default=F(prefix + 'quantity'), output_field=dec)
+    return ExpressionWrapper(F(prefix + 'cost_price') * qty, output_field=dec)
+
+
+def orders_vat_total(orders, included_only=False):
+    """Σ vat_breakdown()['tax'] over `orders`, without building an Order object for each.
+    Same rules as Order.vat_breakdown(): the snapshotted rate/mode when present, else the
+    live policy; an 'included' tax is worked out per invoice and rounded per invoice."""
+    from django.db.models import Q
+    from settings.policies import get_policy
+    live_rate = Decimal(str(get_policy('tax.vat_rate') or 0))
+    live_inc = bool(get_policy('tax.vat_included_in_price'))
+    # Only invoices that can carry tax at all (most shops charge none): leave the rest
+    # in the database instead of reading every invoice of the year.
+    snap = Q(vat_rate_snapshot__gt=0) & (Q(vat_included_snapshot=True) if included_only else Q())
+    live_q = Q(vat_rate_snapshot__isnull=True) if (live_rate > 0 and (live_inc or not included_only)) else Q(pk__in=[])
+    orders = orders.filter(snap | live_q)
+    live = (live_rate, live_inc)
+    total_tax = Decimal('0')
+    for total, sc, vat, rate, inc in orders.values_list(
+            'total_amount', 'service_charge', 'vat_amount', 'vat_rate_snapshot', 'vat_included_snapshot'):
+        if rate is None:
+            rate, inc = live
+        else:
+            inc = bool(inc)
+        if rate <= 0 or (included_only and not inc):
+            continue
+        if inc:
+            base = (total or Decimal('0')) - (sc or Decimal('0'))
+            total_tax += (base * rate / (Decimal('100') + rate)).quantize(Decimal('0.01'))
+        else:
+            total_tax += vat or Decimal('0')
+    return total_tax

@@ -206,6 +206,7 @@ def pos_view(request):
     # dropdown can never drift from the balance the CRM profile page shows — it just does
     # it for everyone in 3 queries instead of 4 per customer.
     from crm.models import Customer as _Customer
+    _ctype_labels = dict(_Customer.CUSTOMER_TYPES)
     customer_balances = {cid: round(float(bal), 2)
                          for cid, bal in _Customer.balances_for(customers).items()}
 
@@ -359,6 +360,15 @@ def pos_view(request):
         'all_products': all_active_products, # For transfer/movement product pickers
         'customers': customers,
         'customer_balances': customer_balances,
+        # Compact rows the page turns into the customer picker in the browser. Writing a
+        # full HTML block per customer made the page ~7 MB and ~4 s to build once a shop
+        # had a few thousand customers (and slower still while other devices worked).
+        'pos_customers': [
+            [c['id'], c['customer_type'], _ctype_labels.get(c['customer_type'], c['customer_type']),
+             c['first_name'] or '', c['last_name'] or '', c['address'] or '',
+             customer_balances.get(c['id'], 0), float(c['credit_limit'] or 0), c['phone'] or '']
+            for c in customers.values('id', 'customer_type', 'first_name', 'last_name', 'address',
+                                      'credit_limit', 'phone')],
         'title': 'نقطة البيع (POS)',
         'sys_settings': sys_settings,
         'current_shift': current_shift,
@@ -1385,10 +1395,16 @@ def order_report(request):
     user_id = request.GET.get('user')
     if user_id: orders = orders.filter(user_id=user_id)
 
-    total_sales = orders.aggregate(Sum('total_amount'))['total_amount__sum'] or 0
+    agg = orders.aggregate(t=Sum('total_amount'), r=Sum('received_amount'), n=Count('id'))
+    total_sales = agg['t'] or 0
 
+    # A whole year printed row by row is ~100k rows: the totals above cover every
+    # invoice, the table shows the latest REPORT_ROWS (a period narrows it down).
+    REPORT_ROWS = 1000
     context = {
-        'orders': orders,
+        'orders': orders.select_related('customer')[:REPORT_ROWS],
+        'rows_cut': agg['n'] > REPORT_ROWS, 'rows_shown': REPORT_ROWS,
+        'count': agg['n'], 'total_amount': total_sales, 'total_collected': agg['r'] or 0,
         'total_sales': total_sales,
         'date_from': date_from,
         'date_to': date_to,

@@ -207,7 +207,12 @@ if os.environ.get('DJANGO_DB_ENGINE', 'sqlite').lower() in ('postgres', 'postgre
             'PASSWORD': os.environ.get('DJANGO_DB_PASSWORD', ''),
             'HOST': os.environ.get('DJANGO_DB_HOST', '127.0.0.1'),
             'PORT': os.environ.get('DJANGO_DB_PORT', '5432'),
-            'CONN_MAX_AGE': 60,
+            # 0 = each request opens its own connection and closes it when done.
+            # The app runs under ASGI (daphne), where Django does not reliably close a kept-
+            # open connection: with 60s here, 8 busy devices left 100+ idle connections and
+            # PostgreSQL refused new ones ("too many clients already" — server errors on
+            # check-in and the reception board). Django's docs say the same for ASGI.
+            'CONN_MAX_AGE': 0,
             'OPTIONS': {
                 'options': '-c lock_timeout=10000 -c idle_in_transaction_session_timeout=60000',
             },
@@ -220,7 +225,12 @@ else:
             # Path override lets tooling point at a throwaway DB (e.g. migration replay checks).
             'NAME': os.environ.get('DJANGO_SQLITE_NAME', str(BASE_DIR / 'db.sqlite3')),
             # Reduce 'database is locked' under concurrent POS writes on SQLite.
-            'OPTIONS': {'timeout': 20},
+            # IMMEDIATE: a saving request takes the write lock when it starts, so the
+            # others WAIT their turn (up to `timeout`) — the default made two devices
+            # saving at the same moment fail straight away with "database is locked"
+            # (a server error on check-in / cafe order with several devices open).
+            # The journal mode stays as it is: restore copies the file directly.
+            'OPTIONS': {'timeout': 20, 'transaction_mode': 'IMMEDIATE'},
         }
     }
 
