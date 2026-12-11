@@ -2,6 +2,7 @@
 {% block title %}الاستقبال{% endblock %}
 {% block extra_head %}
 <style>
+.ws-num{display:inline-block;margin-right:4px;padding:0 6px;border-radius:6px;background:#f1f5f9;color:#475569;font-size:11px;font-weight:900;vertical-align:middle}
     header:has(+ main), header.px-6.py-3.border-b { display: none !important; }
     main { padding: 8px !important; }
     [x-cloak] { display: none !important; }
@@ -218,24 +219,30 @@
 
             <!-- Who is inside / bookings -->
             <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div class="p-2 border-b border-gray-100 relative">
+                    <i class="fa-solid fa-magnifying-glass absolute right-5 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                    <input type="search" x-model="q" @input="jumpToHits()" id="ws-find"
+                           placeholder="ابحث بالاسم أو رقم التليفون أو رقم الحجز..."
+                           class="w-full border border-gray-200 rounded-xl py-2 pr-9 pl-3 text-sm font-bold outline-none focus:ring-2 focus:ring-teal-400">
+                </div>
                 <div class="flex border-b border-gray-100 sticky top-0 bg-white z-10">
                     <button type="button" @click="tab = 'now'" class="flex-1 px-3 py-2 text-sm font-black border-b-2 transition"
                             :class="tab === 'now' ? 'border-teal-600 text-teal-700 bg-teal-50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
-                        <i class="fa-solid fa-user-clock ml-1"></i> الحاضرون الآن <span class="text-[11px] font-bold opacity-70" x-text="'(' + inside().length + ')'"></span>
+                        <i class="fa-solid fa-user-clock ml-1"></i> الحاضرون الآن <span class="text-[11px] font-bold opacity-70" x-text="'(' + found(inside()).length + ')'"></span>
                     </button>
                     <button type="button" @click="tab = 'day'" class="flex-1 px-3 py-2 text-sm font-black border-b-2 transition"
                             :class="tab === 'day' ? 'border-teal-600 text-teal-700 bg-teal-50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
-                        حجوزات <span x-text="dayLabel"></span> <span class="text-[11px] font-bold opacity-70" x-text="'(' + bookings.length + ')'"></span>
+                        حجوزات <span x-text="dayLabel"></span> <span class="text-[11px] font-bold opacity-70" x-text="'(' + found(bookings).length + ')'"></span>
                     </button>
                     <button type="button" @click="tab = 'upcoming'" class="flex-1 px-3 py-2 text-sm font-black border-b-2 transition"
                             :class="tab === 'upcoming' ? 'border-teal-600 text-teal-700 bg-teal-50' : 'border-transparent text-gray-500 hover:bg-gray-50'">
-                        الحجوزات القادمة <span class="text-[11px] font-bold opacity-70" x-text="'(' + upcoming.length + ')'"></span>
+                        الحجوزات القادمة <span class="text-[11px] font-bold opacity-70" x-text="'(' + found(upcoming).length + ')'"></span>
                     </button>
                 </div>
 
                 <!-- Inside now -->
                 <div class="divide-y divide-gray-50" x-show="tab === 'now'">
-                    <template x-for="s in inside()" :key="'s' + s.id">
+                    <template x-for="s in found(inside())" :key="'s' + s.id">
                         <div class="px-3 py-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5" :class="endState(s) === 'over' ? 'bg-red-50' : (endState(s) === 'soon' || s.forgotten ? 'bg-amber-50/70' : '')">
                             <a :href="s.url" class="min-w-0 flex items-center gap-3">
                                 <span class="shrink-0 w-[92px] text-center rounded-xl py-1.5 text-sm font-black" dir="ltr"
@@ -244,6 +251,7 @@
                                 <span class="min-w-0">
                                     <span class="block text-sm font-black text-gray-800 truncate">
                                         <span x-text="s.name"></span>
+                                        <span class="ws-num" dir="ltr" x-text="'#' + s.id" title="رقم الحجز (المطبوع على تذكرة الدخول)"></span>
                                         <i class="fa-solid fa-id-card text-violet-500 text-xs mr-1" x-show="s.member" title="اشتراك"></i>
                                     </span>
                                     <span class="block text-[11px] font-bold text-gray-500 truncate">
@@ -284,18 +292,19 @@
                         </div>
                     </template>
                     <p x-show="!inside().length" class="px-5 py-5 text-center text-sm font-bold text-gray-400">لا يوجد أحد داخل المكان الآن.</p>
+                    <p x-show="inside().length && !found(inside()).length" class="px-5 py-5 text-center text-sm font-bold text-gray-400">لا توجد نتائج لهذا البحث بين الحاضرين.</p>
                 </div>
 
                 <!-- Bookings -->
                 <div class="divide-y divide-gray-50" x-show="tab !== 'now'">
-                    <template x-for="b in (tab === 'upcoming' ? upcoming : bookings)" :key="tab + b.id">
+                    <template x-for="b in found(tab === 'upcoming' ? upcoming : bookings)" :key="tab + b.id">
                         <div class="px-3 py-1.5 flex flex-col lg:flex-row lg:items-center justify-between gap-1.5" :class="f.id === b.id ? 'bg-teal-50/60' : ''">
                             <button type="button" @click="openEdit(b)" class="min-w-0 text-right flex items-center gap-3">
                                 <span class="shrink-0 w-[92px] text-center rounded-xl py-1.5 text-xs font-black" dir="ltr"
                                       :class="b.status === 'booked' ? 'bg-violet-100 text-violet-800' : (b.status === 'checked_in' ? 'bg-teal-100 text-teal-800' : 'bg-gray-100 text-gray-600')"
                                       x-text="b.start_hm + ' – ' + b.end_hm"></span>
                                 <span class="min-w-0">
-                                    <span class="block text-sm font-black text-gray-800 truncate"><span x-text="b.name"></span><span class="font-bold text-gray-400" x-show="b.title" x-text="' — ' + b.title"></span></span>
+                                    <span class="block text-sm font-black text-gray-800 truncate"><span x-text="b.name"></span> <span class="ws-num" dir="ltr" x-text="'#' + (b.session_id || b.id)" title="رقم الحجز"></span><span class="font-bold text-gray-400" x-show="b.title" x-text="' — ' + b.title"></span></span>
                                     <span class="block text-[11px] font-bold text-gray-500 truncate">
                                         <span x-text="b.space"></span> · <span x-text="b.people + ' فرد'"></span>
                                         <span x-show="tab === 'upcoming'"> · <span x-text="niceDate(b.date)"></span></span>
@@ -823,6 +832,7 @@
             // Walking in is the default; booking ahead only when asked for (or when looking at another day).
             mode: (isToday && CAN.checkin && (P.mode !== 'later' || !CAN.book)) ? 'now' : 'later',
             tab: isToday ? 'now' : 'day',
+            q: '',
             spaceId: null, start: null, dur: 60, manual: false, nowMin: nowAtLoad,
             f: blank(),
 
@@ -887,6 +897,29 @@
             placeAlert(id) { const e = this.ending(id); return !e.length ? '' : (e.some((s) => this.endState(s) === 'over') ? 'over' : 'soon'); },
             shortEnd(s) { const l = this.left(s), m = Math.ceil(Math.abs(l) / 60); return l <= 0 ? 'انتهى وقته منذ ' + m + ' د' : 'باقي ' + m + ' د'; },
             liveOf(id) { return this.live[String(id)] || {used: 0, state: 'free', sessions: []}; },
+            // Reception search: name, phone (any digits, Arabic or English) or the #number.
+            found(list) {
+                const raw = (this.q || '').trim();
+                if (!raw) return list;
+                const digits = (t) => String(t || '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6F0);
+                const hash = raw.startsWith('#');
+                const q = digits(raw).toLowerCase().replace(/^#/, '').trim();
+                const nums = (x) => [x.id, x.session_id, x.booking_id].filter((n) => n).map(String);
+                // A number is a booking number (exact) or part of a phone; text is a name.
+                if (/^[\d\s+-]+$/.test(q)) {
+                    const qd = q.replace(/\D/g, '');
+                    return list.filter((x) => nums(x).includes(qd)
+                        || (!hash && qd.length >= 3 && digits(x.phone).replace(/\D/g, '').includes(qd)));
+                }
+                return list.filter((x) => (x.name || '').toLowerCase().includes(q));
+            },
+            // While searching, open the tab that has results if the current one has none.
+            jumpToHits() {
+                const lists = {now: this.inside(), day: this.bookings, upcoming: this.upcoming};
+                if (!this.q || this.found(lists[this.tab]).length) return;
+                const t = ['now', 'day', 'upcoming'].find((k) => this.found(lists[k]).length);
+                if (t) this.tab = t;
+            },
             inside() {
                 const out = [];
                 this.spaces.forEach((sp) => this.liveOf(sp.id).sessions.forEach((s) => out.push(Object.assign({space: sp.name, space_id: sp.id}, s))));

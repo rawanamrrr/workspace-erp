@@ -106,6 +106,10 @@ def _session_card(session, now, forgotten_hours, next_booking=None):
         'next': next_booking,
         'id': session.pk,
         'name': session.display_name,
+        # For the reception search: phone, and the booking it came from (if any).
+        'phone': (session.customer.phone if session.customer_id
+                  else (session.booking.contact_phone if session.booking_id else '')) or '',
+        'booking_id': session.booking_id,
         'people': session.party_size,
         'status': session.status,
         'status_label': session.get_status_display(),

@@ -740,6 +740,17 @@ class InPageBillTests(WorkspaceDbTestCase):
             self.assertEqual(card['cafe'], [{'name': item.name, 'qty': 3.0}])
             self.assertAlmostEqual(card['cafe_total'], 60.0, places=2)
 
+    def test_reception_card_carries_phone_and_number_for_the_search(self):
+        from crm.models import Customer
+        self._login()
+        mona = Customer.objects.create(first_name='Mona', phone='01000000555')
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, customer=mona)
+            card = self._card(s)
+        self.assertEqual(card['id'], s.pk)
+        self.assertEqual(card['phone'], '01000000555')
+        self.assertIn('booking_id', card)
+
     def _card(self, session):
         from workspace.views import _board_payload
         data = json.loads(json.dumps(_board_payload(self.branch), default=str))

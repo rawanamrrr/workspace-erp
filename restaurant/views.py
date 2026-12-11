@@ -976,6 +976,10 @@ def product_sales_report(request):
              .filter(is_void=False)
              .exclude(order__status='void')
              .select_related('product', 'product__category', 'variant__size'))
+    # Time and plan lines on reception invoices are not cafe items: leave them out of
+    # this cafe page (they stay in the profitability and analytics reports).
+    from workspace.services import SERVICE_CATEGORY_NAME
+    items = items.exclude(product__category__name=SERVICE_CATEGORY_NAME)
     if branch:
         items = items.filter(order__warehouse=branch)
     if date_from:
