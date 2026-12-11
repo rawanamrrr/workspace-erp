@@ -717,7 +717,8 @@
             <!-- Main Content -->
             {% block main_wrapper %}
             <main class="w-full grow p-6">
-                {% if user.is_authenticated and system_license and system_license.subscription_expires_at %}
+                {# Subscription-ending banner: admins only #}
+                {% if user.is_superuser and system_license and system_license.subscription_expires_at %}
                 {% if system_license.is_grace_period_active %}
                 <!-- The subscription has ended: the system keeps working only for the grace days -->
                 <div class="mb-4 rounded-2xl border-2 border-red-300 bg-red-50 px-4 py-3 flex flex-wrap items-center gap-3">

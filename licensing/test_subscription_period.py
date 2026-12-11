@@ -104,3 +104,14 @@ class SubscriptionPeriodTests(TestCase):
         self.page()                                       # locks
         self.extend(30)
         self.assertEqual(self.page().status_code, 200)
+
+
+class BannerAdminOnlyTests(SubscriptionPeriodTests):
+    def test_staff_without_admin_do_not_see_it(self):
+        self.license(timedelta(days=5))
+        clerk = User.objects.create_user('clerk', password='x')
+        clerk.profile.onboarding_completed = True
+        clerk.profile.save()
+        c = Client(SERVER_NAME='localhost'); c.force_login(clerk)
+        self.assertNotIn('ينتهي الاشتراك خلال', c.get('/workspace/bookings/', follow=True).content.decode())
+        self.assertContains(self.page(), 'ينتهي الاشتراك خلال')  # admin does
