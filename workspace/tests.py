@@ -1,6 +1,6 @@
 """Tests for workspace time billing and the visit / booking / subscription rules."""
 import json
-from datetime import datetime, timedelta, timezone as dt_timezone
+from datetime import date, datetime, time, timedelta, timezone as dt_timezone
 from decimal import Decimal
 from unittest import mock
 
@@ -986,6 +986,63 @@ class ClientExtrasTests(WorkspaceDbTestCase):
         for name in ('workspace:codes', 'workspace:reports', 'workspace:plans', 'financial:cash_flow'):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200, name)
         self.assertEqual(self.client.get(reverse('customer_detail', args=[self.customer.pk])).status_code, 200)
+
+
+class ReportPeriodTests(WorkspaceDbTestCase):
+    """The report's ready periods, its month/year picker and the busiest hour of each weekday."""
+
+    def setUp(self):
+        super().setUp()
+        admin = User.objects.create_superuser('boss', password='x')
+        admin.profile.onboarding_completed = True
+        admin.profile.save()
+        self.client.force_login(admin)
+
+    def visit(self, day, hour, people):
+        start = timezone.make_aware(datetime.combine(day, time(hour, 15)))
+        Session.objects.create(branch=self.branch, space=self.open_space, guest_name='A', party_size=people,
+                               started_at=start, ended_at=start + timedelta(hours=1), status=Session.STATUS_CLOSED)
+
+    def report(self, **params):
+        response = self.client.get(reverse('workspace:reports'), params)
+        self.assertEqual(response.status_code, 200)
+        return response.context
+
+    def test_busiest_hour_of_each_weekday(self):
+        friday = date(2025, 3, 7)
+        self.visit(friday, 17, 2)
+        self.visit(friday + timedelta(days=7), 17, 3)      # the same hour on another Friday adds up
+        self.visit(friday, 11, 4)
+        self.visit(friday + timedelta(days=1), 20, 1)      # Saturday
+        self.visit(date(2025, 4, 4), 9, 50)                # a Friday outside the month
+        days = {d['day']: d for d in self.report(year=2025, month=3)['busy_by_day']}
+        self.assertEqual(len(days), 7)
+        self.assertEqual(days['الجمعة']['first'], {'label': '5 - 6 مساءً', 'people': 5})
+        self.assertEqual(days['الجمعة']['second'], {'label': '11 صباحاً - 12 مساءً', 'people': 4})
+        self.assertTrue(days['الجمعة']['busiest'])
+        self.assertEqual(days['السبت']['first']['label'], '8 - 9 مساءً')
+        self.assertIsNone(days['الأحد']['first'])
+
+    def test_month_and_year_picker(self):
+        self.visit(date(2024, 2, 29), 10, 1)
+        c = self.report(year=2024, month=2)
+        self.assertEqual((c['date_from'], c['date_to'], c['picked_month']), (date(2024, 2, 1), date(2024, 2, 29), 2))
+        c = self.report(year=2024, month='')
+        self.assertEqual((c['date_from'], c['date_to'], c['picked_month']), (date(2024, 1, 1), date(2024, 12, 31), 0))
+        self.assertEqual(c['years'][-1], 2024)
+        self.assertEqual([d['label'] for d in c['by_day']], ['2024-02'])               # a year reads by month
+        today = timezone.localdate()
+        self.assertEqual(self.report(year=today.year, month='')['date_to'], today)      # not past today
+        self.assertEqual(self.report(year='x', month=99)['date_to'], today)             # nonsense: this month
+
+    def test_ready_periods(self):
+        today = timezone.localdate()
+        yesterday = today - timedelta(days=1)
+        self.visit(yesterday, 10, 1)
+        c = self.report(**{'from': yesterday.isoformat(), 'to': yesterday.isoformat()})
+        self.assertEqual(c['totals']['n'], 1)
+        self.assertIn('أمس', [p['label'] for p in c['periods'] if p['on']])
+        self.assertEqual(self.report(**{'from': today.isoformat(), 'to': today.isoformat()})['totals']['n'], 0)
 
 
 class RemainingFeaturesTests(WorkspaceDbTestCase):

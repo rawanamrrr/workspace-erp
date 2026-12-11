@@ -1,20 +1,39 @@
 {% extends 'base.html' %}
-{% block title %}تقارير مساحة العمل{% endblock %}
+{% block title %}تقرير الزيارات{% endblock %}
 {% block content %}
 <div class="p-4 md:p-6 max-w-7xl mx-auto space-y-4">
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div class="flex items-center gap-3">
             <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
             <div>
-                <h1 class="text-xl md:text-2xl font-black text-gray-800">تقارير مساحة العمل</h1>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800">تقرير الزيارات</h1>
                 <p class="text-xs font-bold text-gray-400">الإشغال، إيراد الوقت، الباقات المباعة، والحجوزات. (مبيعات الكافيه في تقارير الكافيه والتقارير المالية.)</p>
             </div>
         </div>
-        <form method="get" class="flex items-center gap-2">
+        <form method="get" class="flex flex-wrap items-center gap-2">
             <input type="date" name="from" value="{{ date_from|date:'Y-m-d' }}" class="border border-gray-200 rounded-xl p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-teal-400">
             <span class="text-xs font-bold text-gray-400">إلى</span>
             <input type="date" name="to" value="{{ date_to|date:'Y-m-d' }}" class="border border-gray-200 rounded-xl p-2.5 text-sm bg-white outline-none focus:ring-2 focus:ring-teal-400">
             <button class="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-black">عرض</button>
+        </form>
+    </div>
+
+    <!-- Ready periods, and any month or year -->
+    <div class="flex flex-wrap items-center justify-between gap-3 no-print">
+        <div class="flex flex-wrap items-center gap-2">
+            {% for p in periods %}
+            <a href="?from={{ p.from|date:'Y-m-d' }}&amp;to={{ p.to|date:'Y-m-d' }}" class="px-4 py-2 rounded-xl border text-xs font-black whitespace-nowrap {% if p.on %}bg-teal-600 border-teal-600 text-white{% else %}bg-white border-gray-200 text-gray-600 hover:bg-gray-50{% endif %}">{{ p.label }}</a>
+            {% endfor %}
+        </div>
+        <form method="get" class="flex items-center gap-2">
+            <select name="month" aria-label="الشهر" onchange="this.form.submit()" class="border border-gray-200 rounded-xl p-2 text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-teal-400">
+                {% if not picked_month and not whole_year %}<option value="" selected>اختر الشهر</option>{% endif %}
+                <option value="">كل السنة</option>
+                {% for number, name in months %}<option value="{{ number }}"{% if number == picked_month %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+            <select name="year" aria-label="السنة" onchange="this.form.submit()" class="border border-gray-200 rounded-xl p-2 text-sm font-bold bg-white outline-none focus:ring-2 focus:ring-teal-400">
+                {% for y in years %}<option value="{{ y|stringformat:'d' }}"{% if y == picked_year %} selected{% endif %}>{{ y|stringformat:'d' }}</option>{% endfor %}
+            </select>
         </form>
     </div>
 
@@ -59,23 +78,6 @@
         </div>
     </div>
 
-    <!-- By day -->
-    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <h2 class="font-black text-gray-800 text-sm mb-3">إيراد الوقت يوماً بيوم</h2>
-        <div class="space-y-1.5">
-            {% for d in by_day %}
-            <div class="flex items-center gap-3 text-xs font-bold text-gray-600">
-                <span class="w-24 shrink-0" dir="ltr">{{ d.day|date:"Y-m-d" }}</span>
-                <div class="flex-1 h-5 rounded-lg bg-gray-50 overflow-hidden"><div class="h-full bg-teal-500/80 rounded-lg" style="width: {{ d.pct }}%"></div></div>
-                <span class="w-20 text-left font-black text-gray-800 tabular-nums">{{ d.amount|floatformat:2 }}</span>
-                <span class="w-28 text-left text-gray-400">{{ d.n }} زيارة · {{ d.people }} فرد</span>
-            </div>
-            {% empty %}
-            <p class="text-sm font-bold text-gray-400 text-center py-6">لا توجد بيانات.</p>
-            {% endfor %}
-        </div>
-    </div>
-
     <!-- Busy times, new vs returning, revenue per seat -->
     <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">ساعة الذروة</p><p class="text-lg font-black text-gray-800" dir="ltr">{{ insights.peak_hour }}</p></div>
@@ -85,10 +87,49 @@
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">إيراد الوقت لكل كرسي</p><p class="text-lg font-black text-gray-800">{{ insights.per_seat|floatformat:2 }}</p><p class="text-[10px] font-bold text-gray-400">على {{ insights.seats }} مقعد</p></div>
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">متوسط حساب الوقت للزيارة</p><p class="text-lg font-black text-gray-800">{{ insights.avg_spend|floatformat:2 }}</p><p class="text-[10px] font-bold text-gray-400">{{ insights.per_day|floatformat:2 }} في اليوم</p></div>
     </div>
+    <!-- The busiest hour of every weekday -->
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-gray-100">
+            <h2 class="font-black text-gray-800 text-sm">أكثر ساعة ازدحاماً في كل يوم</h2>
+            <p class="text-[11px] font-bold text-gray-400">حسب وقت دخول العملاء خلال الفترة المختارة.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 text-[11px] font-black text-gray-500"><tr><th class="text-right px-4 py-2.5">اليوم</th><th class="text-right px-4 py-2.5">أكثر ساعة ازدحاماً</th><th class="text-right px-4 py-2.5">الساعة التالية لها في الازدحام</th><th class="text-right px-4 py-2.5">إجمالي أفراد اليوم</th></tr></thead>
+                <tbody class="divide-y divide-gray-50">
+                    {% for d in busy_by_day %}
+                    <tr{% if d.busiest %} class="bg-teal-50"{% endif %}>
+                        <td class="px-4 py-2 font-black text-gray-800 whitespace-nowrap">{{ d.day }}{% if d.busiest %} <span class="text-[10px] font-black text-teal-700">(الأكثر ازدحاماً)</span>{% endif %}</td>
+                        <td class="px-4 py-2 font-black text-teal-700 whitespace-nowrap">{% if d.first %}{{ d.first.label }} <span class="text-[11px] font-bold text-gray-400">· {{ d.first.people }} فرد</span>{% else %}<span class="font-bold text-gray-400">لا توجد زيارات</span>{% endif %}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600 whitespace-nowrap">{% if d.second %}{{ d.second.label }} <span class="text-[11px] font-bold text-gray-400">· {{ d.second.people }} فرد</span>{% else %}—{% endif %}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600">{{ d.total }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">الازدحام حسب ساعة الدخول</h3><div style="height:200px"><canvas id="wsHours"></canvas></div></div>
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">الازدحام حسب أيام الأسبوع</h3><div style="height:200px"><canvas id="wsDays"></canvas></div></div>
-        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">إيراد الوقت يوماً بيوم</h3><div style="height:200px"><canvas id="wsRevenue"></canvas></div></div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4"><h3 class="font-black text-gray-800 text-sm mb-2">إيراد الوقت {% if by_month %}شهراً بشهر{% else %}يوماً بيوم{% endif %}</h3><div style="height:200px"><canvas id="wsRevenue"></canvas></div></div>
+    </div>
+
+    <!-- By day -->
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <h2 class="font-black text-gray-800 text-sm mb-3">إيراد الوقت {% if by_month %}شهراً بشهر{% else %}يوماً بيوم{% endif %}</h2>
+        <div class="space-y-1.5">
+            {% for d in by_day %}
+            <div class="flex items-center gap-3 text-xs font-bold text-gray-600">
+                <span class="w-24 shrink-0" dir="ltr">{{ d.label }}</span>
+                <div class="flex-1 h-5 rounded-lg bg-gray-50 overflow-hidden"><div class="h-full bg-teal-500/80 rounded-lg" style="width: {{ d.pct }}%"></div></div>
+                <span class="w-20 text-left font-black text-gray-800 tabular-nums">{{ d.amount|floatformat:2 }}</span>
+                <span class="w-28 text-left text-gray-400">{{ d.n }} زيارة · {{ d.people }} فرد</span>
+            </div>
+            {% empty %}
+            <p class="text-sm font-bold text-gray-400 text-center py-6">لا توجد بيانات.</p>
+            {% endfor %}
+        </div>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">

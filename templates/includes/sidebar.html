@@ -1,4 +1,4 @@
-{% load rbac_tags %}
+{% load static rbac_tags %}
 <style>
 /* ── Top Navigation Bar ─────────────────────────────── */
 #topnav { position: relative; }
@@ -105,9 +105,9 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
         <div class="flex items-center gap-1 shrink-0">
 
             <!-- The help assistant (assistant/): on every screen size, unlike the written guide -->
-            <button type="button" class="tnav-link" data-assistant-open title="اسأل المساعد عن أي شيء في النظام">
-                <i class="fas fa-circle-question text-xs text-teal-500"></i>
-                <span class="text-xs">المساعد</span>
+            <button type="button" class="tnav-link" data-assistant-open title="ديڤو، مساعدك الذكي: اسأله عن أي شيء في النظام">
+                <img src="{% static 'assistant/divo/head.webp' %}" alt="" class="asst-face">
+                <span class="text-xs">اسأل ديڤو</span>
             </button>
 
             <!-- User Guide -->
@@ -236,7 +236,7 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                 <div class="tnav-dropdown-menu" style="min-width:210px">
                     {% if request.user|can_access:"workspace:sell" or request.user.is_superuser %}<a href="{% url 'workspace:subscriptions' %}" class="tnav-sub {% if vn == 'workspace:subscriptions' or vn == 'workspace:subscription_detail' %}active{% endif %}"><i class="fas fa-id-card text-amber-400 w-4"></i> اشتراكات العملاء</a>{% endif %}
                     <a href="{% url 'workspace:history' %}" class="tnav-sub {% if vn == 'workspace:history' %}active{% endif %}"><i class="fas fa-clock-rotate-left text-slate-400 w-4"></i> سجل الزيارات</a>
-                    {% if request.user|can_access:"workspace:reports" or request.user.is_superuser %}<a href="{% url 'workspace:reports' %}" class="tnav-sub {% if vn == 'workspace:reports' %}active{% endif %}"><i class="fas fa-chart-column text-teal-400 w-4"></i> تقارير مساحة العمل</a>{% endif %}
+                    {% if request.user|can_access:"workspace:reports" or request.user.is_superuser %}<a href="{% url 'workspace:reports' %}" class="tnav-sub {% if vn == 'workspace:reports' %}active{% endif %}"><i class="fas fa-chart-column text-teal-400 w-4"></i> تقرير الزيارات</a>{% endif %}
                     {% if request.user|can_access:"workspace:setup" or request.user.is_superuser %}
                     <a href="{% url 'workspace:plans' %}" class="tnav-sub {% if vn == 'workspace:plans' %}active{% endif %}"><i class="fas fa-tags text-slate-400 w-4"></i> الخطط والأسعار</a>
                     <a href="{% url 'workspace:spaces' %}" class="tnav-sub {% if vn == 'workspace:spaces' %}active{% endif %}"><i class="fas fa-sliders text-slate-400 w-4"></i> إعداد المساحات</a>

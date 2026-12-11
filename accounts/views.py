@@ -688,7 +688,7 @@ def user_sidebar_permissions(request, pk):
                 {'id': 'workspace:manage_subscriptions', 'name': 'تجميد / تعديل / إيقاف اشتراك',
                  'icon': 'fas fa-snowflake'},
                 {'id': 'workspace:setup', 'name': 'إعداد المساحات والخطط والأسعار', 'icon': 'fas fa-sliders'},
-                {'id': 'workspace:reports', 'name': 'تقارير مساحة العمل', 'icon': 'fas fa-chart-column'},
+                {'id': 'workspace:reports', 'name': 'تقرير الزيارات', 'icon': 'fas fa-chart-column'},
             ]
         },
         {

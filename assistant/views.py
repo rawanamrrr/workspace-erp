@@ -12,17 +12,18 @@ from django.views.decorators.http import require_GET, require_POST
 
 from . import access, catalog
 from .models import Question
-from .text import normalize
+from .text import normalize, without_name
 
 DENIED = 'هذا الإجراء خارج صلاحياتك، راجع المدير.'
 MAX_OPEN_QUESTIONS = 2000
 
+# question, reply, and the face ديڤو makes with it (static/assistant/divo/<mood>.webp)
 SMALL_TALK = [
-    (r'(السلام عليكم|سلام عليكم|سلامو عليكو)', 'وعليكم السلام. اكتب سؤالك، أو اختر من الأسئلة التالية.'),
-    (r'(شكرا|متشكر|متشكره|تسلم|تسلمي|thanks|thank you|ميرسي|جزاك الله خيرا?)', 'العفو. أنا هنا إذا احتجت أي شيء آخر.'),
-    (r'(اهلا|هاي|هلو|مرحبا|صباح الخير|مساء الخير|hi|hello|ازيك|عامل ايه)', 'أهلاً بك. اكتب سؤالك، أو اختر من الأسئلة التالية.'),
-    (r'الساعه كام', 'الساعة ظاهرة في شريط الجهاز أسفل الشاشة. أما أسئلة النظام فأنا هنا لها.'),
-    (r'(تمام|ماشي|اوك|ok|okay|حاضر|خلاص|كويس)', 'تمام. اكتب سؤالك متى احتجت.'),
+    (r'(السلام عليكم|سلام عليكم|سلامو عليكو)', 'وعليكم السلام ورحمة الله. أنا ديڤو، اكتب سؤالك أو اختر من الأسئلة التالية.', 'greeting'),
+    (r'(شكرا|متشكر|متشكره|تسلم|تسلمي|thanks|thank you|ميرسي|جزاك الله خيرا?)', 'العفو، سعيد أنني أفدتك. أنا هنا إذا احتجت أي شيء آخر.', 'wink'),
+    (r'(اهلا|هاي|هلو|مرحبا|صباح الخير|مساء الخير|hi|hello|ازيك|عامل ايه)', 'أهلاً بك! أنا ديڤو. اكتب سؤالك أو اختر من الأسئلة التالية.', 'greeting'),
+    (r'الساعه كام', 'الساعة ظاهرة في شريط الجهاز أسفل الشاشة. أما أسئلة النظام فأنا هنا لها.', 'wink'),
+    (r'(تمام|ماشي|اوك|ok|okay|حاضر|خلاص|كويس)', 'تمام. اكتب سؤالك متى احتجت.', 'happy'),
 ]
 
 
@@ -53,26 +54,27 @@ def ask(request):
     data = _body(request)
     text = ' '.join(str(data.get('text', '')).split())[:300]
     page = str(data.get('page', ''))[:120]
+    if not normalize(text):
+        return JsonResponse({'type': 'say', 'text': 'اكتب سؤالك أولاً.', 'mood': 'happy'})
+    text = without_name(text) or 'أهلا'                 # only his name: a greeting
     plain = normalize(text)
-    if not plain:
-        return JsonResponse({'type': 'say', 'text': 'اكتب سؤالك أولاً.'})
-    for pattern, reply in SMALL_TALK:
+    for pattern, reply, mood in SMALL_TALK:
         if re.fullmatch(pattern + r'( \w+)?', plain):
-            return JsonResponse({'type': 'say', 'text': reply,
+            return JsonResponse({'type': 'say', 'text': reply, 'mood': mood,
                                  'items': catalog.suggestions(request.user, page, 4)})
 
     kind, found = catalog.ask(request.user, text, page)
     if kind == 'answer':
         return JsonResponse({'type': 'answer', 'entry': catalog.full(request.user, found)})
     if kind == 'denied':
-        return JsonResponse({'type': 'say', 'text': DENIED})
+        return JsonResponse({'type': 'say', 'text': DENIED, 'mood': 'surprised'})
     if kind == 'choose':
-        return JsonResponse({'type': 'choose', 'text': 'هل تقصد أحد هذه؟', 'none': True,
+        return JsonResponse({'type': 'choose', 'text': 'هل تقصد أحد هذه؟', 'none': True, 'mood': 'unsure',
                              'items': [catalog.brief(e) for e in found]})
     _log(request.user, text, page, Question.REASON_UNKNOWN)
     return JsonResponse({
-        'type': 'choose' if found else 'say',
-        'text': 'لم أجد إجابة لهذا السؤال. سجّلته ليراه المدير ويضيف إجابته. جرّب كلمات أخرى'
+        'type': 'choose' if found else 'say', 'mood': 'sad',
+        'text': 'عذراً، لم أجد إجابة لهذا السؤال. سجّلته ليراه المدير ويضيف إجابته. جرّب كلمات أخرى'
                 + (' أو اختر الأقرب:' if found else '.'),
         'items': [catalog.brief(e) for e in found]})
 
@@ -93,7 +95,7 @@ def entry(request):
     data = _body(request)
     found = catalog.entries().get(str(data.get('key', '')))
     if found is None or not catalog.can_see(request.user, found):
-        return JsonResponse({'type': 'say', 'text': DENIED}, status=403)
+        return JsonResponse({'type': 'say', 'text': DENIED, 'mood': 'surprised'}, status=403)
     if data.get('tour'):
         return JsonResponse({'type': 'tour', 'tour': catalog.tour(request.user, found)})
     return JsonResponse({'type': 'answer', 'entry': catalog.full(request.user, found)})

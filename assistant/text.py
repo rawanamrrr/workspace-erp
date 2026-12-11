@@ -25,6 +25,27 @@ def _words(text):
     return frozenset(normalize(text).split())
 
 
+# The assistant's name, as people type it.
+NAMES = {normalize(x) for x in ('ديڤو', 'ديفو', 'دفيو', 'ديفوو', 'دييفو', 'ديفوا', 'divo', 'devo')}
+
+
+def without_name(text):
+    """«يا ديڤو ازاي احجز؟» -> «ازاي احجز؟». The name is dropped only where it calls him: first,
+    last or after «يا»; not in «مين ديڤو» or «زرار اسأل ديڤو»."""
+    words, out = str(text or '').split(), []
+    about = {'مين', 'من', 'يعني', 'ايه', 'هو', 'اسال', 'زرار', 'زر', 'كلمه', 'اسم', 'فين', 'who', 'is'}
+    for i, w in enumerate(words):
+        before = normalize(words[i - 1]) if i else ''
+        after = normalize(words[i + 1]) if i + 1 < len(words) else ''
+        if normalize(w) in NAMES and before not in about and not (len(words) <= 3 and after in about) \
+                and (i in (0, len(words) - 1) or before in ('يا', 'hi', 'hey')):
+            if before == 'يا':
+                out.pop()
+            continue
+        out.append(w)
+    return ' '.join(out)
+
+
 # Words that say *how* something is asked, not *what* about.
 STOP = _words('''
  في من على عن الى ل ب ك و او ثم مع هل ما ماذا لما لو اذا ان انا انت احنا نحن هو هي هم ده دي دا دول هذا هذه ذلك تلك

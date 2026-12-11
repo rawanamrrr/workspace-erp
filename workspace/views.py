@@ -1,6 +1,7 @@
 """Workspace screens and their JSON actions. Rules live in services.py; views stay thin."""
+import calendar
 import json
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
@@ -1260,6 +1261,29 @@ def subscription_renew(request, pk):
 
 
 # ── reports ─────────────────────────────────────────────────────────────────────────────
+MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
+               'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']
+
+
+def _month_range(year, month):
+    return date(year, month, 1), date(year, month, calendar.monthrange(year, month)[1])
+
+
+def _report_years(today):
+    first = Session.objects.order_by('started_at').values_list('started_at', flat=True).first()
+    start = min(timezone.localtime(first).year, today.year) if first else today.year
+    return list(range(today.year, start - 1, -1))
+
+
+def _hour_span(h):
+    """17 -> «5 - 6 مساءً»; the hour where morning turns to evening names both."""
+    half = lambda x: 'صباحاً' if x % 24 < 12 else 'مساءً'
+    a, b = h % 12 or 12, (h + 1) % 12 or 12
+    if half(h) == half(h + 1):
+        return '%d - %d %s' % (a, b, half(h))
+    return '%d %s - %d %s' % (a, half(h), b, half(h + 1))
+
+
 @login_required
 @require_permission('workspace', 'reports')
 def reports(request):
@@ -1272,6 +1296,34 @@ def reports(request):
         date_to = datetime.strptime(request.GET.get('to') or '', '%Y-%m-%d').date()
     except ValueError:
         date_to = today
+    # The month/year picker: a whole month, or a whole year when no month is chosen.
+    years = _report_years(today)
+    try:
+        year, month = int(request.GET.get('year') or 0), int(request.GET.get('month') or 0)
+    except ValueError:
+        year = month = 0
+    if year in years and 0 <= month <= 12:
+        date_from, date_to = _month_range(year, month) if month else (date(year, 1, 1), date(year, 12, 31))
+        if date_from <= today:
+            date_to = min(date_to, today)
+    if date_from > date_to:
+        date_from, date_to = date_to, date_from
+    month_start = today.replace(day=1)
+    last_month = month_start - timedelta(days=1)
+    periods = [{'label': label, 'from': a, 'to': b, 'on': (a, b) == (date_from, date_to)} for label, a, b in (
+        ('اليوم', today, today),
+        ('أمس', today - timedelta(days=1), today - timedelta(days=1)),
+        ('آخر 7 أيام', today - timedelta(days=6), today),
+        ('هذا الشهر', month_start, today),
+        ('الشهر الماضي', last_month.replace(day=1), last_month),
+        ('هذه السنة', today.replace(month=1, day=1), today),
+    )]
+    # What the picker shows: the month or year on screen, if it is exactly one.
+    picked_month = 0
+    for m in range(1, 13):
+        a, b = _month_range(date_from.year, m)
+        if date_from == a and date_to in (b, min(b, today)):
+            picked_month = m
     closed = Session.objects.filter(status__in=[Session.STATUS_CLOSED, Session.STATUS_CHECKOUT],
                                     started_at__date__gte=date_from, started_at__date__lte=date_to)
     totals = closed.aggregate(n=Count('id'), minutes=Sum('billed_minutes'), covered=Sum('covered_minutes'),
@@ -1296,17 +1348,28 @@ def reports(request):
     by_day = []
     for row in (closed.values('started_at__date').annotate(
             n=Count('id'), amount=Sum('time_amount'), people=Sum('party_size')).order_by('started_at__date')):
-        by_day.append({'day': row['started_at__date'], 'n': row['n'], 'people': row['people'] or 0,
+        by_day.append({'label': row['started_at__date'].isoformat(), 'n': row['n'], 'people': row['people'] or 0,
                        'amount': row['amount'] or Decimal('0')})
+    by_month = (date_to - date_from).days > 62      # a long period reads month by month
+    if by_month:
+        months = {}
+        for d in by_day:
+            m = months.setdefault(d['label'][:7], {'label': d['label'][:7], 'n': 0, 'people': 0, 'amount': Decimal('0')})
+            for k in ('n', 'people', 'amount'):
+                m[k] += d[k]
+        by_day = list(months.values())
     max_day = max([d['amount'] for d in by_day] or [Decimal('0')])
     for d in by_day:
         d['pct'] = int(d['amount'] * 100 / max_day) if max_day else 0
     # Busy hours and days (by when people came in), in local time.
     hour_counts, day_counts = [0] * 24, [0] * 7
+    day_hours = [[0] * 24 for _ in range(7)]
     for started, people in closed.values_list('started_at', 'party_size'):
         local = timezone.localtime(started)
         hour_counts[local.hour] += people or 1
-        day_counts[(local.weekday() + 2) % 7] += people or 1     # Saturday first
+        weekday = (local.weekday() + 2) % 7     # Saturday first
+        day_counts[weekday] += people or 1
+        day_hours[weekday][local.hour] += people or 1
     busy_hours = [h for h in range(24) if hour_counts[h]]
     hour_range = range(min(busy_hours), max(busy_hours) + 1) if busy_hours else range(0)
     peak_hour = max(hour_range, key=lambda h: hour_counts[h]) if busy_hours else None
@@ -1314,6 +1377,13 @@ def reports(request):
     def _hour_label(h):
         return '%d %s' % (h % 12 or 12, 'AM' if h < 12 else 'PM')
     day_names = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
+    # The busiest hour of each weekday, and the one after it.
+    busy_by_day = []
+    for name, total, hours in zip(day_names, day_counts, day_hours):
+        ranked = sorted((h for h in range(24) if hours[h]), key=lambda h: (-hours[h], h))[:2]
+        top = [{'label': _hour_span(h), 'people': hours[h]} for h in ranked]
+        busy_by_day.append({'day': name, 'total': total, 'busiest': total and total == max(day_counts),
+                            'first': top[0] if top else None, 'second': top[1] if len(top) > 1 else None})
     # New vs returning: a customer is new if their first visit ever falls inside the period.
     period_customers = set(closed.exclude(customer__isnull=True).values_list('customer_id', flat=True))
     new_customers = 0
@@ -1338,7 +1408,7 @@ def reports(request):
         'hours_chart': json.dumps({'labels': [_hour_label(h) for h in hour_range],
                                    'values': [hour_counts[h] for h in hour_range]}),
         'days_chart': json.dumps({'labels': day_names, 'values': day_counts}),
-        'revenue_chart': json.dumps({'labels': [d['day'].strftime('%m-%d') for d in by_day],
+        'revenue_chart': json.dumps({'labels': [d['label'] if by_month else d['label'][5:] for d in by_day],
                                      'values': [float(d['amount']) for d in by_day]}),
     }
     sold = Subscription.objects.filter(created_at__date__gte=date_from, created_at__date__lte=date_to)
@@ -1348,13 +1418,16 @@ def reports(request):
     booking_counts = {row['status']: row['n'] for row in bookings_qs.values('status').annotate(n=Count('id'))}
     return render(request, 'workspace/reports.html', {
         'date_from': date_from, 'date_to': date_to,
+        'periods': periods, 'years': years, 'picked_year': date_from.year, 'picked_month': picked_month,
+        'whole_year': date_from == date(date_from.year, 1, 1) and date_to in (date(date_from.year, 12, 31), today),
+        'months': list(enumerate(MONTH_NAMES, 1)), 'busy_by_day': busy_by_day,
         'totals': {
             'n': n, 'people': totals['people'] or 0, 'hours': billing.format_minutes(all_minutes),
             'covered': billing.format_minutes(totals['covered'] or 0),
             'amount': totals['amount'] or Decimal('0'),
             'avg': billing.format_minutes(all_minutes // n) if n else '0:00',
         },
-        'by_type': by_type, 'by_space': by_space, 'by_day': by_day, 'insights': insights,
+        'by_type': by_type, 'by_space': by_space, 'by_day': by_day, 'by_month': by_month, 'insights': insights,
         'plans_sold': plans_sold, 'sold_totals': {'n': sold_totals['n'] or 0, 'amount': sold_totals['amount'] or Decimal('0')},
         'active_subs': Subscription.objects.filter(status=Subscription.STATUS_ACTIVE, end_date__gte=today).count(),
         'expiring': Subscription.objects.filter(status=Subscription.STATUS_ACTIVE, end_date__gte=today,

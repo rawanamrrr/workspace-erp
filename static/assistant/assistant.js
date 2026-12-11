@@ -43,6 +43,42 @@
         return r.json();
     }
 
+    // ── ديڤو: his face follows what is going on (when to use which: his character sheet) ──
+    const SAYS = {
+        greeting: 'أهلاً بك!', happy: 'أنا هنا لمساعدتك', thinking: 'أبحث عن الإجابة...', unsure: 'أيها تقصد؟',
+        explaining: 'إليك الشرح', confident: 'وجدت الإجابة', working: 'هذه الصفحة تفيدك', wink: 'في خدمتك دائماً',
+        sad: 'لم أجدها هذه المرة', surprised: 'هذا يحتاج إلى المدير', sleepy: 'أستريح قليلاً...', error: 'تعذر الاتصال',
+    };
+    const divo = $('asst-divo'), said = $('asst-mood');
+    let nap = null, turning = null;
+    const pic = (mood) => cfg.divo + mood + '.webp';
+    const tile = (mood) => { const i = el('img', 'asst-tile'); i.src = pic(mood); i.alt = ''; return i; };
+    function feel(mood) {
+        if (!SAYS[mood]) mood = 'happy';
+        clearTimeout(nap);
+        if (mood !== 'sleepy') nap = setTimeout(() => { if (st.open) feel('sleepy'); }, 180000);
+        if (st.mood === mood && said.textContent === SAYS[mood] && divo.src.endsWith('/' + mood + '.webp')) return;
+        st.mood = mood; save();
+        said.textContent = SAYS[mood];
+        divo.classList.add('asst-turn');
+        clearTimeout(turning);
+        turning = setTimeout(() => {
+            divo.onload = divo.onerror = () => divo.classList.remove('asst-turn');
+            divo.src = pic(mood);
+        }, 160);
+    }
+    let dressed = false;
+    function dress() {                                          // fetched once, so a change of face never blinks
+        if (dressed) return;
+        dressed = true;
+        Object.keys(SAYS).forEach((m) => { new Image().src = pic(m); });
+    }
+    function moodOf(d) {
+        if (d.mood) return d.mood;
+        if (!d.entry) return 'happy';
+        return d.entry.steps.length ? 'explaining' : d.entry.kind === 'page' ? 'working' : 'confident';
+    }
+
     // ── chat ──────────────────────────────────────────────────────────────
     const panel = $('asst-panel'), list = $('asst-log'), input = $('asst-input');
     let asked = '';
@@ -60,6 +96,8 @@
         panel.setAttribute('aria-hidden', on ? 'false' : 'true');
         save();
         if (on) {
+            dress();
+            feel(st.mood && st.mood !== 'sleepy' ? st.mood : st.log.length ? 'happy' : 'greeting');
             if (!list.childElementCount) start();
             list.scrollTop = list.scrollHeight;
             if (window.innerWidth > 700) input.focus();
@@ -146,16 +184,21 @@
             const r = await fetch(cfg.suggest + '?page=' + encodeURIComponent(cfg.page), { credentials: 'same-origin' });
             items = (await r.json()).items;
         } catch (e) { /* the greeting alone will do */ }
-        remember({ text: 'اكتب سؤالك عن أي شيء في النظام بطريقتك العادية، أو اختر من هذه الأسئلة:', items: items });
+        feel('greeting');
+        remember({ text: 'أهلاً بك! أنا ديڤو، مساعدك الذكي. اسألني عن أي شيء في النظام بطريقتك العادية، أو اختر من هذه الأسئلة:', items: items });
     }
 
     async function talk(promise, q) {
         const wait = el('div', 'asst-msg asst-bot asst-wait', 'لحظة...');
         list.append(wait);
         list.scrollTop = list.scrollHeight;
+        feel('thinking');
+        const seen = new Promise((r) => setTimeout(r, 450));    // long enough to see him think
         let d;
-        try { d = await promise; } catch (e) { d = { text: 'تعذر الاتصال بالنظام. حاول مرة أخرى، أو حدّث الصفحة.' }; }
+        try { d = await promise; } catch (e) { d = { text: 'تعذر الاتصال بالنظام. حاول مرة أخرى، أو حدّث الصفحة.', mood: 'error' }; }
+        await seen;
         wait.remove();
+        feel(moodOf(d));
         remember(d.entry ? { entry: d.entry, q: q } : { text: d.text || '', items: d.items, none: d.none, q: q });
     }
     function openEntry(i) {
@@ -172,6 +215,7 @@
         talk(post(cfg.ask, { text: q }), q);
     });
     $('asst-close').addEventListener('click', () => toggle(false));
+    input.addEventListener('input', () => { if (st.mood === 'sleepy') feel('happy'); });
     $('asst-new').addEventListener('click', () => { st.log = []; list.textContent = ''; start(); });
     document.addEventListener('click', (e) => {
         if (e.target.closest && e.target.closest('[data-assistant-open]')) { e.preventDefault(); toggle(!st.open); }
@@ -219,7 +263,7 @@
     function sayEnded() {
         if (!st.ended) return;
         const t = el('div', 'asst-toast');
-        t.append(el('span', '', 'انتهت خطوات «' + st.ended + '». تأكد من ظهور نتيجتها على الشاشة.'),
+        t.append(tile('celebrating'), el('span', '', 'أحسنت! انتهت خطوات «' + st.ended + '». تأكد من ظهور نتيجتها على الشاشة.'),
             button('', 'اسأل عن شيء آخر', () => { t.remove(); toggle(true); }),
             button('', 'إغلاق', () => t.remove()));
         st.ended = ''; save();
@@ -457,9 +501,12 @@
             note.textContent = '';
             const head = el('div', 'asst-note-head');
             head.append(el('span', '', T.title), el('span', 'asst-count', (T.i + 1) + ' من ' + T.steps.length));
-            note.append(head, el('p', 'asst-note-text', step.note));
-            if (step.warn) note.append(el('p', 'asst-warn', 'انتبه: ' + step.warn));
-            if (step.extra) note.append(el('p', 'asst-extra', step.extra));
+            const body = el('div', 'asst-note-body'), words = el('div');
+            words.append(el('p', 'asst-note-text', step.note));
+            if (step.warn) words.append(el('p', 'asst-warn', 'انتبه: ' + step.warn));
+            if (step.extra) words.append(el('p', 'asst-extra', step.extra));
+            body.append(tile({ msg: 'surprised', missing: 'unsure', lost: 'unsure', waiting: 'thinking' }[mode] || 'explaining'), words);
+            note.append(head, body);
             const acts = el('div', 'asst-note-acts');
             buttons.forEach((b) => acts.append(button(b[2] ? 'asst-link' : 'asst-go', b[0], b[1])));
             if (T.i > 0 && mode === 'step') acts.append(button('asst-link', 'السابق', () => go(T.i - 1)));

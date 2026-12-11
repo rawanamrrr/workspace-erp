@@ -2,13 +2,16 @@
 nothing beyond it ever reaches their browser."""
 import json
 import logging
+import re
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
 
 from accounts.models import Role
-from assistant import access, catalog, rules
+from assistant import access, catalog, rules, views
 from assistant.models import Question
 
 from .test_content import open_for_business
@@ -84,7 +87,7 @@ class AccessTests(TestCase):
     def test_refusal_gives_no_details(self):
         self.client.force_login(self.staff['cashier'])
         d = self.post('ask', text='ازاي اصرف مرتب موظف').json()
-        self.assertEqual(set(d), {'type', 'text'})
+        self.assertEqual(set(d), {'type', 'text', 'mood'})
         self.assertIn('خارج صلاحياتك', d['text'])
 
     def test_optional_steps_beyond_permission_are_dropped(self):
@@ -206,3 +209,25 @@ class MatchingTests(TestCase):
                 kind, got = catalog.ask(self.owner, words)
                 self.assertEqual(kind, 'answer', words)
                 self.assertIn(got, catalog.exact(words), words)
+
+    def test_divo_answers_to_his_name(self):
+        self.client.force_login(self.owner)
+        plain = self.post('ask', text='ازاي احجز غرفة').json()
+        for q in ('يا ديڤو ازاي احجز غرفة', 'ديفو ازاي احجز غرفة', 'ازاي احجز غرفة يا ديفو؟', 'divo ازاي احجز غرفة'):
+            self.assertEqual(self.post('ask', text=q).json(), plain, q)
+        self.assertEqual(self.post('ask', text='ديفو').json()['mood'], 'greeting')
+        for q in ('مين ديڤو', 'مين ديفو؟', 'انت مين', 'اسمك ايه'):
+            self.assertEqual(self.post('ask', text=q).json()['entry']['key'], 'assistant-self', q)
+
+    def test_every_face_has_its_picture(self):
+        root = Path(settings.BASE_DIR) / 'static' / 'assistant'
+        script = (root / 'assistant.js').read_text(encoding='utf-8')
+        faces = set(re.findall(r"(\w+): '", script.split('const SAYS = {')[1].split('};')[0])) | {'celebrating', 'head'}
+        sent = set(re.findall(r"'mood': '(\w+)'", (Path(settings.BASE_DIR) / 'assistant' / 'views.py').read_text(encoding='utf-8')))
+        self.assertGreater(len(faces), 10)
+        self.assertFalse((sent | {row[2] for row in views.SMALL_TALK}) - faces)
+        for face in faces:
+            self.assertTrue((root / 'divo' / (face + '.webp')).is_file(), face)
+
+    def post(self, name, **body):
+        return self.client.post(reverse('assistant:' + name), json.dumps(body), content_type='application/json')
