@@ -8,10 +8,11 @@ from django.test import TestCase
 from django.urls import NoReverseMatch, reverse
 
 from accounts.models import Role
-from assistant import access, catalog
+from assistant import access, catalog, rules
 from assistant.models import Question
 
 from .test_content import open_for_business
+from . import simple
 from .everyday import EVERYDAY
 from .phrases import NONSENSE, phrases
 
@@ -105,6 +106,11 @@ class AccessTests(TestCase):
         self.client.force_login(self.owner)
         self.assertEqual(self.client.get(reverse('assistant:questions')).status_code, 200)
 
+    def test_a_rule_does_not_open_what_the_person_may_not_see(self):
+        for q in ('دخلنا كام النهارده', 'ايراد الشهر كام', 'صافي الربح كام', 'اصرف المرتبات'):
+            kind, got = catalog.ask(self.staff['nothing'], q)
+            self.assertEqual(kind, 'denied', q)
+
 
 class MatchingTests(TestCase):
     @classmethod
@@ -167,6 +173,31 @@ class MatchingTests(TestCase):
             elif not set(got) & set(keys.split()):
                 wrong.append('%s -> %s %s' % (q, kind, got))
         self.assertFalse(wrong, '\n' + '\n'.join(wrong))
+
+    def test_simple_questions_are_answered(self):
+        wrong, asked, straight = [], 0, 0
+        for text in (simple.SIMPLE, simple.FRESH, simple.LAST, simple.BLIND, simple.FINAL,
+                     simple.PLACES, simple.PLACES_BLIND):
+            for q, keys in simple.pairs(text):
+                kind, got = catalog.ask(self.owner, q)
+                got = [got.key] if kind == 'answer' else [e.key for e in got or []]
+                if '-' in keys:
+                    if kind == 'answer' and q != 'الساعة كام':          # small talk, answered before the search
+                        wrong.append('%s -> %s' % (q, got))
+                    continue
+                asked += 1
+                straight += kind == 'answer'
+                if not set(got) & keys:
+                    wrong.append('%s -> %s %s' % (q, kind, got))
+        self.assertFalse(wrong, '\n' + '\n'.join(wrong))
+        self.assertGreater(straight / asked, 0.9)
+
+    def test_the_rules_name_real_entries_and_ideas(self):
+        ideas = set().union(*rules._lexicon().values())
+        for keys, need, never, may in rules._rules():
+            for k in keys:
+                self.assertTrue(k == '~' or k in catalog.entries(), k)
+            self.assertFalse((set().union(*need) | never | may) - ideas, keys)
 
     def test_the_written_wording_finds_its_own_entry(self):
         for e in catalog.entries().values():

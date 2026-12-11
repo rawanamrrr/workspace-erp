@@ -1,5 +1,6 @@
 import json
 import re
+import threading
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -20,6 +21,7 @@ SMALL_TALK = [
     (r'(السلام عليكم|سلام عليكم|سلامو عليكو)', 'وعليكم السلام. اكتب سؤالك، أو اختر من الأسئلة التالية.'),
     (r'(شكرا|متشكر|متشكره|تسلم|تسلمي|thanks|thank you|ميرسي|جزاك الله خيرا?)', 'العفو. أنا هنا إذا احتجت أي شيء آخر.'),
     (r'(اهلا|هاي|هلو|مرحبا|صباح الخير|مساء الخير|hi|hello|ازيك|عامل ايه)', 'أهلاً بك. اكتب سؤالك، أو اختر من الأسئلة التالية.'),
+    (r'الساعه كام', 'الساعة ظاهرة في شريط الجهاز أسفل الشاشة. أما أسئلة النظام فأنا هنا لها.'),
     (r'(تمام|ماشي|اوك|ok|okay|حاضر|خلاص|كويس)', 'تمام. اكتب سؤالك متى احتجت.'),
 ]
 
@@ -59,7 +61,7 @@ def ask(request):
             return JsonResponse({'type': 'say', 'text': reply,
                                  'items': catalog.suggestions(request.user, page, 4)})
 
-    kind, found = catalog.ask(request.user, text)
+    kind, found = catalog.ask(request.user, text, page)
     if kind == 'answer':
         return JsonResponse({'type': 'answer', 'entry': catalog.full(request.user, found)})
     if kind == 'denied':
@@ -78,6 +80,8 @@ def ask(request):
 @login_required
 @require_GET
 def suggest(request):
+    if not catalog.index.cache_info().currsize:      # ready by the time the question is typed
+        threading.Thread(target=catalog.index, daemon=True).start()
     return JsonResponse({'items': catalog.suggestions(request.user, request.GET.get('page', ''))})
 
 

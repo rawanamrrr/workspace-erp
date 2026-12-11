@@ -14,9 +14,9 @@ from django.urls import NoReverseMatch, reverse
 from accounts.permissions import has_permission
 from settings.policies import POLICY_GROUPS, POLICY_REGISTRY
 
-from . import access
+from . import access, rules
 from .lesson import Entry, Step, FILL
-from .text import correct, negated, normalize, phrase_key, plain_words, tokens
+from .text import BUTTON, GO, LOST, SCREEN, correct, name_key, name_keys, near, negated, normalize, phrase_key, plain_words, tokens
 
 SURE, MAYBE = 0.60, 0.33      # score needed to answer outright / to offer as «هل تقصد؟»
 CLEAR_LEAD = 0.07             # and how far ahead of the next one it must be
@@ -45,17 +45,17 @@ def _settings():
 
 @lru_cache(maxsize=1)
 def entries():
-    from .content import facts, lessons_business, lessons_stock, lessons_workspace, pages
-    from .content.more_words import more
+    from .content import buttons, facts, lessons_business, lessons_stock, lessons_workspace, more_words, page_words, pages
     out = {}
     for source in (lessons_workspace.LESSONS, lessons_business.LESSONS, lessons_stock.LESSONS,
-                   facts.FACTS, pages.PAGES, _settings()):
+                   facts.FACTS, pages.PAGES, _settings(), buttons.own()):
         for e in source:
             if e.key in out:
                 raise ValueError('assistant: duplicate key %r' % e.key)
             out[e.key] = e
-    for key, asks in more().items():
-        out[key] = replace(out[key], ask=tuple(dict.fromkeys(out[key].ask + tuple(asks))))
+    for source in (more_words.more(), page_words.more(), buttons.names()):
+        for key, asks in source.items():
+            out[key] = replace(out[key], ask=tuple(dict.fromkeys(out[key].ask + tuple(asks))))
     return out
 
 
@@ -63,7 +63,7 @@ class Index:
     def __init__(self, items):
         self.items = list(items)
         self.phrases, self.titles, self.body = {}, {}, {}
-        self.exact, self.wording = {}, {}
+        self.exact, self.wording, self.names, self.ideas = {}, {}, {}, {}
         seen = Counter()
         for e in self.items:
             phrases = [tokens(p) for p in (e.title,) + tuple(e.ask)]
@@ -71,6 +71,10 @@ class Index:
             self.titles[e.key] = set(phrases[0])
             self.wording[e.key] = [plain_words(p) for p in (e.title,) + tuple(e.ask)]
             for p in (e.title,) + tuple(e.ask):
+                named = self.names.setdefault(name_key(p), [])
+                if e not in named and not any(x in ' %s ' % normalize(p) for x in LOST):
+                    named.append(e)
+                    self.ideas.setdefault(frozenset(tokens(' '.join(name_key(p)))), []).append(e)
                 for k in {normalize(p), phrase_key(p)}:
                     same = self.exact.setdefault(k, [])
                     if e not in same:
@@ -195,13 +199,64 @@ def search(raw, limit=8):
 ORDER = ('custom', 'lesson', 'fact', 'fix', 'page', 'setting')
 
 
-def exact(raw):
+def exact(raw, page=''):
+    """The entries written under these very words, the likeliest first."""
     for e in _custom():
         if phrase_key(e.title) == phrase_key(raw):
             return [e]
     known = index().exact
-    same = known.get(normalize(raw)) or known.get(phrase_key(raw)) or []
-    return sorted(same, key=lambda e: ORDER.index(e.kind))
+    return _likeliest(known.get(normalize(raw)) or known.get(phrase_key(raw)) or [], raw, page)
+
+
+def _likeliest(same, raw, page):
+    """One wording, several entries: a word on a button of the screen in front of them comes
+    first, then the one written exactly so, then by kind."""
+    plain, words = normalize(raw), set(normalize(raw).split())
+    screen, button = bool(words & (SCREEN | GO)), bool(words & BUTTON)
+
+    def rank(e):
+        return (bool(screen) and e.kind != 'page',
+                not (page and page in pages_of(e.page)) if button or len(words) < 3 else False,
+                plain not in {normalize(a) for a in (e.title,) + tuple(e.ask)},
+                ORDER.index(e.kind))
+    return sorted(same, key=rank)
+
+
+def named(raw, page=''):
+    """The button, screen or job this names and nothing more, however it is asked about; one
+    word of it may be slightly mistyped."""
+    names, keys = index().names, name_keys(raw)
+    if not keys:
+        return []
+    key, same = keys[0], next((names[k] for k in keys if k in names), None)
+    if not same and set(normalize(raw).split()) & BUTTON:
+        # «زرار الغاء بيمسح الفاتورة»: the button's name, then something more about it;
+        # «زرار التعديل اليدوي»: the beginning of a longer name.
+        for n in range(len(key) - 1, 0, -1):
+            if key[:n] in names:
+                same = names[key[:n]]
+                break
+        else:
+            longer = {e.key: e for k, found in names.items() if len(key) > 1 and k[:len(key)] == key for e in found}
+            same = list(longer.values()) if len(longer) == 1 else None
+    if not same:
+        about = set(normalize(raw).split()) & (BUTTON | SCREEN)
+        if len(key) < 2 and not about:
+            return []
+        close = []
+        for k, found in names.items():
+            if len(k) == len(key):
+                off = [(a, b) for a, b in zip(key, k) if a != b]
+                if len(off) == 1 and not off[0][0].isdigit() and near(*off[0]) and not _known_word(off[0][0]):
+                    close += found
+        same = close if len({e.key for e in close}) == 1 else None
+    if not same and set(normalize(raw).split()) & (BUTTON | SCREEN | GO):
+        # The same ideas in other words: «صفحة الكوبونات» for «أكواد الخصم».
+        alike = {e.key: e for k in keys for e in index().ideas.get(frozenset(tokens(' '.join(k))), [])}
+        wanted = [e for e in alike.values() if e.kind == 'page' or e.key.startswith('btn:')] \
+            if not set(normalize(raw).split()) & BUTTON else list(alike.values())
+        same = wanted if len(wanted) == 1 else None
+    return _likeliest(same or [], raw, page)
 
 
 def is_plain(raw, score, e):
@@ -211,13 +266,34 @@ def is_plain(raw, score, e):
     return alike >= 0.6 or (alike >= 0.5 and score >= 0.75)
 
 
-def ask(user, raw):
+def _known_word(word):
+    """Does the catalogue speak of this very word (or of the idea it stands for)?"""
+    return any(t in index().idf for t in tokens(word))
+
+
+def ask(user, raw, page=''):
     """('answer', entry) | ('choose', [entries]) | ('denied', None) | ('unknown', [near ones])"""
-    same = exact(raw)
+    same = exact(raw, page)
+    if not same and set(normalize(raw).split()) & (BUTTON | SCREEN | GO):
+        same = named(raw, page)
     if same:                  # asked in the very words it is written under
         mine = [e for e in same if can_see(user, e)]
         return ('answer', mine[0]) if mine else ('denied', None)
+    keys, sure = rules.match(raw, _known_word)
+    if not (keys and sure):
+        same = [e for e in named(raw, page) if can_see(user, e)]
+        if same:
+            return 'answer', same[0]
+    ruled = [entries()[k] for k in keys or ()]
+    meant = [e for e in ruled if can_see(user, e)]
+    if ruled and not meant:
+        return 'denied', None
+    if meant and sure:
+        return 'answer', meant[0]
     found = search(raw, limit=30)
+    if meant:                 # understood in part: offered first, with the nearest others
+        others = [e for s, e in found if s >= MAYBE and can_see(user, e) and e not in meant]
+        return 'choose', (meant[:2] + others)[:5]
     mine = [(s, e) for s, e in found if can_see(user, e)]
     top = found[0][0] if found else 0
     best = mine[0][0] if mine else 0
@@ -226,6 +302,10 @@ def ask(user, raw):
     maybe = [e for s, e in mine if s >= MAYBE]
     if maybe:
         close = [e for s, e in mine if s >= best - CLEAR_LEAD and s >= SURE]
+        # Being shown a screen costs nothing, so «فين…» needs less certainty than «ازاي…».
+        if best >= 0.7 and mine[0][1].kind == 'page' and set(normalize(raw).split()) & (SCREEN | GO) \
+                and (len(mine) == 1 or mine[1][0] <= best - CLEAR_LEAD):
+            return 'answer', mine[0][1]
         if best >= SURE and is_plain(raw, best, mine[0][1]) and (len(close) == 1 or best >= 0.9):
             return 'answer', mine[0][1]
         return 'choose', maybe[:5]

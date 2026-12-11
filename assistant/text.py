@@ -55,7 +55,7 @@ SYNONYMS = '''
 كاشير الكاشير pos نقطه_البيع نقطه_بيع شاشه_البيع
 بيع ابيع يبيع نبيع مبيعات بيعه sales sell المباعه مباعه مبيع
 شراء اشتري يشتري مشتريات شرا purchase نشتري
-ورديه شيفت ورديات شيفتات shift
+ورديه وريده وردييه شفت شيفت ورديات شيفتات shift
 فتح افتح يفتح نفتح open تفتح
 اغلاق اقفل قفل تقفيل اغلق يقفل اقفال close تسكير
 درج الدرج درج_الكاشير drawer
@@ -100,7 +100,7 @@ SYNONYMS = '''
 اسم name تسميه
 مرتجع مرتجعات ارجاع رجع يرجع استرجاع استرداد refund return ارجع
 الغاء لغي لغوا لغت الغوا الغي يلغي كنسل cancel الغا ملغي ملغاه ملغيه
-حذف احذف امسح مسح يمسح delete شيل اشيل ازاله
+حذف احذف حزف احزف يحزف امسح مسح يمسح delete شيل اشيل ازاله
 تعديل اتغير اتغيرت اعدل يعدل تغيير اغير يغير غير_السعر عدل edit change بدل تبديل
 اضافه اضيف يضيف ضيف جديد جديده add انشاء انشي اسجل تسجيل سجل_جديد new
 بحث ابحث دور_علي الاقي search ادور القي الاقيه
@@ -157,6 +157,9 @@ SYNONYMS = '''
 قيد قيود يوميه
 قديم_الفاتوره سجل سجلات history تاريخ ارشيف
 مستلم الباقي فكه
+سياره عربيه عربيات
+صلاه مصلي
+ماتش مباراه دوري
 '''
 
 _PREFIX = ('وال', 'فال', 'بال', 'كال', 'لل', 'ال')
@@ -270,14 +273,68 @@ def phrase_key(text):
     return ' '.join(w for w in words if w not in _FRAME) or ' '.join(words)
 
 
+# …and how a button or a screen is asked about: «زرار التصفية بيعمل ايه»، «فين صفحة الموردين».
+BUTTON, SCREEN = _words('زر زرار الزر الزرار زراير الزراير button كلمه علامه مكتوب'), _words('صفحه الصفحه شاشه الشاشه page قايمه القايمه قسم القسم')
+_ABOUT = _FRAME | BUTTON | SCREEN | _words('''بيعمل بتعمل يعمل تعمل بيعملوا فايده فايدته فايدتها لازمه لازمته لازمتها وظيفه وظيفته يعني معني معناه معناها
+ الاقي الاقيه الاقيها القي مكان مكانه مكانها وديني افتحلي هاتلي اوصل ادوس اضغط دوس فين وين اين منين بتاع بتاعت اللي ده دي دا استخدم بستخدم نستخدم
+ استخدمه استخدمها استعمل اشوف شوف نشوف اشوفها اعرض بيفيد موجود موجوده موجودين عليه عليها فيه فيها امتي ليه هنا بعرف اعرف افهم فهمني احكيلي عن بخصوص واللي بيظهر بتظهر لايه بايه بالظبط لزومه لزمته نفسه بتاعتنا بتاعي عندنا عندي طلعلي ظهرلي قدامي'''.replace('\n', ' '))
+
+
+def bare(word):
+    """A word without ال and what is joined before it."""
+    for p in ('وال', 'بال', 'فال', 'لال', 'لل', 'ال'):
+        if word.startswith(p) and len(word) - len(p) >= 2:
+            return word[len(p):]
+    return word
+
+
+# «وديني على»، «اوصل لـ»، «عايز اشوف»: they want to be taken to it.
+GO = _words('فين وين منين وديني افتحلي هاتلي اوصل اشوف نشوف لاقي لاقيه اعرض')
+LOST = (' مش لاقي ', ' مش لاقيه ', ' مش لاقيها ', ' مش عارف ', ' مش فاهم ', ' مش فاهمه ', ' مش عارفه ')
+
+
+def _cuts(text):
+    s = ' %s ' % normalize(text)
+    for lost in LOST:
+        s = s.replace(lost, ' ')
+    words = s.split()
+    return tuple(tuple(bare(w) for w in words if w not in drop) for drop in (_ABOUT, _ABOUT - SCREEN, ()) )
+
+
+def name_key(text):
+    """What is left of the question when only the thing it names is kept."""
+    return next(k for k in _cuts(text) if k or not normalize(text))
+
+
+def name_keys(text):
+    """name_key, and what it may be without the «ل» joined to it: «اوصل للخزنة»."""
+    out = [name_key(text)]
+    m = re.search(r' اوصل (ل+)(?=\S\S)', ' ' + normalize(text))
+    if m:
+        s = ' ' + normalize(text)
+        for n in range(len(m[1]), 0, -1):
+            out.append(name_key(s[:m.start(1)] + s[m.start(1) + n:]))
+    return [k for k in dict.fromkeys(out) if k]
+
+
 def negated(word):
     return len(word) >= 5 and word.startswith('م') and word.endswith('ش')
 
 
+# Letters typed for one another.
+LOOKALIKE = [set(s) for s in ('جحخ', 'دذز', 'سشص', 'صض', 'طظت', 'تث', 'قفغ', 'عغ', 'كق')]
+
+
 def near(a, b):
     """Are these the same word with a slip of the finger? (one edit, two for long words)"""
-    if len(a) == len(b) == 3:
-        return a != b and sorted(a) == sorted(b)        # «حزج» / «حجز»
+    if min(len(a), len(b)) < 5:
+        # Short words have too many neighbours («حمام» / «تمام»): only swapped letters
+        # («حزج» / «حجز») or a letter struck twice («طلبب» / «طلب»).
+        return a != b and min(len(a), len(b)) >= 3 and (
+            len(a) == len(b) and a[0] == b[0] and sorted(a) == sorted(b)
+            or len(a) == len(b) == 4 and any({x, y} <= s for x, y in zip(a, b) if x != y for s in LOOKALIKE)
+            and sum(x != y for x, y in zip(a, b)) == 1
+            or re.sub(r'(.)\1+', r'\1', a) == re.sub(r'(.)\1+', r'\1', b))
     limit = 2 if min(len(a), len(b)) >= 7 else 1
     if abs(len(a) - len(b)) > limit or min(len(a), len(b)) < 4:
         return False

@@ -153,6 +153,20 @@
         color: white;
         box-shadow: 0 4px 12px rgba(99, 102, 241, 0.2);
     }
+
+    /* One row on a computer screen: everything in the bar shrinks together with the window. */
+    @media (min-width: 1280px) {
+        .dash-now { display: none; }
+        .dash-bar { flex: 0 1 auto; width: auto; min-width: 0; flex-wrap: nowrap; gap: clamp(4px, .5vw, 10px); }
+        .dash-bar > * { flex-shrink: 0; }
+        .dash-bar > a { padding: 10px clamp(7px, .75vw, 16px); gap: clamp(4px, .4vw, 8px); font-size: clamp(11px, .85vw, 14px); }
+        .dash-bar > div button { padding-inline: clamp(5px, .6vw, 12px); }
+        .dash-bar > form { flex-wrap: nowrap; gap: clamp(3px, .4vw, 8px); padding-inline: clamp(6px, .6vw, 12px); }
+        .dash-bar > form > i { display: none; }
+        .dash-bar > form input[type="date"] { width: clamp(92px, 7.2vw, 112px); font-size: clamp(11px, .85vw, 14px); }
+        .dash-bar > form select { width: clamp(88px, 7.5vw, 144px); font-size: clamp(11px, .85vw, 14px); }
+        .dash-bar > form button { white-space: nowrap; }
+    }
 </style>
 
 <div class="space-y-7" dir="rtl">
@@ -167,7 +181,7 @@
                 <h1 class="text-2xl font-black text-gray-900">لوحة التحكم</h1>
             </div>
             <p class="text-gray-400 text-sm mr-14 whitespace-nowrap">
-                مساحة العمل الآن
+                <span{% if date_from or date_to or selected_shift %} class="dash-now"{% endif %}>مساحة العمل الآن</span>
                 {% if date_from or date_to or selected_shift %}
                 <span class="date-pill mr-2">
                     <i class="fas fa-calendar-alt text-[10px]"></i>
@@ -180,7 +194,7 @@
             </p>
         </div>
 
-        <div class="flex flex-wrap justify-start items-center gap-3 w-full xl:w-auto min-w-0">
+        <div class="dash-bar flex flex-wrap justify-start items-center gap-3 w-full xl:w-auto min-w-0">
             <!-- Quick Date Ranges -->
             <div class="flex items-center gap-1 bg-gray-100/80 p-1 rounded-2xl border border-gray-200 no-print self-center">
                 <button type="button" onclick="setRange('today')" class="px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition-all hover:bg-white hover:shadow text-gray-600 hover:text-indigo-600" id="btn-today">اليوم</button>
@@ -238,6 +252,22 @@
             </a>
         </div>
     </div>
+    <script>
+    // Long names, chosen dates or a narrow window: shrink the bar a little rather than cut or wrap it.
+    (function () {
+        const bar = document.querySelector('.dash-bar');
+        function fit() {
+            bar.style.zoom = '';
+            if (!window.matchMedia('(min-width: 1280px)').matches) return;
+            for (let z = 0.98; z >= 0.7 && bar.scrollWidth > bar.clientWidth + 1; z -= 0.02) bar.style.zoom = z;
+        }
+        let timer;
+        window.addEventListener('resize', () => { clearTimeout(timer); timer = setTimeout(fit, 250); });
+        fit();
+        if (document.fonts) document.fonts.ready.then(fit);
+        window.addEventListener('load', fit);
+    })();
+    </script>
 
     {% if ws and ws.has_spaces %}
     <!-- ===== WORKSPACE NOW: who is inside, how full, bookings, memberships ===== -->
