@@ -4803,7 +4803,7 @@
             renderCart();
 
             // Reset Customer
-            selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي (قطاعي)', '', 0);
+            selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي', '', 0);
 
             // Back to this cashier's default order mode for the next order.
             setOrderMode(defaultOrderMode());
@@ -4973,7 +4973,7 @@
                     if (customerId) {
                         selectCustomer(customerId, draft.customer_type || 'retail', draft.customer_name || 'عميل', draft.customer_address || '');
                     } else {
-                        selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي (قطاعي)', '', 0);
+                        selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي', '', 0);
                     }
 
                     const wh = document.getElementById('warehouseSelect');
@@ -5560,7 +5560,7 @@
         // --- Edit Mode Initialization ---
         function initEditMode() {
             if (!editingOrderData || typeof editingOrderData === 'undefined' || !editingOrderData.id) {
-                selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي (قطاعي)', '', 0);
+                selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي', '', 0);
                 return;
             }
 
@@ -5594,7 +5594,7 @@
                     ''
                 );
             } else {
-                selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي (قطاعي)', '', 0);
+                selectCustomer('', (POS_POLICIES.defaultPriceTier || 'retail'),'عميل نقدي', '', 0);
             }
 
             // 3. Load Extra Costs & Notes

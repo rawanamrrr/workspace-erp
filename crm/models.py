@@ -90,7 +90,8 @@ class Customer(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.first_name} {self.last_name} ({self.get_customer_type_display()})"
+        # just the name: the workspace has no retail / wholesale customer types to tell apart
+        return f"{self.first_name} {self.last_name}".strip()
 
     # --- التحليلات المالية ---
 

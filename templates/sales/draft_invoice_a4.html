@@ -93,7 +93,7 @@
                 <div><strong>المسودة:</strong> {{ draft.name }}</div>
                 <div><strong>التاريخ:</strong> {{ draft.updated_at|date:"Y-m-d H:i" }}</div>
                 <div><strong>الكاشير:</strong> {{ draft.user.username }}</div>
-                <div><strong>العميل:</strong> {% if draft.customer %}{{ draft.customer.first_name }} {{ draft.customer.last_name }}{% else %}عميل نقدي (قطاعي){% endif %}</div>
+                <div><strong>العميل:</strong> {% if draft.customer %}{{ draft.customer.first_name }} {{ draft.customer.last_name }}{% else %}عميل نقدي{% endif %}</div>
             </div>
         </div>
 
