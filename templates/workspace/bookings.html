@@ -1010,6 +1010,19 @@
                     d.spaces.forEach((sp) => { live[String(sp.id)] = {used: sp.used, state: sp.state, sessions: sp.sessions}; });
                     this.live = live; this.liveAt = Date.now();
                 } catch (e) { /* keep the last picture */ }
+                // Bookings made on another device, and a shift opened elsewhere.
+                try {
+                    const r2 = await fetch(this.dateUrl(P.day) + '&live=1', {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d2 = await r2.json();
+                    if (d2.status !== 'ok') return;
+                    this.bookings = d2.bookings; this.upcoming = d2.upcoming;
+                    if (d2.shift_open !== P.shift_open) {
+                        P.shift_open = d2.shift_open;
+                        // the shift bar on top is drawn by the server: redraw when nothing is open
+                        // (a picked place is kept: dateUrl carries it; nothing typed or open is lost)
+                        if (!this.bill.open && !this.f.name && !this.f.id && !this.f.customer) window.location.href = this.dateUrl(P.day);
+                    }
+                } catch (e) { /* keep the last picture */ }
             },
 
             /* ── free / busy for bookings ── */
@@ -1269,7 +1282,10 @@
             },
             async openBill(s) {
                 this.bill = Object.assign(newBill(), {open: true, loading: true, s});
-                if (this.menu === null && CAN.cafe) {
+                // Fresh every time a bill opens (the screen stays open all day): an item added to
+                // the menu shows here at once, as it does at the cashier. The last list stays on
+                // screen while the new one loads.
+                if (CAN.cafe) {
                     fetch("{% url 'workspace:cafe_menu' %}", {headers: {'X-Requested-With': 'XMLHttpRequest'}})
                         .then((r) => r.json()).then((d) => { this.menu = d.status === 'ok' ? d.items : []; }).catch(() => { this.menu = []; });
                 }

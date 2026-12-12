@@ -752,13 +752,17 @@ def cafe_menu(request):
     from restaurant.services import build_modifier_map
     choices = build_modifier_map()   # sugar level, extras… per product
     items = []
-    for p in (Product.objects.filter(is_active=True, category__is_active=True)
+    # Same items the cashier screen sells: every active product that is not a raw material,
+    # with or without a category (requiring an active category hid items the cashier showed).
+    from .services import SERVICE_CATEGORY_NAME
+    for p in (Product.objects.filter(is_active=True, is_raw_material=False)
+              .exclude(category__name=SERVICE_CATEGORY_NAME)
               .select_related('category').prefetch_related('variants').order_by('category__name', 'name')):
         sizes = ([{'id': v.id, 'label': v.label, 'price': float(v.price)}
                   for v in p.variants.all() if v.is_active and v.color == '']
                  if p.has_variants else [])
         items.append({'id': p.pk, 'name': p.name, 'price': float(p.price_retail or 0),
-                      'cat': p.category.name, 'sizes': sizes, 'groups': choices.get(p.pk, [])})
+                      'cat': p.category.name if p.category_id else 'بدون قسم', 'sizes': sizes, 'groups': choices.get(p.pk, [])})
     return _ok(items=items)
 
 
@@ -873,6 +877,12 @@ def bookings(request):
     from sales.utils import get_active_shift
     from accounts.permissions import cashier_can_open_shift, cashier_can_close_shift
     shift = get_active_shift()
+    if request.GET.get('live') == '1':
+        # The screen stays open all day: every refresh also brings bookings made on another
+        # device and whether a shift was opened elsewhere, not only who is inside.
+        return _ok(shift_open=shift is not None,
+                   bookings=[_booking_json(b) for b in day_bookings],
+                   upcoming=[_booking_json(b) for b in upcoming])
     return render(request, 'workspace/bookings.html', {
         'day': day, 'today': today, 'has_spaces': bool(spaces),
         'shift': shift,

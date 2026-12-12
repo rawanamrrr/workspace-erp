@@ -123,3 +123,53 @@ class ReportsAddUpInTheDatabaseTests(CafeReportsCountBothScreensTests):
         r = self.page('order_report')
         self.assertEqual(r.context['count'], 2)
         self.assertFalse(r.context['rows_cut'])
+
+
+class ReceptionMenuMatchesCashierTests(AccountingTestBase):
+    """An item added to the menu shows at the reception exactly as at the cashier: with no
+    category, or in a category switched off — but never a raw material or a time line."""
+
+    def test_same_items_as_the_cashier(self):
+        from products.models import Category, Product
+        off = Category.objects.create(name='Off section', is_active=False)
+        Product.objects.create(name='No section tea', price_retail=10, cost_price=2, sku='T-NOCAT')
+        Product.objects.create(name='Off section cake', price_retail=20, cost_price=5, sku='T-OFF', category=off)
+        Product.objects.create(name='Raw sugar', price_retail=1, cost_price=1, sku='T-RAW', is_raw_material=True)
+        self.client.force_login(self.owner)
+        names = {i['name'] for i in self.client.get(reverse('workspace:cafe_menu'),
+                 HTTP_X_REQUESTED_WITH='XMLHttpRequest').json()['items']}
+        self.assertTrue({'No section tea', 'Off section cake', 'Coffee'} <= names, names)
+        self.assertNotIn('Raw sugar', names)
+        self.assertFalse(any(n.startswith('وقت') for n in names), names)
+
+
+class OpenCashierScreenSeesChangesTests(AccountingTestBase):
+    """The fingerprint an open cashier screen checks changes when the menu or the customer
+    list changes, and NOT on an ordinary sale (stock moving)."""
+
+    def stamp(self):
+        return self.client.get(reverse('menu_stamp_api')).json()['stamp']
+
+    def test_changes_with_menu_and_customers_not_with_sales(self):
+        self.client.force_login(self.owner)
+        first = self.stamp()
+        self.assertIn(first, self.client.get(reverse('pos_view')).content.decode())
+        self.coffee.stock_quantity = (self.coffee.stock_quantity or 0) + 5
+        self.coffee.save()                       # stock moved, nothing on screen changed
+        self.assertEqual(self.stamp(), first)
+        self.coffee.price_retail = 99
+        self.coffee.save()
+        second = self.stamp()
+        self.assertNotEqual(second, first)
+        from crm.models import Customer
+        Customer.objects.create(first_name='New', phone='01099999999')
+        self.assertNotEqual(self.stamp(), second)
+
+    def test_reception_refresh_brings_bookings_and_shift(self):
+        self.client.force_login(self.owner)
+        d = self.client.get(reverse('workspace:bookings') + '?live=1',
+                            HTTP_X_REQUESTED_WITH='XMLHttpRequest').json()
+        self.assertEqual(d['status'], 'ok')
+        self.assertIn('bookings', d)
+        self.assertIn('upcoming', d)
+        self.assertIn('shift_open', d)

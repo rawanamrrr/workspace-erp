@@ -1494,6 +1494,21 @@
         const rawOrderData = document.getElementById('editing-order-data').textContent.trim();
         const editingOrderData = rawOrderData && rawOrderData !== 'null' ? JSON.parse(rawOrderData) : null;
         let cart = [];
+        // The menu is drawn once when this screen opens, and the screen stays open all day:
+        // check every minute whether an item, price or section changed, and reload when the
+        // cart is empty (never in the middle of an order) so new items and prices show at once.
+        (function () {
+            let stamp = '{{ menu_stamp }}';
+            setInterval(async () => {
+                try {
+                    const r = await fetch("{% url 'menu_stamp_api' %}", {headers: {'X-Requested-With': 'XMLHttpRequest'}});
+                    const d = await r.json();
+                    if (d.status !== 'ok' || d.stamp === stamp) return;
+                    const busy = cart.length > 0 || document.querySelector('.swal2-container');
+                    if (!busy) window.location.reload();
+                } catch (e) { /* offline for a moment: try again next minute */ }
+            }, 60000);
+        })();
         // Layer-2 store policies (ثوابت النظام) exposed to the cashier UI.
         const POS_POLICIES = {
             defaultPriceTier: "{{ policies.sales.default_price_tier|default:'retail' }}",

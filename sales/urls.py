@@ -53,6 +53,7 @@ urlpatterns = [
     # AJAX APIs
     path('api/create-customer/', views.create_customer_ajax, name='create_customer_ajax'),
     path('api/submit-order/', views.submit_order_ajax, name='submit_order_ajax'),
+    path('api/menu-stamp/', views.menu_stamp_api, name='menu_stamp_api'),
     path('api/check-recipe-stock/', views.api_check_recipe_stock, name='api_check_recipe_stock'),
     path('api/delete-order/', views.delete_order_ajax, name='delete_order_ajax'),
     path('api/edit-order/', views.edit_order_ajax, name='edit_order_ajax'),

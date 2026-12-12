@@ -863,7 +863,7 @@ class SavedOrderItem(models.Model):
     def __str__(self):
         return f"{self.product_id} x{self.quantity}"
 
-
+
 # ── Report helpers: add up many invoices in the database instead of loading each one ──
 # A year of a busy shop is ~100k invoices and ~300k lines; building a Python object for
 # each one made the profit / analytics / dashboard pages take minutes and stall every
@@ -918,3 +918,25 @@ def orders_vat_total(orders, included_only=False):
         else:
             total_tax += vat or Decimal('0')
     return total_tax
+
+
+def menu_stamp():
+    """A short fingerprint of what the selling screens show: items (name, price, on/off,
+    section), their sizes, the sections and the choice groups. An open cashier screen compares it now and then
+    and reloads when the menu changed, so it never keeps selling at a price that was changed."""
+    import hashlib
+    from products.models import Category, Product, ProductVariant
+    h = hashlib.md5()
+    for qs, fields in ((Product.objects.order_by('pk'), ('pk', 'name', 'price_retail', 'is_active', 'is_raw_material', 'category_id')),
+                       (ProductVariant.objects.order_by('pk'), ('pk', 'product_id', 'price_override', 'is_active', 'size_id')),
+                       (Category.objects.order_by('pk'), ('pk', 'name', 'is_active'))):
+        for row in qs.values_list(*fields):
+            h.update(repr(row).encode('utf8'))
+    # the choice groups (sugar level, extras…) exactly as both screens receive them
+    from restaurant.services import build_modifier_map
+    h.update(repr(sorted(build_modifier_map().items())).encode('utf8'))
+    # a customer added on another screen (e.g. the reception) joins the cashier's list too
+    from django.db.models import Count, Max
+    from crm.models import Customer
+    h.update(repr(Customer.objects.aggregate(n=Count('id'), last=Max('id'))).encode('utf8'))
+    return h.hexdigest()[:16]

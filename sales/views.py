@@ -206,6 +206,7 @@ def pos_view(request):
     # dropdown can never drift from the balance the CRM profile page shows — it just does
     # it for everyone in 3 queries instead of 4 per customer.
     from crm.models import Customer as _Customer
+    from .models import menu_stamp
     _ctype_labels = dict(_Customer.CUSTOMER_TYPES)
     customer_balances = {cid: round(float(bal), 2)
                          for cid, bal in _Customer.balances_for(customers).items()}
@@ -360,6 +361,7 @@ def pos_view(request):
         'all_products': all_active_products, # For transfer/movement product pickers
         'customers': customers,
         'customer_balances': customer_balances,
+        'menu_stamp': menu_stamp(),
         # Compact rows the page turns into the customer picker in the browser. Writing a
         # full HTML block per customer made the page ~7 MB and ~4 s to build once a shop
         # had a few thousand customers (and slower still while other devices worked).
@@ -2985,3 +2987,10 @@ def order_einvoice_json(request, pk):
                         content_type='application/json; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="einvoice_{order.id}.json"'
     return resp
+
+
+@login_required
+def menu_stamp_api(request):
+    """The menu fingerprint an open cashier screen checks every minute (see menu_stamp)."""
+    from .models import menu_stamp
+    return JsonResponse({'status': 'ok', 'stamp': menu_stamp()})
