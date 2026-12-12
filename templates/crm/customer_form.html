@@ -39,14 +39,8 @@
                     </div>
                 </div>
 
-                <!-- Customer Type (تمت إضافته لإصلاح المشكلة) -->
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">نوع العميل</label>
-                    {{ form.customer_type }}
-                    {% if form.customer_type.errors %}
-                    <p class="text-red-500 text-xs mt-1 font-semibold">{{ form.customer_type.errors.0 }}</p>
-                    {% endif %}
-                </div>
+                {# no customer type in the workspace (no retail / wholesale): kept as a hidden field #}
+                {{ form.customer_type }}
 
                 <!-- Phone -->
                 <div>

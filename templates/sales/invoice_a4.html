@@ -563,8 +563,7 @@
                             </td>
                             <td class="font-bold text-right">{{ row.product_name }}
                                 {% if row.variant_label %}<span style="font-size:11px;color:#4f46e5;display:block">{{ row.variant_label }}</span>{% endif %}
-                                {% if row.price_tier == 'semi_wholesale' %}<span style="font-size:11px;color:#d97706;font-weight:bold;display:block">سعر نص جملة</span>
-                                {% elif row.price_tier == 'wholesale' %}<span style="font-size:11px;color:#9333ea;font-weight:bold;display:block">سعر جملة</span>{% endif %}
+                                {% if row.time_lines %}<span style="font-size:11px;color:#374151;font-weight:normal;display:block">{{ row.time_lines|join:" · " }}</span>{% endif %}
                                 {% if row.is_oversold and can_view_profit %}<span style="font-size:11px;color:#dc2626;font-weight:bold;display:block">⚠ تجاوز المخزون المتاح (نقص: {{ row.shortfall_qty|floatformat:-2 }})</span>{% endif %}
                                 {% if row.serial_number %}<span style="font-size:11px;color:#475569;display:block;direction:ltr">S/N: {{ row.serial_number }}{% if row.warranty_months %} — ضمان {{ row.warranty_months }} ش{% endif %}</span>{% endif %}
                             </td>

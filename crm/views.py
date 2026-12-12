@@ -54,14 +54,13 @@ class CustomerListView(ListView):
         wb = Workbook()
         ws = wb.active
         ws.title = "Customers"
-        ws.append(['الاسم الأول', 'الاسم الثاني', 'الهاتف', 'العنوان', 'نوع العميل', 'تاريخ الإضافة', 'الرصيد'])
+        ws.append(['الاسم الأول', 'الاسم الثاني', 'الهاتف', 'العنوان', 'تاريخ الإضافة', 'الرصيد'])
         for cust in queryset:
             ws.append([
                 cust.first_name,
                 cust.last_name,
                 cust.phone,
                 cust.address or '',
-                cust.get_customer_type_display(),
                 cust.created_at.strftime('%Y-%m-%d'),
                 float(cust.calculated_balance or 0),
             ])

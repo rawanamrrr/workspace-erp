@@ -173,3 +173,20 @@ class OpenCashierScreenSeesChangesTests(AccountingTestBase):
         self.assertIn('bookings', d)
         self.assertIn('upcoming', d)
         self.assertIn('shift_open', d)
+
+
+class ServicesSectionItemsTests(AccountingTestBase):
+    """An item staff put in «خدمات مساحة العمل» (printing…) shows at the reception, but the
+    system's own time / package / deposit lines in that section never do."""
+
+    def test_staff_item_in_services_section_shows(self):
+        from products.models import Product
+        from workspace.services import _service_category, time_product
+        time_product('shared')
+        Product.objects.create(name='Printing', price_retail=5, cost_price=1, sku='PRN-1',
+                               category=_service_category())
+        self.client.force_login(self.owner)
+        names = {i['name'] for i in self.client.get(reverse('workspace:cafe_menu'),
+                 HTTP_X_REQUESTED_WITH='XMLHttpRequest').json()['items']}
+        self.assertIn('Printing', names)
+        self.assertFalse(any(n.startswith('وقت') for n in names), names)

@@ -434,7 +434,10 @@ class Order(models.Model):
         for item in self.items.all():
             if item.is_void:
                 continue
-            key = (item.product_id, item.variant_id, item.base_price, item.price_tier, item.serial_number, item.id if item.serial_number else None)
+            # a visit's time line carries how long they stayed (its note): print it, and never
+            # merge two such lines with different times
+            time_note = item.note if item.product and (item.product.sku or '').startswith('WS-TIME') else ''
+            key = (item.product_id, item.variant_id, item.base_price, item.price_tier, item.serial_number, item.id if item.serial_number else None, time_note)
             if key not in groups:
                 groups[key] = {
                     'product_name': item.product.name if item.product else '',
@@ -450,6 +453,9 @@ class Order(models.Model):
                     'serial_number': item.serial_number,
                     'warranty_months': item.product.warranty_months if item.product else None,
                     'sku': item.product.sku if item.product else '',
+                    # one short line per piece («Room — 1:48 س (من … إلى …)»), so it
+                    # reads well on narrow receipt paper
+                    'time_lines': [x.strip() for x in time_note.replace(' (', ' — (').split(' — ') if x.strip()],
                 }
                 order_index.append(key)
             g = groups[key]

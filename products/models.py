@@ -533,7 +533,7 @@ class Product(models.Model):
 
     # Pricing Tiers
     cost_price = models.DecimalField(max_digits=10, decimal_places=2, help_text="سعر الشراء من المورد", verbose_name="سعر التكلفة")
-    price_retail = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="سعر قطاعي")
+    price_retail = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="سعر البيع")
     # 0 = not sold at this tier (falls back to price_retail — see products.pricing.tier_price).
     price_semi_wholesale = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'), blank=True, verbose_name="سعر نص جملة")
     price_wholesale = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'), blank=True, verbose_name="سعر جملة")
@@ -1068,7 +1068,7 @@ class PurchaseOrderItem(models.Model):
 
 class ProductCosting(models.Model):
     COSTING_MODES = [
-        ('RETAIL', 'شراء (قطاعي)'),
+        ('RETAIL', 'شراء'),
         ('MANUFACTURE', 'تصنيع (إنتاج)'),
     ]
 

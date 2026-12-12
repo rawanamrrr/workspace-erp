@@ -17,7 +17,8 @@ class CustomerForm(forms.ModelForm):
             'tax_number': forms.TextInput(attrs={'class': TAILWIND_INPUT_CLASS, 'placeholder': 'الرقم الضريبي (للشركات)'}),
             'is_blacklisted': forms.CheckboxInput(attrs={'class': 'w-5 h-5 text-red-600 rounded border-gray-300'}),
             'address': forms.Textarea(attrs={'class': TAILWIND_INPUT_CLASS, 'rows': 3, 'placeholder': 'العنوان (اختياري)'}),
-            'customer_type': forms.Select(attrs={'class': TAILWIND_INPUT_CLASS}),
+            # the workspace has no retail / wholesale customers: kept, never shown
+            'customer_type': forms.HiddenInput(),
             'opening_balance': forms.NumberInput(attrs={'class': TAILWIND_INPUT_CLASS, 'step': '0.01', 'placeholder': '0.00'}),
             'time_discount_percent': forms.NumberInput(attrs={'class': TAILWIND_INPUT_CLASS, 'step': '0.01', 'min': '0', 'max': '100', 'placeholder': '0'}),
             'notes': forms.Textarea(attrs={'class': TAILWIND_INPUT_CLASS, 'rows': 3, 'placeholder': 'ملاحظات خاصة بالعميل (اختياري)'}),

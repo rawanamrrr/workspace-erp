@@ -899,7 +899,7 @@ def submit_order_ajax(request):
                         tier_price = _resolve_price(prod, _tier, _q)
                         if tier_price and Decimal(str(it.get('price', 0))) < tier_price - Decimal('0.001'):
                             violations.append({'kind': _appr.BELOW_SALE_PRICE,
-                                               'message': f'البيع تحت سعر القطاعي للصنف: {prod.name}',
+                                               'message': f'البيع تحت سعر البيع للصنف: {prod.name}',
                                                'detail': {'product_id': prod.id, 'name': prod.name,
                                                           'price': float(it.get('price', 0)), 'tier_price': float(tier_price)}})
                             break

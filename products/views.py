@@ -227,7 +227,7 @@ def bulk_price_save_api(request):
                     product.price_wholesale = Decimal(str(item.get('price_wholesale', product.price_wholesale)))
                     
                     if old_r != product.price_retail:
-                        changes.append({'name': product.name, 'type': 'قطاعي', 'old': old_r, 'new': product.price_retail})
+                        changes.append({'name': product.name, 'type': 'سعر البيع', 'old': old_r, 'new': product.price_retail})
                     if old_s != product.price_semi_wholesale:
                         changes.append({'name': product.name, 'type': 'نصف جملة', 'old': old_s, 'new': product.price_semi_wholesale})
                     if old_w != product.price_wholesale:
@@ -1215,9 +1215,7 @@ def product_report_excel(request, pk):
     write_section('💰 الأسعار')
     for col_idx, (lbl, val) in enumerate([
         ('سعر التكلفة', float(product.cost_price)),
-        ('سعر الجملة', float(product.price_wholesale)),
-        ('نص جملة', float(product.price_semi_wholesale)),
-        ('سعر قطاعي', float(product.price_retail)),
+        ('سعر البيع', float(product.price_retail)),
     ], start=1):
         cell_label = ws.cell(row=row, column=col_idx, value=lbl)
         cell_label.font = label_font
@@ -1552,7 +1550,7 @@ def product_update(request, pk):
 
             changes = []
             if old_retail != Decimal(str(saved_product.price_retail)):
-                changes.append({'name': saved_product.name, 'type': 'قطاعي', 'old': old_retail, 'new': saved_product.price_retail})
+                changes.append({'name': saved_product.name, 'type': 'سعر البيع', 'old': old_retail, 'new': saved_product.price_retail})
             if old_semi != Decimal(str(saved_product.price_semi_wholesale)):
                 changes.append({'name': saved_product.name, 'type': 'نصف جملة', 'old': old_semi, 'new': saved_product.price_semi_wholesale})
             if old_wholesale != Decimal(str(saved_product.price_wholesale)):
@@ -3276,7 +3274,7 @@ def update_price_api(request):
                 
                 # Optional notification if you have it
                 try:
-                    changes = [{'name': product.name, 'type': 'سعر القطاعي', 'old': old_price, 'new': new_price_decimal}]
+                    changes = [{'name': product.name, 'type': 'سعر البيع', 'old': old_price, 'new': new_price_decimal}]
                     notify_price_changes(request, changes, 'تحديث سعر البيع')
                 except Exception:
                     pass
@@ -3733,7 +3731,7 @@ def bulk_transaction_create(request):
                         warehouse=warehouse,
                         transaction_type=type_code,
                         quantity=qty,
-                        note=note or "تسجيل بالجملة"
+                        note=note or "تسجيل حركات متعددة"
                     )
 
                     # Update Global Stock
@@ -3751,7 +3749,7 @@ def bulk_transaction_create(request):
     avail_warehouses = Warehouse.objects.filter(is_active=True)
 
     return render(request, 'products/bulk_transaction_form.html', {
-        'title': 'تسجيل حركات مخزنية بالجملة',
+        'title': 'تسجيل حركات مخزنية متعددة',
         'products_data': products_data,
         'avail_warehouses': avail_warehouses,
     })
@@ -4773,7 +4771,7 @@ def api_quick_create_product(request):
         sub_unit_price = data.get('sub_unit_price') or 0.00
 
         if not name or not price_retail:
-            return JsonResponse({'status': 'error', 'message': 'اسم المنتج والسعر القطاعي مطلوبان'}, status=400)
+            return JsonResponse({'status': 'error', 'message': 'اسم المنتج وسعر البيع مطلوبان'}, status=400)
 
         with db_transaction.atomic():
             # Generate SKU if not provided — see _next_sku's docstring for why this

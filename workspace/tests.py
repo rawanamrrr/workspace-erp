@@ -341,6 +341,56 @@ class SubscriptionTests(WorkspaceDbTestCase):
         s.order.refresh_from_db()
         self.assertEqual(s.order.discount, Decimal('5.00'))
 
+    def test_invoice_shows_exactly_how_long_they_stayed(self):
+        from django.test import Client
+        boss = User.objects.create_superuser('boss2', '', 'x')
+        with self.clock(0):
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='Ali')
+        with self.clock(107):                       # 1 hour 47 minutes
+            s = services.checkout(s, self.user)
+        c = Client(SERVER_NAME='localhost')
+        c.force_login(boss)
+        for style in ('thermal', 'a4'):
+            html = c.get('/sales/invoice/%d/?style=%s' % (s.order_id, style)).content.decode()
+            self.assertIn('1:47 س', html, style)
+            self.assertNotIn('قعد', html, style)
+            self.assertNotIn('محسوب', html, style)
+
+    def test_cafe_added_after_the_clock_stops_still_gets_the_member_discount(self):
+        # the reception's bill window: «إنهاء وحساب» stops the clock first, then puts the
+        # cafe items the person ordered on the invoice
+        from django.test import Client
+        from products.models import Product
+        coffee = Product.objects.create(name='Latte', sku='T-LATTE', price_retail=Decimal('60'),
+                                        cost_price=Decimal('10'))
+        boss = User.objects.create_superuser('boss', '', 'x')
+        with self.clock(0):
+            sub, _ = self._sell()
+            s = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
+                                  customer=self.customer, subscription=sub)
+        with self.clock(30):
+            s = services.checkout(s, self.user)
+        self.assertEqual(s.cafe_discount_applied, Decimal('0.00'))
+        c = Client(SERVER_NAME='localhost')
+        c.force_login(boss)
+        r = c.post('/restaurant/waiter/order/%d/add-items/' % s.order_id,
+                   data='{"items": [{"product_id": %d, "quantity": 2}]}' % coffee.pk,
+                   content_type='application/json', HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        self.assertEqual(r.json()['status'], 'ok', r.content)
+        s.refresh_from_db(); s.order.refresh_from_db()
+        self.assertEqual(s.cafe_discount_applied, Decimal('12.00'))   # 10% of 2 × 60
+        self.assertEqual(s.order.discount, Decimal('12.00'))
+        # more added: the discount follows; reopening takes exactly it off again
+        c.post('/restaurant/waiter/order/%d/add-items/' % s.order_id,
+               data='{"items": [{"product_id": %d, "quantity": 1}]}' % coffee.pk,
+               content_type='application/json', HTTP_X_REQUESTED_WITH='XMLHttpRequest')
+        s.refresh_from_db(); s.order.refresh_from_db()
+        self.assertEqual(s.order.discount, Decimal('18.00'))
+        with self.clock(31):
+            s = services.reopen(s, self.user)
+        s.order.refresh_from_db()
+        self.assertEqual(s.order.discount, Decimal('0.00'))
+
     def test_reopen_gives_the_minutes_back(self):
         with self.clock(0):
             sub, _ = self._sell()

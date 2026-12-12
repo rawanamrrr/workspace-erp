@@ -284,6 +284,10 @@ def _add_items_to_order(request, order, items, branch):
         order.waiter = request.user
         update_fields.append('waiter')
     order.save(update_fields=update_fields)
+    if new_items:
+        # an ended visit's bill: the member's cafe discount covers these items too
+        from workspace.services import refresh_member_cafe_discount
+        refresh_member_cafe_discount(order)
 
     push_event('kds', branch.id, {
         'event': 'order_updated', 'order_id': order.id,
@@ -978,8 +982,9 @@ def product_sales_report(request):
              .select_related('product', 'product__category', 'variant__size'))
     # Time and plan lines on reception invoices are not cafe items: leave them out of
     # this cafe page (they stay in the profitability and analytics reports).
-    from workspace.services import SERVICE_CATEGORY_NAME
-    items = items.exclude(product__category__name=SERVICE_CATEGORY_NAME)
+    # Only the system's own lines (sku WS-…): an item staff add to the «خدمات مساحة العمل»
+    # section themselves (printing, a locker…) is sold like any item and counts here.
+    items = items.exclude(product__sku__startswith='WS-')
     if branch:
         items = items.filter(order__warehouse=branch)
     if date_from:

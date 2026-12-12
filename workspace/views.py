@@ -753,10 +753,9 @@ def cafe_menu(request):
     choices = build_modifier_map()   # sugar level, extras… per product
     items = []
     # Same items the cashier screen sells: every active product that is not a raw material,
-    # with or without a category (requiring an active category hid items the cashier showed).
-    from .services import SERVICE_CATEGORY_NAME
+    # with or without a category, items staff put in «خدمات مساحة العمل» included.
     for p in (Product.objects.filter(is_active=True, is_raw_material=False)
-              .exclude(category__name=SERVICE_CATEGORY_NAME)
+              .exclude(sku__startswith='WS-')   # time, packages, deposits: the system's own lines
               .select_related('category').prefetch_related('variants').order_by('category__name', 'name')):
         sizes = ([{'id': v.id, 'label': v.label, 'price': float(v.price)}
                   for v in p.variants.all() if v.is_active and v.color == '']

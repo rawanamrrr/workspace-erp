@@ -184,7 +184,7 @@
                     <th width="15%">كود المنتج (SKU)</th>
                     <th width="30%">اسم المنتج</th>
                     <th width="15%">القسم</th>
-                    <th width="12%" class="text-center">سعر الجملة</th>
+                    <th width="12%" class="text-center">سعر البيع</th>
                     {% for wh in warehouses %}
                     <th class="text-center">{{ wh.name }}</th>
                     {% endfor %}
@@ -196,7 +196,7 @@
                     <td>{{ p.sku }}</td>
                     <td class="text-bold">{{ p.name }}</td>
                     <td>{{ p.category.name|default:"-" }}</td>
-                    <td class="text-center">{{ p.price_wholesale }}</td>
+                    <td class="text-center">{{ p.price_retail }}</td>
 
                     {% for qty in p.warehouse_quantities %}
                     <td class="text-center text-bold qty-cell" data-qty="{{ qty }}"

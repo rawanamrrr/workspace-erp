@@ -5,7 +5,7 @@ from decimal import Decimal
 
 class Customer(models.Model):
     CUSTOMER_TYPES = [
-        ('retail', 'قطاعي'),
+        ('retail', 'عادي'),
         ('semi_wholesale', 'نص جملة'),
         ('wholesale', 'جملة'),
     ]

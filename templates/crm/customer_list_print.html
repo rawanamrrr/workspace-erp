@@ -60,7 +60,6 @@
                 <th>م</th>
                 <th>الاسم</th>
                 <th>الهاتف</th>
-                <th class="hide-thermal">النوع</th>
                 <th>الرصيد</th>
             </tr>
         </thead>
@@ -70,7 +69,6 @@
                 <td>{{ forloop.counter }}</td>
                 <td style="text-align: right; padding-right: 5px;">{{ customer.first_name }} {{ customer.last_name }}</td>
                 <td>{{ customer.phone }}</td>
-                <td class="hide-thermal">{{ customer.get_customer_type_display }}</td>
                 {% with bal=customer.get_balance %}
                 <td dir="ltr" style="font-weight: bold;">
                     {{ bal|floatformat:0 }}

@@ -413,8 +413,7 @@
                     <td class="font-bold leading-tight">
                         {{ row.product_name }}
                         {% if row.variant_label %}<span class="text-xs text-indigo-600 block">{{ row.variant_label }}</span>{% endif %}
-                        {% if row.price_tier == 'semi_wholesale' %}<span class="text-xs text-amber-600 font-bold block">سعر نص جملة</span>
-                        {% elif row.price_tier == 'wholesale' %}<span class="text-xs text-purple-600 font-bold block">سعر جملة</span>{% endif %}
+                        {% for t in row.time_lines %}<span class="text-xs text-gray-700 font-normal block">{{ t }}</span>{% endfor %}
                         {% if row.is_oversold and can_view_profit %}<span class="text-xs text-red-600 font-bold block">⚠ تجاوز المخزون المتاح (نقص: {{ row.shortfall_qty|floatformat:-2 }})</span>{% endif %}
                         {% if row.serial_number %}<span class="text-xs text-gray-600 block dir-ltr">S/N: {{ row.serial_number }}{% if row.warranty_months %} — ضمان {{ row.warranty_months }} شهر{% endif %}</span>{% endif %}
                         {% if row.sku and print_style != 'thermal' %}

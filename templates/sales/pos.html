@@ -207,7 +207,7 @@
                             var line = el('div', 'flex justify-between mt-1 items-center');
                             line.appendChild(el('span', 'text-teal-600 font-mono text-xs', phone));
                             var tags = el('div', 'flex items-center gap-1');
-                            tags.appendChild(el('span', 'text-[10px] bg-gray-100 px-2 rounded text-gray-600', typeLabel));
+                            // no customer-type tag: the workspace has no retail / wholesale customers
                             if (bal > 0) tags.appendChild(el('span', 'text-[10px] bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-bold', 'عليه ' + bal.toFixed(2)));
                             else if (bal < 0) tags.appendChild(el('span', 'text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold', 'له ' + Math.abs(bal).toFixed(2)));
                             else tags.appendChild(el('span', 'text-[10px] bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full', 'سوا'));
@@ -378,15 +378,15 @@
                         <input type="text" id="salesmanInput" placeholder="اسم البائع (اختياري)"
                             class="w-full h-9 px-2.5 text-[12px] font-bold text-slate-800 border border-gray-200 focus:border-amber-500 rounded-lg outline-none">
                     </div>
-                    <!-- Price Type -->
-                    <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border
+                    <!-- Price Type: hidden — the workspace has one selling price, no retail/wholesale -->
+                    <div style="display:none" class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border
                         bg-gray-50 border-gray-200">
                         <span class="text-[11px] font-bold text-gray-500 flex items-center gap-1.5">
                             <i class="fa-solid fa-tag text-gray-400"></i> نوع السعر
                         </span>
                         <span id="currentPriceType" class="font-black text-[11px] leading-none
                             text-teal-600">
-                            سعر قطاعي
+                            سعر البيع
                         </span>
                     </div>
                 </div>
@@ -532,27 +532,7 @@
                                 data-wholesale="{{ product.price_wholesale }}">{{ product.price_retail }}</span>
                             <span class="text-[9px] text-teal-500 font-bold">ج.م</span>
                         </div>
-                        {% if product.price_wholesale and product.price_semi_wholesale and product.price_wholesale != product.price_retail and product.price_semi_wholesale != product.price_retail %}
-                        <!-- Product has all 3 distinct price tiers configured — show them as
-                             clickable pill buttons so the cashier can add at any tier directly. -->
-                        <div class="flex justify-center items-stretch gap-1 mt-1">
-                            <button type="button" title="إضافة بسعر قطاعي" onclick="addProductAtTier(event, {{ product.id }}, 'retail')"
-                                class="flex-1 flex flex-col items-center justify-center leading-none py-1 rounded-lg bg-teal-50 text-teal-700 border border-teal-100 hover:bg-teal-600 hover:text-white active:scale-95 transition-all">
-                                <span class="text-[7px] font-black opacity-70">قطاعي</span>
-                                <span class="text-[9px] font-black">{{ product.price_retail|floatformat:0 }}</span>
-                            </button>
-                            <button type="button" title="إضافة بسعر نص جملة" onclick="addProductAtTier(event, {{ product.id }}, 'semi_wholesale')"
-                                class="flex-1 flex flex-col items-center justify-center leading-none py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 hover:bg-amber-500 hover:text-white active:scale-95 transition-all">
-                                <span class="text-[7px] font-black opacity-70">نص جملة</span>
-                                <span class="text-[9px] font-black">{{ product.price_semi_wholesale|floatformat:0 }}</span>
-                            </button>
-                            <button type="button" title="إضافة بسعر جملة" onclick="addProductAtTier(event, {{ product.id }}, 'wholesale')"
-                                class="flex-1 flex flex-col items-center justify-center leading-none py-1 rounded-lg bg-purple-50 text-purple-700 border border-purple-100 hover:bg-purple-600 hover:text-white active:scale-95 transition-all">
-                                <span class="text-[7px] font-black opacity-70">جملة</span>
-                                <span class="text-[9px] font-black">{{ product.price_wholesale|floatformat:0 }}</span>
-                            </button>
-                        </div>
-                        {% endif %}
+                        {# no retail / wholesale price buttons: the workspace sells at one price #}
                     </div>
 
                     <!-- Modern Qty Controls on Card -->
@@ -974,11 +954,7 @@
                 <input type="text" id="newAddress" placeholder="العنوان (اختياري)"
                     class="w-full p-2 border rounded text-sm">
 
-                <select id="newCustomerType" class="w-full p-2 border rounded text-sm bg-white">
-                    <option value="retail">قطاعي</option>
-                    <option value="semi_wholesale">نص جملة</option>
-                    <option value="wholesale">جملة</option>
-                </select>
+                <input type="hidden" id="newCustomerType" value="retail">
 
                 <button onclick="saveCustomer()"
                     class="w-full py-2 bg-blue-600 text-white rounded font-bold hover:bg-blue-700 text-sm">حفظ</button>
@@ -1288,7 +1264,7 @@
                         <div
                             class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm hover:border-indigo-300 transition">
                             <h5 class="font-bold text-indigo-700 mb-2 flex items-center gap-2"><i
-                                    class="fa-solid fa-store"></i> 1. بيع مباشر (قطاعي/نقدي)</h5>
+                                    class="fa-solid fa-store"></i> 1. بيع مباشر (نقدي)</h5>
                             <ol class="list-decimal list-inside text-sm text-gray-600 space-y-1">
                                 <li>لا تقم باختيار عميل (سيبقى العميل النقدي الافتراضي).</li>
                                 <li>ابحث عن المنتجات بالاسم أو الباركود (مفتاح <kbd
@@ -1540,7 +1516,7 @@
         let selectedCustomerAddress = ''; // Store address for validation
         let selectedCustomerPhone = '';
 
-        const priceTypeLabels = { retail: 'سعر قطاعي', semi_wholesale: 'سعر نص جملة', wholesale: 'سعر جملة' };
+        const priceTypeLabels = { retail: 'سعر البيع', semi_wholesale: 'سعر البيع', wholesale: 'سعر البيع' };
         const defaultCashCustomerLabelText = 'عميل نقدي';
         const defaultCashCustomerLabel = defaultCashCustomerLabelText;
 
@@ -2599,7 +2575,7 @@
             const card = document.querySelector(`.product-card[data-id="${id}"]`);
             if (!card) return;
             proceedToAddToCart(id, 1, card.dataset, 'box', tier);
-            showToast(`أُضيف بسعر ${tier === 'retail' ? 'قطاعي' : tier === 'semi_wholesale' ? 'نص جملة' : 'جملة'}`);
+            showToast('أُضيف');
         }
 
         function addToCart(id, qtyToAdd = 1) {
@@ -3268,14 +3244,14 @@
                     : (item.stripsPerBox > 1 ? 'علبة' : 'قطعة');
                 const unitColor = item.sellUnit === 'strip' ? 'indigo' : 'teal';
                 const dealBadge = itemHasDeal ? `<span class="bg-gradient-to-r from-indigo-500 to-purple-600 text-white text-[7px] font-black px-1.5 py-0.5 rounded-full">عرض</span>` : '';
-                const breakBadge = item.breakApplied ? `<span class="bg-teal-600 text-white text-[7px] font-black px-1.5 py-0.5 rounded-full" title="سعر شريحة كمية">جملة</span>` : '';
+                const breakBadge = item.breakApplied ? `<span class="bg-teal-600 text-white text-[7px] font-black px-1.5 py-0.5 rounded-full" title="سعر شريحة كمية">شريحة</span>` : '';
                 // Show which price tier this line was sold at — only when it's not the plain
                 // retail price, so normal retail lines stay uncluttered.
                 let tierBadge = '';
                 if (!item.breakApplied && item.priceTier === 'semi_wholesale') {
-                    tierBadge = `<span class="bg-amber-500 text-white text-[7px] font-black px-1.5 py-0.5 rounded-full" title="سعر نص جملة">نص جملة</span>`;
+                    tierBadge = '';
                 } else if (!item.breakApplied && item.priceTier === 'wholesale') {
-                    tierBadge = `<span class="bg-purple-600 text-white text-[7px] font-black px-1.5 py-0.5 rounded-full" title="سعر جملة">جملة</span>`;
+                    tierBadge = '';
                 }
 
                 const safeName = esc(item.name);
@@ -5092,7 +5068,7 @@
                     <div class="font-bold text-gray-800">${fullName}</div>
                     <div class="flex justify-between mt-1">
                         <span class="text-xs text-teal-600 font-mono">${phone}</span>
-                        <span class="text-xs bg-gray-100 px-2 rounded text-gray-600">${displayType}</span>
+                        
                     </div>
                 `;
 
@@ -5794,7 +5770,7 @@
                 <div class="flex items-center gap-3">
                     <i class="fa-solid fa-layer-group text-2xl"></i>
                     <div>
-                        <h3 class="font-black text-lg">تسجيل حركات بالجملة</h3>
+                        <h3 class="font-black text-lg">تسجيل حركات متعددة</h3>
                         <p class="text-emerald-200 text-xs">قم بتسجيل عدة حركات مخزنية في وقت واحد بسهولة</p>
                     </div>
                 </div>

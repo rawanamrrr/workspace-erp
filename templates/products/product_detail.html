@@ -320,16 +320,8 @@
                         <span class="font-mono font-medium text-gray-500">{{ product.cost_price|floatformat:2 }}</span>
                     </div>
                     <div class="p-4 flex justify-between items-center bg-green-50">
-                        <span class="text-green-800 font-medium">سعر الجملة</span>
-                        <span class="font-mono font-bold text-green-700 text-lg">{{ product.price_wholesale|floatformat:2 }}</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-gray-600">نص جملة</span>
-                        <span class="font-mono font-bold text-gray-800">{{ product.price_semi_wholesale|floatformat:2 }}</span>
-                    </div>
-                    <div class="p-4 flex justify-between items-center">
-                        <span class="text-gray-600">سعر قطاعي</span>
-                        <span class="font-mono font-bold text-gray-800">{{ product.price_retail|floatformat:2 }}</span>
+                        <span class="text-green-800 font-medium">سعر البيع</span>
+                        <span class="font-mono font-bold text-green-700 text-lg">{{ product.price_retail|floatformat:2 }}</span>
                     </div>
                 </div>
             </div>

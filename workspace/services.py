@@ -499,15 +499,22 @@ def _bill_seat(session, seat, charge, *, early_leave=False):
     for part in charge.parts:
         if not part.billed_minutes and not part.covered_minutes:
             continue    # a few minutes fully forgiven by the grace rule: nothing to show
+        # The exact time stayed comes first, so the printed invoice shows it to the minute;
+        # what was charged follows (it can differ: rounding, minimum, the daily cap).
+        # Just the exact time stayed (and from–to below); the charged hours aren't printed.
+        note = '%s س' % billing.format_minutes(part.raw_minutes)
         if part.covered_minutes and not part.billed_minutes:
-            note = 'مغطى بالاشتراك: %s س' % billing.format_minutes(part.covered_minutes)
-        else:
-            rate = ('%f' % part.hourly_rate).rstrip('0').rstrip('.')
-            note = '%s س × %s' % (billing.format_minutes(part.billed_minutes), rate)
-            if part.capped:
-                note += ' (الحد اليومي)'
-            if part.covered_minutes:
-                note += ' + %s س بالاشتراك' % billing.format_minutes(part.covered_minutes)
+            note += ' — مغطى بالاشتراك'
+        if len(charge.parts) == 1 and seat.joined_at and seat.left_at:
+            def fmt(t):
+                t = timezone.localtime(t)
+                return t.strftime('%I:%M').lstrip('0') + (' م' if t.hour >= 12 else ' ص')
+            start = seat.joined_at.replace(second=0, microsecond=0)
+            end = seat.left_at.replace(second=0, microsecond=0)
+            if not session.pauses.exists():
+                # a started minute counts as a minute: line the shown end up with «قعد …»
+                end = start + timedelta(minutes=part.raw_minutes)
+            note += ' (من %s إلى %s)' % (fmt(start), fmt(end))
         if part.space_name:
             note = '%s — %s' % (part.space_name, note)
         lines.append((part.space_type, part.amount, note))
@@ -811,6 +818,30 @@ def reopen(session, user):
     session.save()
     _log(session, 'reopen', user)
     return session
+
+
+def refresh_member_cafe_discount(order):
+    """Cafe items added to an ended visit's invoice (the reception adds them right after
+    stopping the clock, as the person leaves) get the member's cafe discount too: work it
+    out again from what is on the invoice now and change only that part of the discount."""
+    session = Session.objects.filter(order=order, status=Session.STATUS_CHECKOUT).select_related('subscription').first()
+    if session is None or session.subscription is None or session.subscription.cafe_discount_percent <= 0:
+        return
+    old = session.cafe_discount_applied or Decimal('0.00')
+    if not old and order.discount and order.discount_type != 'fixed':
+        return   # a percentage discount was put on by hand: checkout() leaves it alone too
+    time_item_ids = set(session.lines.values_list('order_item_id', flat=True))
+    cafe_total = sum((i.subtotal for i in order.items.filter(is_void=False)
+                      if i.pk not in time_item_ids and not (i.product and (i.product.sku or '').startswith('WS-'))),
+                     Decimal('0.00'))
+    new = (cafe_total * session.subscription.cafe_discount_percent / Decimal('100')).quantize(billing.CENT)
+    if new == old:
+        return
+    order.discount = max(Decimal('0.00'), (order.discount or Decimal('0.00')) - old + new)
+    order.discount_type = 'fixed'
+    order.save(update_fields=['discount', 'discount_type'])
+    Session.objects.filter(pk=session.pk).update(cafe_discount_applied=new)
+    _recompute(order)
 
 
 @transaction.atomic

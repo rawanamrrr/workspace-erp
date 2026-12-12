@@ -71,7 +71,7 @@ class UserProfile(models.Model):
     can_sell_below_cost = models.BooleanField(default=False, verbose_name="السماح بالبيع تحت سعر التكلفة")
     can_edit_price = models.BooleanField(default=True, verbose_name="السماح بتعديل السعر في نقطة البيع")
     # Phase 3.2 (expanded — SKY SOFT-style granular cashier flags)
-    can_sell_below_sale_price = models.BooleanField(default=True, verbose_name="السماح بالبيع تحت سعر البيع (القطاعي)")
+    can_sell_below_sale_price = models.BooleanField(default=True, verbose_name="السماح بالبيع تحت سعر البيع")
     can_sell_below_zero_stock = models.BooleanField(default=False, verbose_name="السماح بالبيع برصيد سالب (تحت الصفر)")
     can_change_unit = models.BooleanField(default=True, verbose_name="السماح بتغيير وحدة البيع في الكاشير")
     can_view_profit = models.BooleanField(default=False, verbose_name="إظهار الربح على الفواتير والتقارير")
@@ -228,7 +228,7 @@ class ApprovalRequest(models.Model):
     KIND_CHOICES = [
         ('over_discount',     'تجاوز حد الخصم'),
         ('below_cost',        'البيع تحت سعر التكلفة'),
-        ('below_sale_price',  'البيع تحت سعر القطاعي'),
+        ('below_sale_price',  'البيع تحت سعر البيع'),
         ('change_unit',       'تغيير وحدة البيع'),
         ('below_zero_stock',  'البيع برصيد سالب'),
         ('over_credit_limit', 'تجاوز حد ائتمان العميل'),
