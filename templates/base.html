@@ -657,6 +657,9 @@
     </script>
     {% block extra_head %}{% endblock %}
     <link rel="stylesheet" href="{% static 'css/app.css' %}">
+    {# The header and sidebar show ديڤو's face on every page, so its size rules load here too #}
+    {# (they used to come only with the help window, which some pages — e.g. the licence page — don't load). #}
+    <link rel="stylesheet" href="{% static 'assistant/assistant.css' %}?v=2">
 </head>
 <body class="bg-gray-50 text-gray-800 antialiased selection:bg-teal-500 selection:text-white">
 

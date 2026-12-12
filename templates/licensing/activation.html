@@ -1,6 +1,19 @@
 {% extends 'base.html' %}
 {% load static %}
 
+{% comment %} Reached from the login screen («تفعيل النظام») before anyone is signed in: the
+system's own menu bar would show empty (no user, no permissions) with the assistant button
+unstyled, so a simple bar with the logo and the way back to sign-in stands in for it. {% endcomment %}
+{% block page_nav %}{% if user.is_authenticated %}{{ block.super }}{% else %}
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 24px;background:#fff;border-bottom:1px solid #e5e7eb">
+    <img src="/static/brand/logo-light.svg" alt="DigiSpace" style="height:34px;width:auto">
+    <a href="{% url 'login' %}" style="display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border-radius:12px;background:#0D1426;color:#fff;font-weight:800;font-size:14px;text-decoration:none">
+        <i class="fas fa-arrow-right"></i> العودة لتسجيل الدخول
+    </a>
+</div>
+{% endif %}{% endblock %}
+{% block page_header %}{% if user.is_authenticated %}{{ block.super }}{% endif %}{% endblock %}
+
 {% block content %}
 <div class="max-w-4xl mx-auto">
     <!-- Page Header -->

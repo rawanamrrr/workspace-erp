@@ -115,3 +115,21 @@ class BannerAdminOnlyTests(SubscriptionPeriodTests):
         c = Client(SERVER_NAME='localhost'); c.force_login(clerk)
         self.assertNotIn('ينتهي الاشتراك خلال', c.get('/workspace/bookings/', follow=True).content.decode())
         self.assertContains(self.page(), 'ينتهي الاشتراك خلال')  # admin does
+
+
+class ActivationPageHeaderTests(SubscriptionPeriodTests):
+    """Opened from the login screen nobody is signed in: a plain bar with the way back,
+    not the system's empty menu bar. Signed in, the normal bar stays."""
+
+    def test_signed_out_gets_the_plain_bar(self):
+        self.license(timedelta(days=30))
+        html = Client(SERVER_NAME='localhost').get(reverse('license_activation')).content.decode()
+        self.assertIn('العودة لتسجيل الدخول', html)
+        self.assertNotIn('id="topnav-items"', html)
+
+    def test_signed_in_keeps_the_menu(self):
+        self.license(timedelta(days=30))
+        html = self.client.get(reverse('license_activation')).content.decode()
+        self.assertIn('id="topnav-items"', html)
+        self.assertNotIn('العودة لتسجيل الدخول', html)
+        self.assertIn('assistant/assistant.css', html[:html.index('</head>')])
