@@ -233,7 +233,7 @@ def board(request):
     return render(request, 'workspace/board.html', {
         'branch': branch,
         'payload': _board_payload(branch),
-        'type_choices': Space.TYPE_CHOICES,
+        'type_choices': Space.type_choices(),
         'has_spaces': Space.objects.filter(branch=branch, is_active=True).exists(),
         'shift_open': get_active_shift() is not None,
         'can_checkin': has_permission(request.user, 'workspace', 'checkin'),
@@ -1007,6 +1007,17 @@ def spaces(request):
     if request.method == 'POST':
         try:
             action = request.POST.get('action')
+            if action == 'type_names':
+                from settings.models import SystemPolicy
+                row, _ = SystemPolicy.objects.get_or_create(pk=1)
+                values = dict(row.values or {})
+                for key, default in Space.TYPE_CHOICES:
+                    name = (request.POST.get('type_%s' % key) or '').strip()[:40]
+                    values['workspace.type_name.%s' % key] = name or default
+                row.values = values
+                row.save()
+                messages.success(request, 'تم حفظ أسماء الأنواع.')
+                return redirect('workspace:spaces')
             if action == 'rate_delete':
                 get_object_or_404(SpaceRate, pk=request.POST.get('id'), space__branch=branch).delete()
                 messages.success(request, 'تم حذف السعر.')
@@ -1061,8 +1072,9 @@ def spaces(request):
         return redirect('workspace:spaces')
     all_spaces = Space.objects.filter(branch=branch)
     return render(request, 'workspace/spaces.html', {
-        'branch': branch, 'spaces': all_spaces, 'type_choices': Space.TYPE_CHOICES,
+        'branch': branch, 'spaces': all_spaces, 'type_choices': Space.type_choices(),
         'pricing_choices': Space.PRICING_CHOICES,
+        'type_names': [(k, label, dict(Space.TYPE_CHOICES)[k]) for k, label in Space.type_choices()],
         'per_person_types': json.dumps(list(Space.PER_PERSON_TYPES)),
         'bookable_types': json.dumps(list(Space.BOOKABLE_TYPES)),
         'rules': services.get_rules(),
@@ -1117,9 +1129,9 @@ def plans(request):
         return redirect('workspace:plans')
     all_plans = Plan.objects.annotate(active_count=Count('subscriptions', filter=Q(subscriptions__status=Subscription.STATUS_ACTIVE)))
     for p in all_plans:
-        p.type_labels = [dict(Space.TYPE_CHOICES)[t] for t in p.space_type_list]
+        p.type_labels = [Space.type_label(t) for t in p.space_type_list]
     return render(request, 'workspace/plans.html', {
-        'plans': all_plans, 'plan_types': Plan.TYPE_CHOICES, 'type_choices': Space.TYPE_CHOICES,
+        'plans': all_plans, 'plan_types': Plan.TYPE_CHOICES, 'type_choices': Space.type_choices(),
     })
 
 
@@ -1347,7 +1359,7 @@ def reports(request):
                               amount=Sum('time_amount'), people=Sum('party_size'))
     n = totals['n'] or 0
     all_minutes = (totals['minutes'] or 0) + (totals['covered'] or 0)
-    type_labels = dict(Space.TYPE_CHOICES)
+    type_labels = dict(Space.type_choices())
     by_type = []
     for row in (closed.values('space__space_type').annotate(
             n=Count('id'), minutes=Sum('billed_minutes'), covered=Sum('covered_minutes'),

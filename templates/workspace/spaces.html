@@ -126,6 +126,30 @@
         </table>
     </div>
 
+    <!-- Type names -->
+    <div x-show="typesOpen" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="typesOpen = false" @keydown.escape.window="typesOpen = false">
+        <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="type_names">
+            <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
+                <h3 class="font-black text-gray-800 text-lg">أسماء الأنواع</h3>
+                <button type="button" @click="typesOpen = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="p-6 space-y-3">
+                <p class="text-xs text-gray-400 leading-relaxed">الاسم الجديد يظهر في كل مكان: قائمة النوع والاستقبال والتقارير والفواتير. اترك الخانة فارغة للرجوع إلى الاسم الأصلي.</p>
+                {% for key, label, original in type_names %}
+                <div>
+                    <label class="block text-xs font-black text-gray-600 mb-1">الاسم الأصلي: {{ original }}</label>
+                    <input type="text" name="type_{{ key }}" value="{{ label }}" maxlength="40" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                </div>
+                {% endfor %}
+            </div>
+            <div class="px-6 pb-6">
+                <button type="submit" class="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black">حفظ</button>
+            </div>
+        </form>
+    </div>
+
     <!-- Space form -->
     <div x-show="open" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="open = false" @keydown.escape.window="open = false">
         <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto">
@@ -143,7 +167,7 @@
                         <input type="text" name="name" x-model="s.name" required placeholder="مثال: غرفة اجتماعات 1" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                     </div>
                     <div>
-                        <label class="block text-xs font-black text-gray-600 mb-1">النوع</label>
+                        <label class="flex items-center justify-between text-xs font-black text-gray-600 mb-1"><span>النوع</span><button type="button" @click="open = false; typesOpen = true" class="text-teal-700 hover:underline font-bold" style="font-size:11px">تغيير أسماء الأنواع</button></label>
                         <select name="space_type" x-model="s.space_type" @change="typeChanged()" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                             {% for key, label in type_choices %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
                         </select>
@@ -206,7 +230,7 @@
         const blank = () => ({id: null, name: '', space_type: 'open_space', capacity: 20, pricing_mode: 'per_person',
                               hourly_rate: '', day_rate: '', is_bookable: true, is_active: true, sort_order: 0, notes: ''});
         return {
-            open: false, s: blank(),
+            open: false, typesOpen: false, s: blank(),
             openNew() { this.s = blank(); this.open = true; },
             openEdit(el) {
                 this.s = Object.assign(blank(), JSON.parse(el.dataset.s), {

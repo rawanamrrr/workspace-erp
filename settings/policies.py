@@ -211,6 +211,25 @@ POLICY_REGISTRY = {
         label='طباعة تذكرة دخول عند «بدء الآن»',
         help='تُطبع تذكرة صغيرة (مقاس 80 مم) لكل زائر فور تسجيل دخوله، فيها اسمه ورقم الزيارة ورقم هاتفه وكود الواي فاي وكلمة مروره.'),
 
+    # The names of the space types (the list in «مساحة جديدة»), editable by the shop. Group
+    # 'space_types' is left out of POLICY_GROUPS: they're edited on the spaces page itself.
+    'workspace.type_name.open_space': dict(
+        group='space_types', type='text', default='مساحة مشتركة',
+        label='اسم النوع: مساحة مشتركة',
+        help='الاسم الذي يظهر لهذا النوع في قائمة «النوع» عند إضافة مكان، وفي الاستقبال والتقارير والفواتير.'),
+    'workspace.type_name.dedicated_desk': dict(
+        group='space_types', type='text', default='مكتب ثابت',
+        label='اسم النوع: مكتب ثابت', help='يُحاسب للفرد افتراضياً.'),
+    'workspace.type_name.private_office': dict(
+        group='space_types', type='text', default='مكتب خاص',
+        label='اسم النوع: مكتب خاص', help='يُحاسب للمساحة كلها افتراضياً.'),
+    'workspace.type_name.meeting_room': dict(
+        group='space_types', type='text', default='غرفة اجتماعات',
+        label='اسم النوع: غرفة اجتماعات', help='يُحاسب للمساحة كلها افتراضياً.'),
+    'workspace.type_name.conference_room': dict(
+        group='space_types', type='text', default='قاعة مؤتمرات',
+        label='اسم النوع: قاعة مؤتمرات', help='يُحاسب للمساحة كلها افتراضياً.'),
+
     'wifi.enabled': dict(
         group='wifi', type='bool', default=False,
         label='إنشاء كود واي فاي لكل زائر تلقائياً',

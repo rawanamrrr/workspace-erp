@@ -76,7 +76,7 @@ def _service_product(sku, name):
 
 
 def time_product(space_type):
-    label = dict(Space.TYPE_CHOICES).get(space_type, 'مساحة')
+    label = Space.type_label(space_type) or 'مساحة'
     return _service_product('WS-TIME-%s' % space_type.upper().replace('_', '-'), 'وقت — %s' % label)
 
 

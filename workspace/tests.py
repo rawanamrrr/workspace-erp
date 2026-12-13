@@ -356,6 +356,19 @@ class SubscriptionTests(WorkspaceDbTestCase):
             self.assertNotIn('قعد', html, style)
             self.assertNotIn('محسوب', html, style)
 
+    def test_space_type_names_can_be_changed_from_settings(self):
+        from settings.models import SystemPolicy
+
+        def set_policy(key, value):
+            row, _ = SystemPolicy.objects.get_or_create(pk=1)
+            row.values = dict(row.values or {}, **{key: value})
+            row.save()
+        set_policy('workspace.type_name.dedicated_desk', 'مكتب مخصص')
+        self.assertIn(('dedicated_desk', 'مكتب مخصص'), Space.type_choices())
+        self.assertEqual(self.open_space.get_space_type_display(), 'مساحة مشتركة')   # untouched name stays
+        set_policy('workspace.type_name.open_space', 'أوبن سبيس')
+        self.assertEqual(Space.objects.get(pk=self.open_space.pk).get_space_type_display(), 'أوبن سبيس')
+
     def test_cafe_added_after_the_clock_stops_still_gets_the_member_discount(self):
         # the reception's bill window: «إنهاء وحساب» stops the clock first, then puts the
         # cafe items the person ordered on the invoice

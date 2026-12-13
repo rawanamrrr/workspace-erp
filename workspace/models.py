@@ -91,6 +91,20 @@ class Space(models.Model):
     def icon(self):
         return self.TYPE_ICONS.get(self.space_type, 'fa-chair')
 
+    @classmethod
+    def type_choices(cls):
+        """TYPE_CHOICES with the names the shop set in «ثوابت النظام» (blank = the built-in name)."""
+        from settings.policies import get_policy
+        return [(key, (get_policy('workspace.type_name.%s' % key) or '').strip() or label)
+                for key, label in cls.TYPE_CHOICES]
+
+    @classmethod
+    def type_label(cls, key):
+        return dict(cls.type_choices()).get(key, '')
+
+    def get_space_type_display(self):
+        return self.type_label(self.space_type)
+
 
 class SpaceRate(models.Model):
     """A different hourly price for a space on some days / hours (e.g. evenings or Fridays).
