@@ -122,7 +122,6 @@ EVERYDAY = '''
 الزبون بيكلمني بقلة ادب مش عايزه تاني | customer-block
 عندي جهازين بلايستيشن عايز احسبهم | games-space
 زبون بيشتكي ان الحساب غالي | how-time finish-visit
-ازاي اخلي العملاء يحجزوا من النت | api-what
 ينفع اغير وقت دخوله | entry-time
 حطيت عصير على حساب واحد بالغلط | wrong-item
 تقرير الشيفت يوصلني على الميل | email-setup
@@ -241,7 +240,6 @@ EVERYDAY = '''
 الكهربا رجعت هل الوقت اتحسب | power-cut
 جالي مصروف ايجار | expense repeat-expense
 البلياردو بكام الساعة | games-space edit-space
-عايز ميزة الحجز اون لاين | api-what
 صورة القهوة في المنيو | product-photo
 ترجم السيستم انجليزي | dark-lang
 نقاط للعميل كل زيارة | loyalty

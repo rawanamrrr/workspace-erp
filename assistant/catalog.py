@@ -31,7 +31,7 @@ def _settings():
     from .content.settings_words import SETTINGS_ASK
     for key, meta in POLICY_REGISTRY.items():
         group = meta.get('group', '')
-        if group == 'space_types':
+        if group in ('space_types', 'api'):
             continue    # edited on the spaces page («تغيير أسماء الأنواع»), not in «ثوابت النظام»
         payroll = key.startswith('payroll.')
         where = 'إعدادات الحضور والرواتب' if payroll else 'ثوابت النظام» ← «%s' % POLICY_GROUPS.get(group, '')

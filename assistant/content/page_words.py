@@ -198,8 +198,6 @@ set:wifi.router_user | يوزر الراوتر ; يوزر الميكروتك ; �
 set:wifi.router_password | باسورد الراوتر ; باسورد الميكروتك ; الرقم السري للراوتر
 set:wifi.profile | بروفايل الهوت سبوت ; سرعة النت للزوار ; hotspot profile
 set:wifi.code_hours | كود النت يشتغل كام ساعة ; مدة كود الواي فاي ; الكود بينتهي بعد قد ايه
-set:api.enabled | تشغيل الربط مع الموقع ; تفعيل api ; ربط تطبيق خارجي
-set:api.key | كود الربط api ; مفتاح api ; الرقم السري للربط مع الموقع
 set:payroll.absence_deduction_percent | يوم الغياب بيتخصم كام ; نسبة خصم الغياب ; خصم الغياب بيوم ولا يومين
 set:payroll.punch_debounce_minutes | الموظف بصم مرتين ; تكرار البصمة ; تجاهل البصمة المكررة
 set:payroll.shift_count | كام شيفت في اليوم ; عدد الورديات في اليوم ; شغالين بكام شيفت
