@@ -78,6 +78,75 @@
         </div>
     </div>
 
+    <!-- By employee: what each person did at the reception -->
+    <div id="staff" class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-gray-100">
+            <h2 class="font-black text-gray-800 text-sm"><i class="fa-solid fa-user-tie text-teal-500 ml-1"></i> حسب الموظف</h2>
+            <p class="text-[11px] font-bold text-gray-400">ما سجّله كل موظف في الاستقبال خلال الفترة المختارة. اضغط على الاسم لعرض كل ما فعله بالتفصيل.</p>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead class="bg-gray-50 text-[11px] font-black text-gray-500"><tr>
+                    <th class="text-right px-4 py-2.5">الموظف</th><th class="text-right px-4 py-2.5">دخول زوار</th>
+                    <th class="text-right px-4 py-2.5">زيارات حاسبها</th><th class="text-right px-4 py-2.5">قيمة الزيارات</th>
+                    <th class="text-right px-4 py-2.5">زيارات ألغاها</th><th class="text-right px-4 py-2.5">حجوزات</th>
+                    <th class="text-right px-4 py-2.5">اشتراكات باعها</th><th class="text-right px-4 py-2.5">قيمة الاشتراكات</th>
+                    <th class="text-right px-4 py-2.5">الإجمالي</th>
+                </tr></thead>
+                <tbody class="divide-y divide-gray-50">
+                    {% for r in staff_rows %}
+                    <tr class="{% if staff_picked and staff_picked.user_id == r.user_id %}bg-teal-50{% endif %}">
+                        <td class="px-4 py-2 font-black"><a class="text-teal-700 hover:underline" href="?from={{ date_from|date:'Y-m-d' }}&to={{ date_to|date:'Y-m-d' }}&staff={{ r.user_id }}#staff">{{ r.name }}</a></td>
+                        <td class="px-4 py-2 font-bold text-gray-600">{{ r.checkins }}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600">{{ r.closes }}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600 tabular-nums">{{ r.collected|floatformat:2 }}</td>
+                        <td class="px-4 py-2 font-bold {% if r.cancels %}text-red-600{% else %}text-gray-600{% endif %}">{{ r.cancels }}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600">{{ r.bookings }}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600">{{ r.subs }}</td>
+                        <td class="px-4 py-2 font-bold text-gray-600 tabular-nums">{{ r.subs_amount|floatformat:2 }}</td>
+                        <td class="px-4 py-2 font-black text-gray-800 tabular-nums">{{ r.total|floatformat:2 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="px-4 py-8 text-center text-sm font-bold text-gray-400">لا يوجد نشاط في هذه الفترة.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if staff_picked %}
+        <div class="border-t border-gray-100">
+            <div class="px-5 py-3 flex items-center justify-between bg-gray-50">
+                <h3 class="font-black text-gray-800 text-sm">كل ما فعله {{ staff_picked.name }}</h3>
+                <a href="?from={{ date_from|date:'Y-m-d' }}&to={{ date_to|date:'Y-m-d' }}#staff" class="text-xs font-black text-gray-500 hover:underline">إغلاق</a>
+            </div>
+            <div class="overflow-x-auto max-h-[60vh] overflow-y-auto">
+                <table class="w-full text-sm">
+                    <thead class="bg-white text-[11px] font-black text-gray-500 sticky top-0"><tr>
+                        <th class="text-right px-4 py-2.5">الوقت</th><th class="text-right px-4 py-2.5">العملية</th>
+                        <th class="text-right px-4 py-2.5">العميل</th><th class="text-right px-4 py-2.5">المكان / الخطة</th>
+                        <th class="text-right px-4 py-2.5">تفاصيل</th><th class="text-right px-4 py-2.5">المبلغ</th>
+                    </tr></thead>
+                    <tbody class="divide-y divide-gray-50">
+                        {% for i in staff_items %}
+                        <tr>
+                            <td class="px-4 py-2 font-bold text-gray-500 whitespace-nowrap" dir="ltr">{{ i.at|date:"d/m g:i A" }}</td>
+                            <td class="px-4 py-2 font-black {% if i.kind == 'cancel' %}text-red-600{% else %}text-gray-800{% endif %}">
+                                {% if i.session_id %}<a class="hover:underline" href="{% url 'workspace:session' i.session_id %}">{{ i.what }}</a>{% else %}{{ i.what }}{% endif %}
+                            </td>
+                            <td class="px-4 py-2 font-bold text-gray-700">{{ i.who }}</td>
+                            <td class="px-4 py-2 font-bold text-gray-600">{{ i.place }}</td>
+                            <td class="px-4 py-2 font-bold text-gray-500 text-xs">{{ i.detail|default:"" }}</td>
+                            <td class="px-4 py-2 font-black text-gray-800 tabular-nums">{% if i.amount %}{{ i.amount|floatformat:2 }}{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="6" class="px-4 py-8 text-center text-sm font-bold text-gray-400">لا يوجد.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
     <!-- Busy times, new vs returning, revenue per seat -->
     <div class="grid grid-cols-2 lg:grid-cols-6 gap-3">
         <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-3"><p class="text-[11px] font-black text-gray-400">ساعة الذروة</p><p class="text-lg font-black text-gray-800" dir="ltr">{{ insights.peak_hour }}</p></div>

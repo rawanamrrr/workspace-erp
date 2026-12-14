@@ -188,6 +188,7 @@ set:backups.keep_count | كام نسخة تتحفظ ; عدد الباك ابات
 set:workspace.rounding_minutes | التقريب كل ربع ساعة ; الوقت يتقرب لكام ; وحدة الحساب بالدقايق
 set:workspace.grace_minutes | كام دقيقة ببلاش ; فترة السماح للعميل ; الدقايق اللي مبتتحسبش
 set:workspace.min_minutes | اقل وقت يتحسب ; لو قعد خمس دقايق يدفع كام ; الحد الادنى للجلسة
+set:workspace.ending_soon_minutes | ينبهني قبل وقت الزبون ما يخلص ; امتى المربع يبقى اصفر ; التنبيه قبل نهاية الوقت بكام دقيقة
 set:workspace.forgotten_after_hours | امتى الجلسة تبقى منسية ; تنبيه لو الزائر طول ; عدد ساعات الجلسة المنسية
 set:workspace.booking_warn_minutes | ينبهني قبل الحجز ; تنبيه قبل معاد الحجز بكام دقيقة ; تذكير بالحجز القريب
 set:workspace.print_entry_ticket | تطبع ورقة لما الزائر يدخل ; وقف تذكرة الدخول ; تذكرة تلقائية للزائر

@@ -101,7 +101,7 @@ def _session_card(session, now, forgotten_hours, next_booking=None):
         # goes negative once the time is over; the page counts it down itself.
         'ends': _hm(planned_end) if planned_end else '',
         'left': int((planned_end - now).total_seconds()) if planned_end else None,
-        'warn': ENDING_SOON_MINUTES * 60,
+        'warn': int(get_policy('workspace.ending_soon_minutes') or ENDING_SOON_MINUTES) * 60,
         # Someone else has this room booked next (whole-room spaces only).
         'next': next_booking,
         'id': session.pk,
@@ -192,7 +192,7 @@ def _board_payload(branch):
         out.append({
             'id': sp.pk, 'name': sp.name, 'type': sp.space_type, 'type_label': sp.get_space_type_display(),
             'icon': sp.icon, 'capacity': sp.capacity, 'per_person': sp.is_per_person,
-            'rate': float(sp.hourly_rate), 'day_rate': float(sp.day_rate) if sp.day_rate else None,
+            'rate': float(services.rate_at(sp, now)), 'day_rate': float(sp.day_rate) if sp.day_rate else None,
             'bookable': sp.is_bookable, 'used': used, 'state': state,
             'sessions': [_session_card(
                 s, now, forgotten_hours,
@@ -815,6 +815,26 @@ def history(request):
 DAY_START_HOUR, DAY_END_HOUR = 7, 24
 
 
+def working_hours():
+    """(open, close) hours the booking screen shows, as set on the spaces page."""
+    from settings.policies import get_policy
+    try:
+        start, end = int(get_policy('workspace.open_hour')), int(get_policy('workspace.close_hour'))
+    except (TypeError, ValueError):
+        return DAY_START_HOUR, DAY_END_HOUR
+    if not (0 <= start < end <= 24):
+        return DAY_START_HOUR, DAY_END_HOUR
+    return start, end
+
+
+def _hour_label(h):
+    if h in (0, 24):
+        return '12:00 منتصف الليل'
+    if h == 12:
+        return '12:00 ظهراً'
+    return '%d:00 %s' % (h if h < 12 else h - 12, 'ص' if h < 12 else 'م')
+
+
 def _booking_json(b):
     return {
         'id': b.pk, 'space_id': b.space_id, 'space': b.space.name, 'name': b.display_name,
@@ -891,12 +911,13 @@ def bookings(request):
             'shift_open': shift is not None,
             'day': day.strftime('%Y-%m-%d'), 'today': today.strftime('%Y-%m-%d'),
             'now': _iso(timezone.now()),
-            'first_hour': DAY_START_HOUR, 'last_hour': DAY_END_HOUR,
+            'first_hour': working_hours()[0], 'last_hour': working_hours()[1],
             'selected_space': request.GET.get('space') or '',
             'open_booking': request.GET.get('booking') or '',
             'mode': (request.GET.get('mode') or '') if can_book else '',
             'spaces': [{'id': s.pk, 'name': s.name, 'type': s.space_type, 'type_label': s.get_space_type_display(),
-                        'icon': s.icon, 'capacity': s.capacity, 'rate': float(s.hourly_rate),
+                        'icon': s.icon, 'capacity': s.capacity, 'rate': float(s.hourly_rate), 'rates': services.rates_for_screen(s),
+                        'rate_now': float(services.rate_at(s)),
                         'per_person': s.is_per_person, 'bookable': s.is_bookable} for s in spaces],
             # who is inside right now: {space id: {used, state, sessions}} — refreshed by board_data
             'live': {str(sp['id']): {'used': sp['used'], 'state': sp['state'], 'sessions': sp['sessions']}
@@ -1007,16 +1028,50 @@ def spaces(request):
     if request.method == 'POST':
         try:
             action = request.POST.get('action')
+            if action == 'hours':
+                from settings.models import SystemPolicy
+                start, end = int(request.POST.get('open_hour')), int(request.POST.get('close_hour'))
+                if not (0 <= start < end <= 24):
+                    raise WorkspaceError('ميعاد النهاية لازم يكون بعد ميعاد البداية.')
+                row, _ = SystemPolicy.objects.get_or_create(pk=1)
+                row.values = dict(row.values or {}, **{'workspace.open_hour': start, 'workspace.close_hour': end})
+                row.save()
+                messages.success(request, 'تم حفظ مواعيد العمل.')
+                return redirect('workspace:spaces')
             if action == 'type_names':
                 from settings.models import SystemPolicy
+                try:
+                    wanted = json.loads(request.POST.get('types') or '[]')
+                except ValueError:
+                    raise WorkspaceError('قيمة غير صحيحة.')
+                old_keys = {t['key'] for t in Space.type_list()}
+                types, names = [], set()
+                for t in wanted if isinstance(wanted, list) else []:
+                    name = ' '.join(str(t.get('name') or '').split())[:40]
+                    if not name:
+                        continue
+                    if name in names:
+                        raise WorkspaceError('يوجد نوعان بنفس الاسم: %s' % name)
+                    names.add(name)
+                    key = str(t.get('key') or '')
+                    if key not in old_keys:      # a new type: a short key of its own
+                        n = 1
+                        while 'type%d' % n in old_keys or any(x['key'] == 'type%d' % n for x in types):
+                            n += 1
+                        key = 'type%d' % n
+                    types.append({'key': key, 'name': name, 'per_person': bool(t.get('per_person'))})
+                if not types:
+                    raise WorkspaceError('لازم يفضل نوع واحد على الأقل.')
+                gone = old_keys - {t['key'] for t in types}
+                used = sorted(set(Space.objects.filter(space_type__in=gone).values_list('space_type', flat=True)))
+                if used:
+                    labels = dict(Space.type_choices())
+                    raise WorkspaceError('لا يمكن حذف «%s»: فيه أماكن من هذا النوع. غيّر نوعها أولاً.'
+                                         % '، '.join(labels.get(k, k) for k in used))
                 row, _ = SystemPolicy.objects.get_or_create(pk=1)
-                values = dict(row.values or {})
-                for key, default in Space.TYPE_CHOICES:
-                    name = (request.POST.get('type_%s' % key) or '').strip()[:40]
-                    values['workspace.type_name.%s' % key] = name or default
-                row.values = values
+                row.values = dict(row.values or {}, **{'workspace.space_types': json.dumps(types, ensure_ascii=False)})
                 row.save()
-                messages.success(request, 'تم حفظ أسماء الأنواع.')
+                messages.success(request, 'تم حفظ أنواع الأماكن.')
                 return redirect('workspace:spaces')
             if action == 'rate_delete':
                 get_object_or_404(SpaceRate, pk=request.POST.get('id'), space__branch=branch).delete()
@@ -1055,10 +1110,11 @@ def spaces(request):
                 if Space.objects.filter(branch=branch, name=name).exclude(pk=sp.pk).exists():
                     raise WorkspaceError('يوجد مساحة بنفس الاسم.')
                 sp.name = name
-                sp.space_type = request.POST.get('space_type') if request.POST.get('space_type') in dict(Space.TYPE_CHOICES) else Space.TYPE_OPEN
+                valid = [k for k, _ in Space.type_choices()]
+                sp.space_type = request.POST.get('space_type') if request.POST.get('space_type') in valid else valid[0]
                 sp.capacity = max(1, int(request.POST.get('capacity') or 1))
                 sp.pricing_mode = (request.POST.get('pricing_mode') if request.POST.get('pricing_mode') in dict(Space.PRICING_CHOICES)
-                                   else (Space.PRICING_PER_PERSON if sp.space_type in Space.PER_PERSON_TYPES else Space.PRICING_FLAT))
+                                   else (Space.PRICING_PER_PERSON if sp.space_type in Space.per_person_types() else Space.PRICING_FLAT))
                 sp.hourly_rate = _dec(request.POST.get('hourly_rate'), Decimal('0'))
                 sp.day_rate = _dec(request.POST.get('day_rate'))
                 sp.is_bookable = request.POST.get('is_bookable') == 'on'
@@ -1074,9 +1130,12 @@ def spaces(request):
     return render(request, 'workspace/spaces.html', {
         'branch': branch, 'spaces': all_spaces, 'type_choices': Space.type_choices(),
         'pricing_choices': Space.PRICING_CHOICES,
-        'type_names': [(k, label, dict(Space.TYPE_CHOICES)[k]) for k, label in Space.type_choices()],
-        'per_person_types': json.dumps(list(Space.PER_PERSON_TYPES)),
-        'bookable_types': json.dumps(list(Space.BOOKABLE_TYPES)),
+        'type_list_json': json.dumps([dict(t, used=Space.objects.filter(space_type=t['key']).exists()) for t in Space.type_list()], ensure_ascii=False).replace('<', '\\u003c'),
+        'open_hour': working_hours()[0], 'close_hour': working_hours()[1],
+        'open_choices': [(h, _hour_label(h)) for h in range(0, 24)],
+        'close_choices': [(h, _hour_label(h)) for h in range(1, 25)],
+        'per_person_types': json.dumps(Space.per_person_types()),
+        'bookable_types': json.dumps([k for k, _ in Space.type_choices()]),
         'rules': services.get_rules(),
         'rates': SpaceRate.objects.filter(space__branch=branch).select_related('space'),
         'day_choices': SpaceRate.DAY_CHOICES,
@@ -1116,7 +1175,7 @@ def plans(request):
                     if plan.included_visits <= 0:
                         raise WorkspaceError('اكتب عدد الزيارات في الباقة.')
                 plan.validity_days = max(1, int(request.POST.get('validity_days') or 1))
-                valid_types = dict(Space.TYPE_CHOICES)
+                valid_types = dict(Space.type_choices())
                 plan.space_types = ','.join(t for t in request.POST.getlist('space_types') if t in valid_types)
                 plan.cafe_discount_percent = _dec(request.POST.get('cafe_discount_percent'), Decimal('0'))
                 plan.max_freeze_days = int(request.POST.get('max_freeze_days') or 0)
@@ -1448,8 +1507,17 @@ def reports(request):
     sold_totals = sold.aggregate(n=Count('id'), amount=Sum('price_paid'))
     bookings_qs = Booking.objects.filter(start_at__date__gte=date_from, start_at__date__lte=date_to)
     booking_counts = {row['status']: row['n'] for row in bookings_qs.values('status').annotate(n=Count('id'))}
+    from .staff_report import staff_actions, staff_summary
+    staff_rows = staff_summary(_at(date_from), _at(date_to + timedelta(days=1)))
+    try:
+        staff_pick = int(request.GET.get('staff')) if request.GET.get('staff') not in (None, '') else None
+    except ValueError:
+        staff_pick = None
+    staff_picked = next((r for r in staff_rows if r['user_id'] == staff_pick), None)
     return render(request, 'workspace/reports.html', {
         'date_from': date_from, 'date_to': date_to,
+        'staff_rows': staff_rows, 'staff_picked': staff_picked,
+        'staff_items': staff_actions(staff_pick, _at(date_from), _at(date_to + timedelta(days=1))) if staff_picked else [],
         'periods': periods, 'years': years, 'picked_year': date_from.year, 'picked_month': picked_month,
         'whole_year': date_from == date(date_from.year, 1, 1) and date_to in (date(date_from.year, 12, 31), today),
         'months': list(enumerate(MONTH_NAMES, 1)), 'busy_by_day': busy_by_day,

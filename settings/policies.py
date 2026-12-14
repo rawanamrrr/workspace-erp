@@ -206,6 +206,10 @@ POLICY_REGISTRY = {
         group='workspace', type='int', default=30,
         label='تنبيه قرب موعد حجز (بالدقائق)',
         help='عند تسجيل دخول إلى غرفة لها حجز يبدأ خلال هذه المدة يظهر تنبيه لموظف الاستقبال.'),
+    'workspace.ending_soon_minutes': dict(
+        group='workspace', type='int', default=10,
+        label='تنبيه قرب انتهاء وقت الزائر (بالدقائق)',
+        help='يتحول وقت الزائر ومربع مكانه إلى الأصفر قبل نهاية المدة المحددة بهذه الدقائق، ثم إلى الأحمر عند انتهائها.'),
     'workspace.print_entry_ticket': dict(
         group='workspace', type='bool', default=False,
         label='طباعة تذكرة دخول عند «بدء الآن»',
@@ -213,6 +217,9 @@ POLICY_REGISTRY = {
 
     # The names of the space types (the list in «مساحة جديدة»), editable by the shop. Group
     # 'space_types' is left out of POLICY_GROUPS: they're edited on the spaces page itself.
+    'workspace.space_types': dict(
+        group='space_types', type='text', default='',
+        label='أنواع الأماكن', help='قائمة الأنواع التي يضيفها المكان ويحذفها (JSON).'),
     'workspace.type_name.open_space': dict(
         group='space_types', type='text', default='مساحة مشتركة',
         label='اسم النوع: مساحة مشتركة',
@@ -229,6 +236,14 @@ POLICY_REGISTRY = {
     'workspace.type_name.conference_room': dict(
         group='space_types', type='text', default='قاعة مؤتمرات',
         label='اسم النوع: قاعة مؤتمرات', help='يُحاسب للمساحة كلها افتراضياً.'),
+
+    # Opening hours: the booking screen offers times only between these (edited on the spaces page).
+    'workspace.open_hour': dict(
+        group='space_types', type='int', default=7,
+        label='بداية مواعيد العمل', help='أول ساعة تظهر في شاشة الحجز.'),
+    'workspace.close_hour': dict(
+        group='space_types', type='int', default=24,
+        label='نهاية مواعيد العمل', help='آخر ساعة في شاشة الحجز (24 = منتصف الليل).'),
 
     'wifi.enabled': dict(
         group='wifi', type='bool', default=False,

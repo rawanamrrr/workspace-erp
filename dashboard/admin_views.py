@@ -82,6 +82,7 @@ def admin_dashboard(request):
     top_products = (
         StockTransaction.objects
         .filter(transaction_type='OUT', created_at__date__gte=last_30)
+        .exclude(product__sku__startswith='WS-')    # workspace time/plan lines aren't products
         .values('product__name')
         .annotate(sold=Sum('quantity'))
         .order_by('-sold')[:8]

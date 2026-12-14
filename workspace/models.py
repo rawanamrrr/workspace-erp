@@ -92,11 +92,31 @@ class Space(models.Model):
         return self.TYPE_ICONS.get(self.space_type, 'fa-chair')
 
     @classmethod
-    def type_choices(cls):
-        """TYPE_CHOICES with the names the shop set in «ثوابت النظام» (blank = the built-in name)."""
+    def type_list(cls):
+        """The shop's own list of space types: [{'key', 'name', 'per_person'}]. The shop adds,
+        renames and deletes them on the spaces page (stored as JSON in the policy
+        'workspace.space_types'); until it does, the five built-in types (with any names it
+        gave them earlier) are the list."""
+        import json
         from settings.policies import get_policy
-        return [(key, (get_policy('workspace.type_name.%s' % key) or '').strip() or label)
-                for key, label in cls.TYPE_CHOICES]
+        try:
+            saved = json.loads(get_policy('workspace.space_types') or '[]')
+        except (TypeError, ValueError):
+            saved = []
+        saved = [t for t in saved if isinstance(t, dict) and t.get('key') and t.get('name')]
+        if saved:
+            return [{'key': str(t['key']), 'name': str(t['name']), 'per_person': bool(t.get('per_person'))}
+                    for t in saved]
+        return [{'key': key, 'name': (get_policy('workspace.type_name.%s' % key) or '').strip() or label,
+                 'per_person': key in cls.PER_PERSON_TYPES} for key, label in cls.TYPE_CHOICES]
+
+    @classmethod
+    def type_choices(cls):
+        return [(t['key'], t['name']) for t in cls.type_list()]
+
+    @classmethod
+    def per_person_types(cls):
+        return [t['key'] for t in cls.type_list() if t['per_person']]
 
     @classmethod
     def type_label(cls, key):

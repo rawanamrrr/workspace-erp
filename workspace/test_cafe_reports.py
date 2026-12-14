@@ -179,6 +179,21 @@ class ServicesSectionItemsTests(AccountingTestBase):
     """An item staff put in «خدمات مساحة العمل» (printing…) shows at the reception, but the
     system's own time / package / deposit lines in that section never do."""
 
+    def test_dashboard_best_sellers_leave_out_time_and_plans(self):
+        from workspace.services import time_product
+        time_product('open_space')
+        self.client.force_login(self.owner)
+        html = self.client.get('/').content.decode()
+        self.assertNotIn('WS-TIME', html)
+
+    def test_product_screens_leave_out_time_and_plans(self):
+        from workspace.services import time_product
+        time_product('open_space')
+        self.client.force_login(self.owner)
+        for url in ('/products/products/', '/products/products/quick-edit/', '/products/products/bulk-price/',
+                    '/products/products/bulk-cost-price/', '/products/transactions/'):
+            self.assertNotIn('WS-TIME', self.client.get(url).content.decode(), url)
+
     def test_staff_item_in_services_section_shows(self):
         from products.models import Product
         from workspace.services import _service_category, time_product

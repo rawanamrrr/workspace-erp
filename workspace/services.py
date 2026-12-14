@@ -977,12 +977,31 @@ def create_booking(*, space, start_at, end_at, user, customer=None, contact_name
         notes=(notes or '').strip()[:255], created_by=user, is_confirmed=bool(confirmed))
 
 
+def rate_at(space, at=None):
+    """The space's hourly price at this moment (a special-price window, or the normal price)."""
+    at = at or timezone.now()
+    rates = [r for r in space.rates.all() if r.is_active]
+    for a, b, rate in _split_by_rates(at, at + timedelta(minutes=1), space.hourly_rate, rates):
+        return rate
+    return space.hourly_rate
+
+
+def rates_for_screen(space):
+    """The special-price windows for the reception screen: [{days, from, to, rate}] (minutes)."""
+    return [{'days': r.day_list, 'from': r.start_time.hour * 60 + r.start_time.minute,
+             'to': r.end_time.hour * 60 + r.end_time.minute, 'rate': float(r.hourly_rate)}
+            for r in space.rates.all() if r.is_active]
+
+
 def booking_cost(booking):
     """What the booked time will cost at today's price (the final bill follows the real time)."""
     space = booking.space
     minutes = max(0, int((booking.end_at - booking.start_at).total_seconds() // 60))
     people = booking.people_count if space.is_per_person else 1
-    cost = billing.price(minutes, space.hourly_rate) * people
+    rates = [r for r in space.rates.all() if r.is_active]
+    cost = sum((billing.price(int((b - a).total_seconds() // 60), rate)
+                for a, b, rate in _split_by_rates(booking.start_at, booking.end_at, space.hourly_rate, rates)),
+               Decimal('0')) * people if minutes else Decimal('0')
     if space.day_rate and space.day_rate > 0:
         cost = min(cost, Decimal(space.day_rate) * people)
     return cost.quantize(billing.CENT)

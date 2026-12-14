@@ -356,6 +356,41 @@ class SubscriptionTests(WorkspaceDbTestCase):
             self.assertNotIn('قعد', html, style)
             self.assertNotIn('محسوب', html, style)
 
+    def test_special_rates_reach_reception(self):
+        import datetime as _d
+        from workspace.models import SpaceRate
+        now = timezone.localtime()
+        start = (now - _d.timedelta(hours=1)).time().replace(second=0, microsecond=0)
+        end = (now + _d.timedelta(hours=1)).time().replace(second=0, microsecond=0)
+        SpaceRate.objects.create(space=self.open_space, start_time=start, end_time=end, hourly_rate=Decimal('99'))
+        self.assertEqual(services.rate_at(self.open_space), Decimal('99'))
+        self.assertEqual(services.rates_for_screen(self.open_space)[0]['rate'], 99.0)
+
+    def test_space_types_can_be_added_and_deleted(self):
+        import json as _json
+        from django.test import Client
+        boss = User.objects.create_superuser('boss4', '', 'x')
+        c = Client(SERVER_NAME='localhost')
+        c.force_login(boss)
+        used = {self.open_space.space_type, self.room.space_type}
+        keep = [{'key': k, 'name': n, 'per_person': k in Space.per_person_types()} for k, n in Space.type_choices() if k in used]
+        # drop the unused built-ins, add a new one charged per person
+        c.post('/workspace/spaces/', {'action': 'type_names', 'types': _json.dumps(keep + [{'key': '', 'name': 'كابينة', 'per_person': True}])})
+        names = dict(Space.type_choices())
+        self.assertEqual(len(names), len(keep) + 1)
+        new_key = [k for k, n in names.items() if n == 'كابينة'][0]
+        self.assertIn(new_key, Space.per_person_types())
+        # a place of the new type, priced per person by default
+        c.post('/workspace/spaces/', {'action': 'save', 'name': 'Booth 1', 'space_type': new_key, 'capacity': '2', 'hourly_rate': '25'})
+        booth = Space.objects.get(name='Booth 1')
+        self.assertEqual((booth.space_type, booth.pricing_mode, booth.get_space_type_display()), (new_key, Space.PRICING_PER_PERSON, 'كابينة'))
+        # a type with places on it can't be deleted
+        c.post('/workspace/spaces/', {'action': 'type_names', 'types': _json.dumps(keep)})
+        self.assertIn(new_key, dict(Space.type_choices()))
+        # its invoice line is named after it
+        from workspace.services import time_product
+        self.assertEqual(time_product(new_key).name, 'وقت — كابينة')
+
     def test_space_type_names_can_be_changed_from_settings(self):
         from settings.models import SystemPolicy
 
@@ -368,6 +403,19 @@ class SubscriptionTests(WorkspaceDbTestCase):
         self.assertEqual(self.open_space.get_space_type_display(), 'مساحة مشتركة')   # untouched name stays
         set_policy('workspace.type_name.open_space', 'أوبن سبيس')
         self.assertEqual(Space.objects.get(pk=self.open_space.pk).get_space_type_display(), 'أوبن سبيس')
+
+    def test_working_hours_set_on_the_spaces_page_shape_the_booking_screen(self):
+        from django.test import Client
+        boss = User.objects.create_superuser('boss3', '', 'x')
+        c = Client(SERVER_NAME='localhost')
+        c.force_login(boss)
+        c.post('/workspace/spaces/', {'action': 'hours', 'open_hour': '9', 'close_hour': '23'})
+        html = c.get('/workspace/bookings/').content.decode()
+        self.assertIn('"first_hour": 9', html)
+        self.assertIn('"last_hour": 23', html)
+        c.post('/workspace/spaces/', {'action': 'hours', 'open_hour': '20', 'close_hour': '10'})   # refused
+        html = c.get('/workspace/bookings/').content.decode()
+        self.assertIn('"first_hour": 9', html)
 
     def test_cafe_added_after_the_clock_stops_still_gets_the_member_discount(self):
         # the reception's bill window: «إنهاء وحساب» stops the clock first, then puts the
@@ -1081,6 +1129,28 @@ class ReportPeriodTests(WorkspaceDbTestCase):
         response = self.client.get(reverse('workspace:reports'), params)
         self.assertEqual(response.status_code, 200)
         return response.context
+
+    def test_by_employee_shows_who_did_what(self):
+        ali = User.objects.create_user('ali', password='x', first_name='Ali')
+        mona = User.objects.create_user('mona', password='x', first_name='Mona')
+        # real time throughout: the visit log is stamped with the real clock
+        soon = timezone.now() + timedelta(days=2)
+        s = services.check_in(branch=self.branch, space=self.open_space, user=ali, guest_name='Guest')
+        services.create_booking(space=self.room, start_at=soon, end_at=soon + timedelta(hours=1), user=ali, contact_name='Team')
+        gone = services.check_in(branch=self.branch, space=self.open_space, user=mona, guest_name='Oops')
+        services.cancel(gone, mona, 'خطأ')
+        s = services.checkout(s, mona)
+        services.mark_closed(s, mona)
+        day = timezone.localdate().isoformat()
+        ctx = self.report(**{'from': day, 'to': day})
+        rows = {r['name']: r for r in ctx['staff_rows']}
+        self.assertEqual((rows['Ali']['checkins'], rows['Ali']['bookings'], rows['Ali']['closes']), (1, 1, 0))
+        self.assertEqual((rows['Mona']['checkins'], rows['Mona']['closes'], rows['Mona']['cancels']), (1, 1, 1))
+        s.order.refresh_from_db()
+        self.assertEqual(rows['Mona']['collected'], s.order.total_amount)
+        ctx = self.report(**{'from': day, 'to': day, 'staff': mona.pk})
+        self.assertEqual(ctx['staff_picked']['name'], 'Mona')
+        self.assertEqual({i['kind'] for i in ctx['staff_items']}, {'checkin', 'cancel', 'checkout', 'close'})
 
     def test_busiest_hour_of_each_weekday(self):
         friday = date(2025, 3, 7)

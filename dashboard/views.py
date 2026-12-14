@@ -264,7 +264,9 @@ def dashboard(request):
 
     # Raw materials (flour, sugar, milk...) aren't sold directly to a customer — they're
     # only ever consumed via a recipe, so they have no place in a "best sellers" widget.
-    products_qs = Product.objects.exclude(is_raw_material=True).annotate(
+    # Nor do the workspace's own invoice lines (time, plans, deposits — SKU «WS-…»): they
+    # are services, not cafe items.
+    products_qs = Product.objects.exclude(is_raw_material=True).exclude(sku__startswith='WS-').annotate(
         total_sold=Coalesce(Sum('transactions__quantity', filter=annotation_filter), Value(0, output_field=DecimalField())),
         total_revenue_val=Coalesce(Sum((F('transactions__quantity') * F('transactions__unit_price')) - F('transactions__discount'), filter=annotation_filter, output_field=DecimalField()), Value(0, output_field=DecimalField())),
         total_cost_of_sales=Coalesce(Sum(F('transactions__quantity') * F('cost_price'), filter=annotation_filter, output_field=DecimalField()), Value(0, output_field=DecimalField()))

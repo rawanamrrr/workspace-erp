@@ -130,7 +130,7 @@
                                       :style="placeColor(s, spaceId === s.id).icon"><i class="fa-solid" :class="spaceId === s.id ? 'fa-check' : s.icon"></i></span>
                                 <span class="min-w-0 flex-1">
                                     <span class="block font-black text-gray-800 text-sm truncate" x-text="s.name"></span>
-                                    <span class="block text-[11px] font-bold text-gray-500 truncate"><span class="font-black text-teal-700" x-text="wsMoney(s.rate)"></span> <span x-text="s.per_person ? 'ج/س للفرد' : 'ج/س'"></span> · <span x-text="s.capacity + ' فرد'"></span></span>
+                                    <span class="block text-[11px] font-bold text-gray-500 truncate"><span class="font-black text-teal-700" x-text="wsMoney(s.rate_now ?? s.rate)"></span> <span x-text="s.per_person ? 'ج/س للفرد' : 'ج/س'"></span> · <span x-text="s.capacity + ' فرد'"></span></span>
                                 </span>
                             </span>
                             <span class="flex flex-wrap items-center gap-1 mt-1.5">
@@ -579,7 +579,9 @@
                                     <span class="font-black text-teal-800 truncate min-w-0"><i class="fa-solid fa-plus ml-1"></i><span x-text="it.name"></span></span>
                                     <span class="flex items-center gap-1 shrink-0">
                                         <button type="button" @click="it.qty > 1 ? it.qty-- : bill.pending.splice(i, 1)" class="w-7 h-7 rounded-lg border border-teal-200 bg-white font-black text-teal-700">−</button>
-                                        <span class="w-5 text-center font-black" x-text="it.qty"></span>
+                                        <input type="number" min="1" inputmode="numeric" dir="ltr" :value="it.qty" @focus="$event.target.select()"
+                                               @change="const q = parseInt($event.target.value); if (q > 0) it.qty = q; else bill.pending.splice(i, 1); $event.target.value = it.qty || ''"
+                                               class="w-11 h-7 text-center font-black rounded-lg border border-teal-200 bg-white outline-none focus:ring-2 focus:ring-teal-400">
                                         <button type="button" @click="it.qty++" class="w-7 h-7 rounded-lg border border-teal-200 bg-white font-black text-teal-700">+</button>
                                         <b class="w-16 text-left" x-text="wsMoney(it.price * it.qty) + ' ج'"></b>
                                     </span>
@@ -884,8 +886,25 @@
                 return m ? hours + ' و' + (m === 30 ? 'نصف' : m + ' دقيقة') : hours;
             },
             countFor(id) { return this.bookings.filter((b) => b.space_id === id && b.status === 'booked').length; },
-            hourPrice() { const s = this.space(); return s ? s.rate * (s.per_person ? this.f.people : 1) : 0; },
-            price() { return this.start === null ? 0 : this.hourPrice() * (this.dur / 60); },
+            // The hourly price at minute m of the shown day: a special-price window or the normal price.
+            rateAt(s, m) {
+                const wd = (new Date(P.day + 'T12:00').getDay() + 6 + Math.floor(m / DAY_MIN)) % 7, prev = (wd + 6) % 7, t = m % DAY_MIN;
+                const on = (r, d) => !r.days.length || r.days.includes(d);
+                for (const r of (s.rates || [])) {
+                    if (r.from < r.to ? (on(r, wd) && t >= r.from && t < r.to)
+                                      : ((on(r, wd) && t >= r.from) || (on(r, prev) && t < r.to))) return r.rate;
+                }
+                return s.rate;
+            },
+            perHead() { const s = this.space(); return s && s.per_person ? this.f.people : 1; },
+            hourPrice() { const s = this.space(); if (!s) return 0; return (s.rate_now ?? s.rate) * this.perHead(); },
+            price() {
+                const s = this.space();
+                if (!s || this.start === null) return 0;
+                let sum = 0;
+                for (let m = this.start; m < this.start + this.dur; m++) sum += this.rateAt(s, m) / 60;
+                return sum * this.perHead();
+            },
             setPeople(n) {
                 const s = this.space();
                 this.f.people = Math.max(1, Math.min(s ? s.capacity : 99, n));
@@ -1019,7 +1038,12 @@
                     const d = await r.json();
                     if (d.status !== 'ok') return;
                     const live = {};
-                    d.spaces.forEach((sp) => { live[String(sp.id)] = {used: sp.used, state: sp.state, sessions: sp.sessions}; });
+                    d.spaces.forEach((sp) => {
+                        live[String(sp.id)] = {used: sp.used, state: sp.state, sessions: sp.sessions};
+                        // the price right now: changes on its own when a special-price window starts or ends
+                        const mine = this.spaces.find((x) => x.id === sp.id);
+                        if (mine && mine.rate_now !== sp.rate) mine.rate_now = sp.rate;
+                    });
                     this.live = live; this.liveAt = Date.now();
                 } catch (e) { /* keep the last picture */ }
                 // Bookings made on another device, and a shift opened elsewhere.

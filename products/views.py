@@ -112,7 +112,9 @@ def notify_price_changes(request, changes, price_type_label="أسعار المن
 def get_filtered_products(request):
     # Raw materials have their own dedicated screen (raw_material_list) — they're
     # ingredients, not sellable products, so they don't belong mixed into this list.
-    queryset = Product.objects.filter(is_raw_material=False).select_related('category').prefetch_related('variants__size').order_by('-created_at')
+    # The workspace's own invoice lines (time, plans, deposits: SKU «WS-…») aren't items to
+    # price or stock, so they stay out of the product screens too.
+    queryset = Product.objects.filter(is_raw_material=False).exclude(sku__startswith='WS-').select_related('category').prefetch_related('variants__size').order_by('-created_at')
 
     search_query = request.GET.get('search', '')
     barcode_search = request.GET.get('barcode_search', '')
@@ -457,7 +459,7 @@ def sold_items_report(request):
 def product_list(request):
     queryset = get_filtered_products(request)
 
-    all_products = Product.objects.filter(is_raw_material=False)
+    all_products = Product.objects.filter(is_raw_material=False).exclude(sku__startswith='WS-')
     stats = {
         'total_count': all_products.count(),
         'low_stock_count': all_products.exclude(category__is_menu_category=True).filter(stock_quantity__lte=F('low_stock_threshold'), stock_quantity__gt=0).count(),
@@ -2093,7 +2095,9 @@ def category_delete(request, pk):
 @login_required
 @require_granular_action('inventory', 'transactions', 'products', 'view')
 def transaction_list(request):
-    queryset = StockTransaction.objects.select_related('product', 'warehouse').all().order_by('-created_at')
+    queryset = (StockTransaction.objects.select_related('product', 'warehouse')
+                .exclude(product__sku__startswith='WS-')    # time/plan lines move no stock
+                .order_by('-created_at'))
 
     search_query = request.GET.get('search', '')
     trans_type = request.GET.get('type', '')
@@ -3369,7 +3373,7 @@ def quick_edit_products_page(request):
     from django.db.models import Q
     
     categories = Category.objects.all().order_by('name')
-    products_list = Product.objects.all().select_related('category', 'kind').order_by('-created_at')
+    products_list = Product.objects.exclude(sku__startswith='WS-').select_related('category', 'kind').order_by('-created_at')
     
     # Search
     search = request.GET.get('search', '').strip()

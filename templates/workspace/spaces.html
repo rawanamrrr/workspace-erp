@@ -21,6 +21,22 @@
         <a href="{% url 'settings_view' %}" class="text-teal-700 hover:underline mr-auto">تعديلها من ثوابت النظام ← مساحة العمل</a>
     </div>
 
+    <form method="post" class="rounded-2xl border border-gray-100 bg-white shadow-sm px-4 py-3 text-xs font-bold text-gray-600 flex flex-wrap items-center gap-2">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="hours">
+        <span class="font-black text-gray-800"><i class="fa-regular fa-clock text-teal-500 ml-1"></i> مواعيد العمل:</span>
+        <span>من</span>
+        <select name="open_hour" class="border border-gray-200 rounded-lg px-2 py-1.5 text-xs font-black bg-white">
+            {% for h, label in open_choices %}<option value="{{ h }}" {% if h == open_hour %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <span>إلى</span>
+        <select name="close_hour" class="border border-gray-200 rounded-lg px-2 py-1.5 text-xs font-black bg-white">
+            {% for h, label in close_choices %}<option value="{{ h }}" {% if h == close_hour %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-black">حفظ</button>
+        <span class="text-gray-400 mr-auto">شاشة الحجز تعرض الأوقات بين هذين الموعدين فقط.</span>
+    </form>
+
     <div class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
         <table class="w-full text-sm">
             <thead class="bg-gray-50 text-[11px] font-black text-gray-500">
@@ -126,23 +142,31 @@
         </table>
     </div>
 
-    <!-- Type names -->
+    <!-- Space types: the shop's own list (add, rename, delete) -->
     <div x-show="typesOpen" x-cloak class="fixed inset-0 bg-black/50 backdrop-blur-[2px] flex items-center justify-center z-50 p-4" @click.self="typesOpen = false" @keydown.escape.window="typesOpen = false">
-        <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-md max-h-[92vh] overflow-y-auto">
+        <form method="post" class="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto" @submit="$refs.typesJson.value = JSON.stringify(types.map((t) => ({key: t.key, name: t.name, per_person: t.pp === '1'})))">
             {% csrf_token %}
             <input type="hidden" name="action" value="type_names">
+            <input type="hidden" name="types" x-ref="typesJson">
             <div class="px-6 pt-5 pb-3 border-b border-gray-100 flex items-center justify-between">
-                <h3 class="font-black text-gray-800 text-lg">أسماء الأنواع</h3>
+                <h3 class="font-black text-gray-800 text-lg">أنواع الأماكن</h3>
                 <button type="button" @click="typesOpen = false" class="w-8 h-8 rounded-xl bg-gray-50 text-gray-400 hover:bg-gray-100 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
             </div>
-            <div class="p-6 space-y-3">
-                <p class="text-xs text-gray-400 leading-relaxed">الاسم الجديد يظهر في كل مكان: قائمة النوع والاستقبال والتقارير والفواتير. اترك الخانة فارغة للرجوع إلى الاسم الأصلي.</p>
-                {% for key, label, original in type_names %}
-                <div>
-                    <label class="block text-xs font-black text-gray-600 mb-1">الاسم الأصلي: {{ original }}</label>
-                    <input type="text" name="type_{{ key }}" value="{{ label }}" maxlength="40" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
-                </div>
-                {% endfor %}
+            <div class="p-6 space-y-2.5">
+                <p class="text-xs text-gray-400 leading-relaxed">أضف الأنواع التي تناسب مكانك أو احذف ما لا تستخدمه، واختر لكل نوع طريقة الحساب التي تظهر تلقائياً عند إضافة مكان منه. النوع الذي عليه أماكن لا يُحذف قبل تغيير نوعها.</p>
+                <template x-for="(t, i) in types" :key="i">
+                    <div class="flex items-center gap-2">
+                        <input type="text" x-model="t.name" maxlength="40" required placeholder="اسم النوع" class="flex-1 min-w-0 border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
+                        <select x-model="t.pp" class="w-40 border border-gray-200 rounded-xl p-2.5 text-xs font-bold bg-white">
+                            <option value="1">للفرد في الساعة</option>
+                            <option value="0">للمكان كله</option>
+                        </select>
+                        <button type="button" @click="if (t.used) { Swal.fire({icon: 'info', text: 'فيه أماكن من هذا النوع. غيّر نوعها أولاً ثم احذفه.'}); } else if (types.length > 1) { types.splice(i, 1); }"
+                                class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 flex items-center justify-center"
+                                :class="t.used || types.length === 1 ? 'text-gray-300' : 'text-red-500 hover:bg-red-50'" title="حذف"><i class="fa-solid fa-trash-can text-sm"></i></button>
+                    </div>
+                </template>
+                <button type="button" @click="types.push({key: '', name: '', pp: '1', used: false})" class="w-full py-2.5 rounded-xl border-2 border-dashed border-gray-200 text-sm font-black text-teal-700 hover:bg-teal-50"><i class="fa-solid fa-plus text-xs"></i> إضافة نوع</button>
             </div>
             <div class="px-6 pb-6">
                 <button type="submit" class="w-full py-3 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black">حفظ</button>
@@ -167,7 +191,7 @@
                         <input type="text" name="name" x-model="s.name" required placeholder="مثال: غرفة اجتماعات 1" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                     </div>
                     <div>
-                        <label class="flex items-center justify-between text-xs font-black text-gray-600 mb-1"><span>النوع</span><button type="button" @click="open = false; typesOpen = true" class="text-teal-700 hover:underline font-bold" style="font-size:11px">تغيير أسماء الأنواع</button></label>
+                        <label class="flex items-center justify-between text-xs font-black text-gray-600 mb-1"><span>النوع</span><button type="button" @click="open = false; typesOpen = true" class="text-teal-700 hover:underline font-bold" style="font-size:11px">إضافة / تعديل الأنواع</button></label>
                         <select name="space_type" x-model="s.space_type" @change="typeChanged()" class="w-full border border-gray-200 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-teal-400">
                             {% for key, label in type_choices %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
                         </select>
@@ -227,10 +251,12 @@
 <script>
     function wsSpaces() {
         const PER_PERSON = {{ per_person_types|safe }}, BOOKABLE = {{ bookable_types|safe }};
-        const blank = () => ({id: null, name: '', space_type: 'open_space', capacity: 20, pricing_mode: 'per_person',
+        const TYPES = {{ type_list_json|safe }};
+        const blank = () => ({id: null, name: '', space_type: TYPES.length ? TYPES[0].key : '', capacity: 20, pricing_mode: 'per_person',
                               hourly_rate: '', day_rate: '', is_bookable: true, is_active: true, sort_order: 0, notes: ''});
         return {
             open: false, typesOpen: false, s: blank(),
+            types: TYPES.map((t) => ({key: t.key, name: t.name, pp: t.per_person ? '1' : '0', used: t.used})),
             openNew() { this.s = blank(); this.open = true; },
             openEdit(el) {
                 this.s = Object.assign(blank(), JSON.parse(el.dataset.s), {
