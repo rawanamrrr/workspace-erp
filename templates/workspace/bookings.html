@@ -428,7 +428,10 @@
                     <span class="text-xs font-black text-gray-600">عدد الأفراد <span class="font-bold text-gray-400" x-show="space()" x-text="space() ? '(حتى ' + space().capacity + ')' : ''"></span></span>
                     <span class="flex items-center gap-1.5">
                         <button type="button" @click="setPeople(f.people - 1)" :disabled="!editable()" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">−</button>
-                        <span class="w-8 text-center text-lg font-black text-gray-800" x-text="f.people"></span>
+                        <input type="number" min="1" :max="space() ? space().capacity : 99" inputmode="numeric" dir="ltr"
+                               :value="f.people" :disabled="!editable()" @focus="$event.target.select()"
+                               @change="setPeople(parseInt($event.target.value) || 1); $event.target.value = f.people"
+                               class="w-14 h-9 text-center text-lg font-black text-gray-800 border border-gray-200 rounded-xl outline-none focus:ring-2 focus:ring-teal-400 disabled:opacity-40">
                         <button type="button" @click="setPeople(f.people + 1)" :disabled="!editable()" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">+</button>
                     </span>
                 </div>
@@ -441,6 +444,14 @@
                             <button type="button" @click="f.planned = p.m" class="py-2 rounded-lg border text-[11px] font-black"
                                     :class="f.planned === p.m ? 'border-teal-500 bg-teal-600 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'" x-text="p.t"></button>
                         </template>
+                    </div>
+                    <div class="flex items-center gap-2 mt-1.5">
+                        <span class="text-[11px] font-black text-gray-500">أو اكتب عدد الساعات</span>
+                        <input type="number" min="0" step="0.5" inputmode="decimal" dir="ltr" placeholder="مثال: 5"
+                               :value="PLANS.some(p => p.m === f.planned) ? '' : f.planned / 60"
+                               @input="const h = parseFloat($event.target.value); f.planned = h > 0 ? Math.round(h * 60) : 0"
+                               class="w-24 border border-gray-200 rounded-lg p-1.5 text-sm text-center font-black outline-none focus:ring-2 focus:ring-teal-400">
+                        <span class="text-[11px] font-bold text-gray-400">ساعة</span>
                     </div>
                 </div>
 
