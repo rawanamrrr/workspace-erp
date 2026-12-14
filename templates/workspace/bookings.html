@@ -123,10 +123,11 @@
                     <template x-for="s in spaces" :key="s.id">
                         <button type="button" @click="pickSpace(s.id)" :disabled="!editable() || (mode === 'later' && !s.bookable)"
                                 class="relative text-right rounded-xl border-2 px-2.5 py-2 transition disabled:cursor-not-allowed disabled:opacity-50"
-                                :class="spaceId === s.id ? 'border-teal-500 bg-teal-50 shadow' : (placeAlert(s.id) === 'over' ? 'border-red-300 bg-red-50' : (placeAlert(s.id) === 'soon' ? 'border-amber-300 bg-amber-50' : 'border-gray-100 bg-gray-50 hover:border-teal-200 hover:bg-white'))">
+                                :class="spaceId === s.id ? 'shadow' : (placeAlert(s.id) === 'over' ? 'border-red-300 bg-red-50' : (placeAlert(s.id) === 'soon' ? 'border-amber-300 bg-amber-50' : 'hover:shadow-sm'))"
+                                :style="placeAlert(s.id) && spaceId !== s.id ? '' : placeColor(s, spaceId === s.id).card">
                             <span class="flex items-center gap-2">
                                 <span class="shrink-0 w-9 h-9 rounded-lg flex items-center justify-center"
-                                      :class="spaceId === s.id ? 'bg-teal-600 text-white' : 'bg-white text-teal-600 border border-gray-100'"><i class="fa-solid" :class="spaceId === s.id ? 'fa-check' : s.icon"></i></span>
+                                      :style="placeColor(s, spaceId === s.id).icon"><i class="fa-solid" :class="spaceId === s.id ? 'fa-check' : s.icon"></i></span>
                                 <span class="min-w-0 flex-1">
                                     <span class="block font-black text-gray-800 text-sm truncate" x-text="s.name"></span>
                                     <span class="block text-[11px] font-bold text-gray-500 truncate"><span class="font-black text-teal-700" x-text="wsMoney(s.rate)"></span> <span x-text="s.per_person ? 'ج/س للفرد' : 'ج/س'"></span> · <span x-text="s.capacity + ' فرد'"></span></span>
@@ -1101,6 +1102,26 @@
                 if (mode === 'later' && !this.laterAllowed()) return;
                 this.mode = mode; this.f.error = '';
                 if (mode === 'now') { this.start = null; this.tab = 'now'; } else if (this.tab === 'now') this.tab = 'day';
+            },
+            // Each place gets its own clearly different colour, starting from the theme colour in the
+            // settings and going round the colour wheel; same softness for all so they still match. Order is
+            // by when the place was added, so a new place gets the next colour and the old
+            // ones keep theirs.
+            placeColor(s, chosen) {
+                if (!this._hue) {
+                    const hex = (getComputedStyle(document.documentElement).getPropertyValue('--brand-600') || '').trim() || '#0d9488';
+                    const n = parseInt(hex.replace('#', ''), 16), r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+                    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+                    let h = 0;
+                    if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+                    this._hue = (h * 60 + 360) % 360 || 0.01;
+                }
+                const STEPS = [0, 120, 240, 60, 180, 300, 30, 150, 270, 90, 210, 330];
+                const order = this.spaces.map((x) => x.id).sort((a, b) => a - b).indexOf(s.id);
+                const h = Math.round(this._hue + STEPS[Math.max(0, order) % STEPS.length] + 360) % 360;
+                return chosen
+                    ? {card: `border-color:hsl(${h} 60% 40%);background:hsl(${h} 70% 88%)`, icon: `background:hsl(${h} 60% 38%);color:#fff`}
+                    : {card: `border-color:hsl(${h} 55% 72%);background:hsl(${h} 75% 94%)`, icon: `background:hsl(${h} 55% 46%);color:#fff`};
             },
             pickSpace(id) {
                 if (!this.editable()) return;
