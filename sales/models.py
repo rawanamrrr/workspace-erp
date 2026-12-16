@@ -66,6 +66,34 @@ class OrderManager(models.Manager):
         return self.get_queryset().exclude(status=Order.STATUS_VOID)
 
 
+
+def time_note_lines(note):
+    """A visit's time-line note as tidy short lines for the invoice:
+    «المدة: 1:47 س», «من 8:28 م إلى 10:16 م», «سعر الساعة: 100 ج.م» (and the place name,
+    «مغطى بالاشتراك» when it applies). Reads the current note and older wordings
+    («قعد 1:48 — 1:45 س × 100 (من … إلى …)»)."""
+    import re
+    if not note:
+        return []
+    out, rate = [], ''
+    span = re.search(r'\(من (.+?) إلى (.+?)\)', note)
+    body = re.sub(r'\(من .+? إلى .+?\)', '', note)
+    for part in [p.strip() for p in body.split(' — ') if p.strip()]:
+        m = re.search(r'×\s*([\d.,]+)', part)
+        if m:                      # «× 100» or the old «1:45 س × 100»: the hourly rate
+            rate = m.group(1)
+            continue
+        part = re.sub(r'^قعد\s*', '', part)
+        if re.fullmatch(r'\d+:\d{2}( س)?', part):
+            out.append('المدة: %s' % (part if part.endswith('س') else part + ' س'))
+        elif part:
+            out.append(part)
+    if span:
+        out.append('من %s إلى %s' % (span.group(1), span.group(2)))
+    if rate:
+        out.append('سعر الساعة: %s ج.م' % rate)
+    return out
+
 class Order(models.Model):
     DISCOUNT_TYPE_CHOICES = [('fixed', 'مبلغ ثابت'), ('percent', 'نسبة مئوية')]
 
@@ -455,7 +483,7 @@ class Order(models.Model):
                     'sku': item.product.sku if item.product else '',
                     # one short line per piece («Room — 1:48 س (من … إلى …)»), so it
                     # reads well on narrow receipt paper
-                    'time_lines': [x.strip() for x in time_note.replace(' (', ' — (').split(' — ') if x.strip()],
+                    'time_lines': time_note_lines(time_note),
                 }
                 order_index.append(key)
             g = groups[key]

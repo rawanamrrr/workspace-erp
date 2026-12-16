@@ -197,6 +197,8 @@ set:wifi.router_url | ايبي الراوتر ; لينك الميكروتك ; ع
 set:wifi.router_user | يوزر الراوتر ; يوزر الميكروتك ; مستخدم الراوتر
 set:wifi.router_password | باسورد الراوتر ; باسورد الميكروتك ; الرقم السري للراوتر
 set:wifi.profile | بروفايل الهوت سبوت ; سرعة النت للزوار ; hotspot profile
+set:wifi.ssid | اسم الشبكة على التذكرة ; كود qr للواي فاي ; اسم الواي فاي في التيكت
+set:wifi.network_password | باسورد الشبكة ; كلمة سر الواي فاي نفسه ; باسورد النت على التيكت
 set:wifi.code_hours | كود النت يشتغل كام ساعة ; مدة كود الواي فاي ; الكود بينتهي بعد قد ايه
 set:payroll.absence_deduction_percent | يوم الغياب بيتخصم كام ; نسبة خصم الغياب ; خصم الغياب بيوم ولا يومين
 set:payroll.punch_debounce_minutes | الموظف بصم مرتين ; تكرار البصمة ; تجاهل البصمة المكررة

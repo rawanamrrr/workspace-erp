@@ -85,16 +85,10 @@ def create_default_warehouse(sender, **kwargs):
         if count > 0:
             _safe_print(f"Migrated stock for {count} products to '{main_wh.name}'")
 
-        # 3. Seed default UnitOfMeasure
+        # 3. Seed default UnitOfMeasure (cafe units; see CAFE_UNITS below)
         from .models import UnitOfMeasure
         if not UnitOfMeasure.objects.exists():
-            defaults = [
-                ('متر', 'MTR'),
-                ('ياردة', 'YRD'),
-                ('رول / توب', 'ROLL'),
-                ('قطعة', 'PCS'),
-                ('كيلوجرام', 'KG'),
-            ]
+            defaults = CAFE_UNITS
             for name, abbr in defaults:
                 UnitOfMeasure.objects.get_or_create(name=name, defaults={'abbreviation': abbr})
             _safe_print("Seeded default UnitOfMeasure records")
@@ -106,3 +100,15 @@ def create_default_warehouse(sender, **kwargs):
             for name, order in [('S', 0), ('M', 1), ('L', 2)]:
                 Size.objects.get_or_create(name=name, defaults={'size_type': 'alpha', 'sort_order': order})
             _safe_print("Seeded default Size records")
+
+# The ready-made units for a cafe (the old fabric ones — متر / ياردة / رول — don't fit).
+CAFE_UNITS = [
+    ('قطعة', 'PCS'),
+    ('كيلوجرام', 'KG'),
+    ('جرام', 'G'),
+    ('لتر', 'L'),
+    ('مللي', 'ML'),
+    ('علبة', 'PACK'),
+    ('كيس', 'BAG'),
+    ('زجاجة', 'BOTTLE'),
+]

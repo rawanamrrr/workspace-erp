@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<title>تذكرة دخول #{{ s.pk }}</title>
+<title>تذكرة دخول {{ num }}</title>
 <style>
     /* Same 80 mm thermal size and look as the old kitchen ticket. */
     html { background: #525252; }
@@ -31,18 +31,19 @@
 <body>
 <div class="sheet">
     <h2>{{ sys_settings.shop_name|default:"تذكرة دخول" }}</h2>
-    <div class="num">#{{ s.pk }}</div>
+    <div class="num"><small style="display:block;font-size:12px">رقم الزيارة</small>{{ num }}</div>
     <div class="name">{{ s.display_name }}</div>
     <div class="meta">
-        {% if s.customer and s.customer.phone %}<div class="phone">الهاتف: <span dir="ltr">{{ s.customer.phone }}</span></div>{% endif %}
+        {% if phone %}<div class="phone">الهاتف: <span dir="ltr">{{ phone }}</span></div>{% endif %}
         <div>{{ s.space.name }}{% if s.party_size > 1 %} · {{ s.party_size }} أفراد{% endif %}</div>
         <div>الدخول: {{ s.started_at|date:"Y/m/d" }} — {{ s.started_at|time:"h:i A" }}</div>
     </div>
-    {% if s.wifi_user %}
+    {% if s.wifi_user or qr_src %}
     <div class="wifi">
         <div style="text-align:center">الواي فاي</div>
-        <div class="row"><span>اسم المستخدم</span><span class="val">{{ s.wifi_user }}</span></div>
-        <div class="row"><span>كلمة المرور</span><span class="val">{{ s.wifi_password }}</span></div>
+        {% if qr_src %}<div style="text-align:center"><img src="{{ qr_src }}" style="width:150px;height:150px"><div style="font-size:12px">صوّر الرمز بكاميرا الموبايل للاتصال بالشبكة</div></div>{% endif %}
+        {% if s.wifi_user %}<div class="row"><span>اسم المستخدم</span><span class="val">{{ s.wifi_user }}</span></div>
+        <div class="row"><span>كلمة المرور</span><span class="val">{{ s.wifi_password }}</span></div>{% endif %}
     </div>
     {% endif %}
     <div class="footer">نتمنى لك وقتاً ممتعاً</div>

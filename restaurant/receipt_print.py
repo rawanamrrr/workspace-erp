@@ -43,7 +43,8 @@ def _money(value):
     """Two decimals, without the trailing-zero noise Decimal gives with :g."""
     from decimal import Decimal
     try:
-        return f'{Decimal(str(value or 0)):.2f}'
+        # «175,00», as the invoice on the print-preview screen shows money
+        return f'{Decimal(str(value or 0)):.2f}'.replace('.', ',')
     except Exception:
         return str(value or 0)
 
@@ -104,6 +105,41 @@ def _decode_logo(sys_settings):
         return None
 
 
+def _bold(size):
+    """Bold Tahoma, like the bold text of the on-screen invoice; regular if missing."""
+    from PIL import ImageFont
+    for path in (r'C:\Windows\Fonts\tahomabd.ttf', r'C:\Windows\Fonts\arialbd.ttf'):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return _load_font(size)
+
+
+def _mono(size):
+    """Bold fixed-width figures, like the on-screen invoice's numbers."""
+    from PIL import ImageFont
+    for path in (r'C:\Windows\Fonts\consolab.ttf', r'C:\Windows\Fonts\courbd.ttf'):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return _bold(size)
+
+
+def _dy(ref_font, fig_font):
+    """How far to lower figures so their bottoms line up with the Arabic text beside them."""
+    try:
+        return ref_font.getbbox('0')[3] - fig_font.getbbox('0')[3]
+    except Exception:
+        return 0
+
+
+def _is_figure(text):
+    import re
+    return bool(re.fullmatch(r'[\d,.:/\-() %*]+', str(text).strip() or 'x'))
+
+
 def render_receipt_image(order, sys_settings=None):
     """Draw the customer receipt as a 1-bit bitmap, field-for-field matching
     templates/sales/invoice.html's thermal layout — see the module docstring for why
@@ -120,13 +156,18 @@ def render_receipt_image(order, sys_settings=None):
     if sys_settings is None:
         sys_settings = SystemSetting.objects.first()
 
-    f_shop = _load_font(38)
+    # Laid out like the invoice on the print-preview screen (sales/invoice.html, thermal):
+    # bold shop name and labels, dashed separators, «label : value» info rows, a framed
+    # total and «*** time ***» at the foot.
+    f_shop = _bold(38)
     f_small = _load_font(22)
-    f_meta = _load_font(24)
-    f_item = _load_font(26)
-    f_item_hdr = _load_font(20)
-    f_total = _load_font(38)
-    f_foot = _load_font(22)
+    f_meta = _load_font(22)
+    f_label = _bold(22)
+    f_item = _bold(23)
+    f_item_hdr = _bold(22)
+    f_total = _bold(38)
+    f_foot = _bold(24)
+    f_note = _load_font(20)
 
     # Generous canvas, cropped to the real content height at the end — a thermal roll has
     # no fixed page length, so printing blank space would just waste paper.
@@ -147,11 +188,13 @@ def render_receipt_image(order, sys_settings=None):
         RTL HTML table's <td>label</td><td>value</td> row."""
         nonlocal y
         vfont = small_value_font or font
+        if _is_figure(value):
+            vfont = _mono(vfont.size + 2)
         ls = _shape(label)
         vs = _shape(value)
         d.text((TICKET_WIDTH_PX - M - indent - d.textlength(ls, font=font), y),
                ls, font=font, fill=0)
-        d.text((M, y), vs, font=vfont, fill=0)
+        d.text((M, y + (_dy(font, vfont) if _is_figure(value) else 0)), vs, font=vfont, fill=0)
         y += font.size + gap
 
     def rtl_line(text, font, indent=0, gap=6):
@@ -161,14 +204,29 @@ def render_receipt_image(order, sys_settings=None):
                s, font=font, fill=0)
         y += font.size + gap
 
-    def divider(gap=10, double=False):
+    def divider(gap=12, double=False):
         nonlocal y
-        y += 4
-        d.line((M, y, TICKET_WIDTH_PX - M, y), fill=0, width=2)
-        if double:
-            y += 5
+        y += 6
+        if double:   # a solid double rule, as above the total on screen
             d.line((M, y, TICKET_WIDTH_PX - M, y), fill=0, width=2)
+            y += 4
+            d.line((M, y, TICKET_WIDTH_PX - M, y), fill=0, width=2)
+        else:        # dashed, like the screen's dashed borders
+            for x in range(M, TICKET_WIDTH_PX - M, 9):
+                d.line((x, y, min(x + 4, TICKET_WIDTH_PX - M), y), fill=0, width=2)
         y += gap
+
+    def info(label, value):
+        """«label  :  value», label in bold on the right, as the screen's info table."""
+        nonlocal y
+        ls, vs, cs = _shape(label), _shape(value), ':'
+        right = TICKET_WIDTH_PX - M
+        d.text((right - d.textlength(ls, font=f_label), y), ls, font=f_label, fill=0)
+        colon_x = right - max(150, d.textlength(ls, font=f_label) + 22)
+        d.text((colon_x, y), cs, font=f_meta, fill=0)
+        vf = _mono(f_meta.size) if _is_figure(value) else f_meta
+        d.text((colon_x - 14 - d.textlength(vs, font=vf), y + (_dy(f_meta, vf) if vf is not f_meta else 0)), vs, font=vf, fill=0)
+        y += f_label.size + 12
 
     # ── header ─────────────────────────────────────────────────────────────────
     logo = _decode_logo(sys_settings)
@@ -190,38 +248,38 @@ def render_receipt_image(order, sys_settings=None):
     divider()
 
     # ── info ───────────────────────────────────────────────────────────────────
-    row('رقم الإيصال', str(order.display_number), f_meta)
-    row('التاريخ', timezone.localtime(order.created_at).strftime('%d/%m/%Y %H:%M'), f_meta)
+    info('رقم الإيصال', str(order.display_number))
+    info('التاريخ', timezone.localtime(order.created_at).strftime('%H:%M %d/%m/%Y'))
     if get_policy('receipts.show_salesman_name'):
         salesman = getattr(order, 'salesman_name', '') or ''
         label = 'البائع' if salesman else 'الكاشير'
         who = salesman or (order.user.username if getattr(order, 'user_id', None) and order.user else '')
         if who:
-            row(label, who, f_meta)
+            info(label, who)
     if getattr(order, 'customer_id', None) and order.customer:
-        row('العميل', f'{order.customer.first_name} {order.customer.last_name}'.strip(), f_meta)
+        info('العميل', f'{order.customer.first_name} {order.customer.last_name}'.strip())
     else:
-        row('العميل', 'عميل نقدي', f_meta)
+        info('العميل', 'عميل نقدي')
     divider()
 
     # ── items ──────────────────────────────────────────────────────────────────
     # Column layout mirrors the real 4-column table (الصنف | الكمية | السعر | الإجمالي):
     # a wide name column on the RTL start edge, three narrower numeric columns after it.
-    col_qty_w, col_price_w, col_total_w = 70, 90, 90
+    col_qty_w, col_price_w, col_total_w = 64, 100, 100
     col_name_w = (TICKET_WIDTH_PX - 2 * M) - col_qty_w - col_price_w - col_total_w
     x_name_right = TICKET_WIDTH_PX - M
     x_qty_center = TICKET_WIDTH_PX - M - col_name_w - col_qty_w / 2
     x_price_center = x_qty_center - col_qty_w / 2 - col_price_w / 2
     x_total_left = M
 
-    def item_header():
+    def item_header(labels=('الصنف', 'الكمية', 'السعر', 'الإجمالي')):
         nonlocal y
-        d.text((x_name_right - d.textlength(_shape('الصنف'), font=f_item_hdr), y), _shape('الصنف'), font=f_item_hdr, fill=0)
-        for label, cx in (('الكمية', x_qty_center), ('السعر', x_price_center)):
+        d.text((x_name_right - d.textlength(_shape(labels[0]), font=f_item_hdr), y), _shape(labels[0]), font=f_item_hdr, fill=0)
+        for label, cx in ((labels[1], x_qty_center), (labels[2], x_price_center)):
             s = _shape(label)
             d.text((cx - d.textlength(s, font=f_item_hdr) / 2, y), s, font=f_item_hdr, fill=0)
-        d.text((x_total_left, y), _shape('الإجمالي'), font=f_item_hdr, fill=0)
-        y += f_item_hdr.size + 6
+        d.text((x_total_left, y), _shape(labels[3]), font=f_item_hdr, fill=0)
+        y += f_item_hdr.size + 12
 
     def item_row(name, qty, price, total, font=f_item, small=False, dim=False):
         nonlocal y
@@ -235,13 +293,53 @@ def render_receipt_image(order, sys_settings=None):
         else:
             d.text((x_name_right - d.textlength(ns, font=font), y), ns, font=font, fill=fill)
         qs, ps, ts = _shape(qty), _shape(price), _shape(total)
-        d.text((x_qty_center - d.textlength(qs, font=font) / 2, y), qs, font=font, fill=fill)
-        d.text((x_price_center - d.textlength(ps, font=font) / 2, y), ps, font=font, fill=fill)
-        d.text((x_total_left, y), ts, font=font, fill=fill)
+        nf = _mono(font.size)
+        ny = y + _dy(font, nf)
+        d.text((x_qty_center - d.textlength(qs, font=nf) / 2, ny), qs, font=nf, fill=fill)
+        d.text((x_price_center - d.textlength(ps, font=nf) / 2, ny), ps, font=nf, fill=fill)
+        d.text((x_total_left, ny), ts, font=nf, fill=fill)
         y += font.size + (4 if small else 6)
 
-    item_header()
-    for line in order.receipt_line_items():
+    # The visit's time gets a section of its own first; the table under it is the cafe
+    # order (and anything else bought). Either part is left out when there is none.
+    all_lines = list(order.receipt_line_items())
+    time_lines = [l for l in all_lines if (l.get('sku') or '').startswith('WS-TIME')]
+    other_lines = [l for l in all_lines if l not in time_lines]
+
+    if time_lines:
+        # a table like the cafe items: place | time stayed | price per hour | amount,
+        # with from–to (and anything else) in small print under the place
+        item_header(('الوقت', 'المدة', 'السعر', 'الإجمالي'))
+        for n, line in enumerate(time_lines):
+            place = line['product_name'].replace('وقت — ', '').replace('وقت - ', '')
+            duration, rate, notes = '', '', []
+            for t in line.get('time_lines') or []:
+                label, _, value = t.partition(': ')
+                if label == 'المدة':
+                    duration = value.replace(' س', '')
+                elif label == 'سعر الساعة':
+                    rate = value.replace(' ج.م', '')
+                elif t != place:
+                    notes.append(t)
+            try:
+                qty = line['quantity'].normalize()
+            except AttributeError:
+                qty = line['quantity']
+            if qty != 1:
+                notes.append(f'{qty:f} أفراد')
+            item_row(place, duration or '-', rate or '-', _money(line['base_total']))
+            for t in notes:
+                ts = _shape(t)
+                d.text((x_name_right - d.textlength(ts, font=f_note), y), ts, font=f_note, fill=0)
+                y += f_note.size + 4
+            if n < len(time_lines) - 1:
+                y += 6
+        if other_lines:
+            divider()
+
+    if other_lines:
+        item_header()
+    for line in other_lines:
         try:
             qty = line['quantity'].normalize()
         except AttributeError:
@@ -260,7 +358,7 @@ def render_receipt_image(order, sys_settings=None):
     divider()
 
     # ── totals ─────────────────────────────────────────────────────────────────
-    row('المجموع:', _money(order.subtotal_amount), f_small)
+    row('المجموع:', _money(order.subtotal_amount), f_small, small_value_font=f_label)
     if (order.discount or 0) > 0:
         if order.discount_type == 'percent':
             disc_val = f'({_pct(order.discount)}%)'
@@ -279,14 +377,15 @@ def render_receipt_image(order, sys_settings=None):
         label = f"رسوم الخدمة ({_pct(svc['pct'])}%) " + ('مضمنة' if svc['included'] else 'مضافة') + ':'
         row(label, _money(svc['amount']), f_small)
 
-    row('الإجمالي:', _money(order.total_amount), f_total, gap=10)
-
-    # ── payment ────────────────────────────────────────────────────────────────
-    y += 4
-    d.line((M, y, TICKET_WIDTH_PX - M, y), fill=180, width=1)
-    y += 8
-    row('المدفوع:', _money(order.received_amount), f_small)
-    row('طريقة الدفع:', _payment_method_label(order), f_small)
+    # the total in a framed box, as the grey box on screen
+    # the total on a light grey band, as on screen (the printer dithers the grey)
+    box_h = f_total.size + 26
+    d.rectangle((M, y, TICKET_WIDTH_PX - M, y + box_h), fill=238)
+    y += 12
+    row('الإجمالي:', _money(order.total_amount), f_total, gap=0, indent=12)
+    y += 14 + 10
+    row('المدفوع:', _money(order.received_amount), f_small, small_value_font=f_label)
+    row('طريقة الدفع:', _payment_method_label(order), f_small, small_value_font=f_label)
 
     is_pure_cl = (getattr(order, 'close_type', None) == 'cl' and not any(
         (order.cash_paid or 0, order.wallet_paid or 0, order.instapay_paid or 0, order.visa_paid or 0)))
@@ -307,7 +406,7 @@ def render_receipt_image(order, sys_settings=None):
     if (order.remaining_amount or 0) > 0:
         # No warning glyph (⚠️) — the printer font (Tahoma) has no emoji coverage, which
         # rendered as an empty box rather than the actual symbol.
-        row('الرصيد المستحق:', _money(order.remaining_amount), f_small)
+        row('الرصيد المستحق:', _money(order.remaining_amount), _bold(24))
     elif (order.remaining_amount or 0) < 0:
         row('الباقي:', _money(-order.remaining_amount), f_small)
 
@@ -336,7 +435,8 @@ def render_receipt_image(order, sys_settings=None):
         except Exception:
             logger.warning('receipt QR could not be drawn', exc_info=True)
 
-    centered(timezone.localtime(order.created_at).strftime('%d-%m-%Y %H:%M:%S'), f_foot, gap=4)
+    y += 4
+    centered('*** ' + timezone.localtime(order.created_at).strftime('%H:%M:%S %d-%m-%Y') + ' ***', _mono(20), gap=4)
 
     y += 24   # feed a little so the cut doesn't slice the last line
     return img.crop((0, 0, TICKET_WIDTH_PX, min(y, img.height))).convert('1')

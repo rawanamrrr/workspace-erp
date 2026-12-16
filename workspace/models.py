@@ -407,6 +407,9 @@ class Session(models.Model):
     time_discount_applied = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     # This visit used up one visit of a visits package.
     visit_consumed = models.BooleanField(default=False)
+    # The visit's number within its shift (1, 2, 3… again with every new shift): the
+    # number printed on the entry ticket and shown on screen. 0 on visits from before.
+    shift_no = models.PositiveIntegerField(default=0, verbose_name="رقم الزيارة في الوردية")
     wifi_user = models.CharField(max_length=32, blank=True, default='', verbose_name="كود الواي فاي")
     wifi_password = models.CharField(max_length=32, blank=True, default='', verbose_name="باسورد الواي فاي")
     # Filled at checkout.
@@ -441,6 +444,11 @@ class Session(models.Model):
         if booking is not None and booking.end_at > self.started_at:
             return booking.end_at
         return None
+
+    @property
+    def number(self):
+        """The visit number staff see and the ticket shows."""
+        return self.shift_no or self.pk
 
     @property
     def display_name(self):

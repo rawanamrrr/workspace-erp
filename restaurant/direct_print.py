@@ -196,9 +196,13 @@ def print_image(printer_name, image, doc_name='Kitchen Ticket'):
         hdc.StartDoc(doc_name)
         try:
             hdc.StartPage()
-            # Our bitmap is authored at 203dpi; the driver's DC may report a different
-            # resolution, so scale to keep the physical width correct on paper.
-            scale = hdc.GetDeviceCaps(win32con.LOGPIXELSX) / 203.0
+            # Fill the printer's own printable width (HORZRES, in its dots): an 80 mm
+            # head at 203 or 300 dpi, or a 58 mm one, all get the full width — never cut
+            # at the edge and never a small strip in the middle of the roll.
+            printable = hdc.GetDeviceCaps(win32con.HORZRES)
+            if not printable or printable <= 0:
+                printable = int(image.width * hdc.GetDeviceCaps(win32con.LOGPIXELSX) / 203.0)
+            scale = printable / float(image.width)
             w, h = int(image.width * scale), int(image.height * scale)
             ImageWin.Dib(image.convert('RGB')).draw(hdc.GetHandleOutput(), (0, 0, w, h))
             hdc.EndPage()

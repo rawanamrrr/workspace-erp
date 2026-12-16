@@ -297,6 +297,9 @@ def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
         started_at=now, order=order, subscription=subscription, booking=booking,
         party_size=people, notes=(notes or '').strip(), opened_by=user,
         planned_minutes=_clean_planned(planned_minutes))
+    from .ticket_print import shift_number
+    session.shift_no = shift_number(session)
+    session.save(update_fields=['shift_no'])
     _open_segment(session, space, now)
     seat_count = people if space.is_per_person else 1
     for i in range(seat_count):
@@ -515,6 +518,8 @@ def _bill_seat(session, seat, charge, *, early_leave=False):
                 # a started minute counts as a minute: line the shown end up with «قعد …»
                 end = start + timedelta(minutes=part.raw_minutes)
             note += ' (من %s إلى %s)' % (fmt(start), fmt(end))
+        if part.billed_minutes and part.hourly_rate:
+            note += ' — × %s' % ('%g' % float(part.hourly_rate))
         if part.space_name:
             note = '%s — %s' % (part.space_name, note)
         lines.append((part.space_type, part.amount, note))

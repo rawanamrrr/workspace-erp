@@ -263,6 +263,14 @@ POLICY_REGISTRY = {
         group='wifi', type='text', default='',
         label='ملف تعريف الـ Hotspot (Profile)',
         help='اسم User Profile على الراوتر (للسرعة والحدود). فارغ = default.'),
+    'wifi.ssid': dict(
+        group='wifi', type='text', default='',
+        label='اسم شبكة الواي فاي (SSID)',
+        help='يُطبع على تذكرة الدخول رمز QR يوصل موبايل الزائر بالشبكة مباشرة. فارغ = بدون رمز.'),
+    'wifi.network_password': dict(
+        group='wifi', type='text', default='',
+        label='كلمة مرور الشبكة نفسها',
+        help='اتركها فارغة إذا كانت الشبكة مفتوحة وتطلب كود الزائر بعد الاتصال (Hotspot).'),
     'wifi.code_hours': dict(
         group='wifi', type='int', default=12,
         label='أقصى مدة للكود (بالساعات)',

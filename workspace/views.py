@@ -105,6 +105,7 @@ def _session_card(session, now, forgotten_hours, next_booking=None):
         # Someone else has this room booked next (whole-room spaces only).
         'next': next_booking,
         'id': session.pk,
+        'num': session.number,
         'name': session.display_name,
         # For the reception search: phone, and the booking it came from (if any).
         'phone': (session.customer.phone if session.customer_id
@@ -334,17 +335,31 @@ def check_in(request):
 
 
 def _ticket_url(session):
-    """Entry-ticket link when «طباعة تذكرة دخول» is on in ثوابت النظام, else None."""
-    if get_policy('workspace.print_entry_ticket'):
-        return reverse('workspace:session_ticket', args=[session.pk])
-    return None
+    """When «طباعة تذكرة دخول» is on in ثوابت النظام: print the ticket straight to the
+    shop's printer when this machine has one set (the desktop app can't print from the
+    page), and return None; otherwise the ticket page's link, for the browser to print."""
+    if not get_policy('workspace.print_entry_ticket'):
+        return None
+    from . import ticket_print
+    if ticket_print.printer_ready():
+        ticket_print.print_entry_ticket_async(session)
+        return None
+    return reverse('workspace:session_ticket', args=[session.pk])
 
 
 @login_required
 @require_permission('workspace', 'view')
 def session_ticket(request, pk):
     session = get_object_or_404(Session.objects.select_related('customer', 'space'), pk=pk)
-    return render(request, 'workspace/entry_ticket.html', {'s': session})
+    from . import ticket_print
+    qr, qr_src = ticket_print.wifi_qr_text(session), ''
+    if qr:
+        import base64, io as _io
+        buf = _io.BytesIO()
+        ticket_print._qr_image(qr, 250).save(buf, format='PNG')
+        qr_src = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+    return render(request, 'workspace/entry_ticket.html', {
+        's': session, 'num': session.number, 'qr_src': qr_src, 'phone': ticket_print.phone_of(session)})
 
 
 def _session_context(session):
@@ -842,6 +857,7 @@ def _booking_json(b):
         'start': _iso(b.start_at), 'end': _iso(b.end_at), 'start_hm': _hm(b.start_at), 'end_hm': _hm(b.end_at),
         'people': b.people_count, 'status': b.status, 'status_label': b.get_status_display(),
         'notes': b.notes, 'session_id': b.session.pk if hasattr(b, 'session') else None,
+        'session_num': b.session.number if hasattr(b, 'session') else None,
         'date': timezone.localtime(b.start_at).strftime('%Y-%m-%d'),
         # «معلق» until the customer confirms; the عربون paid in advance and what is left
         'confirmed': b.is_confirmed, 'cost': float(services.booking_cost(b)),

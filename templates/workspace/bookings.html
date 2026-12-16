@@ -252,7 +252,7 @@
                                 <span class="min-w-0">
                                     <span class="block text-sm font-black text-gray-800 truncate">
                                         <span x-text="s.name"></span>
-                                        <span class="ws-num" dir="ltr" x-text="'#' + s.id" title="رقم الحجز (المطبوع على تذكرة الدخول)"></span>
+                                        <span class="ws-num" dir="ltr" x-text="'#' + (s.num || s.id)" title="رقم الزيارة (المطبوع على تذكرة الدخول)"></span>
                                         <i class="fa-solid fa-id-card text-violet-500 text-xs mr-1" x-show="s.member" title="اشتراك"></i>
                                     </span>
                                     <span class="block text-[11px] font-bold text-gray-500 truncate">
@@ -305,7 +305,7 @@
                                       :class="b.status === 'booked' ? 'bg-violet-100 text-violet-800' : (b.status === 'checked_in' ? 'bg-teal-100 text-teal-800' : 'bg-gray-100 text-gray-600')"
                                       x-text="b.start_hm + ' – ' + b.end_hm"></span>
                                 <span class="min-w-0">
-                                    <span class="block text-sm font-black text-gray-800 truncate"><span x-text="b.name"></span> <span class="ws-num" dir="ltr" x-text="'#' + (b.session_id || b.id)" title="رقم الحجز"></span><span class="font-bold text-gray-400" x-show="b.title" x-text="' — ' + b.title"></span></span>
+                                    <span class="block text-sm font-black text-gray-800 truncate"><span x-text="b.name"></span> <span class="ws-num" dir="ltr" x-text="'#' + (b.session_num || b.session_id || b.id)" title="رقم الحجز"></span><span class="font-bold text-gray-400" x-show="b.title" x-text="' — ' + b.title"></span></span>
                                     <span class="block text-[11px] font-bold text-gray-500 truncate">
                                         <span x-text="b.space"></span> · <span x-text="b.people + ' فرد'"></span>
                                         <span x-show="tab === 'upcoming'"> · <span x-text="niceDate(b.date)"></span></span>
@@ -935,7 +935,7 @@
                 const digits = (t) => String(t || '').replace(/[\u0660-\u0669]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[\u06F0-\u06F9]/g, (d) => d.charCodeAt(0) - 0x6F0);
                 const hash = raw.startsWith('#');
                 const q = digits(raw).toLowerCase().replace(/^#/, '').trim();
-                const nums = (x) => [x.id, x.session_id, x.booking_id].filter((n) => n).map(String);
+                const nums = (x) => [x.num, x.session_num, x.id, x.session_id, x.booking_id].filter((n) => n).map(String);
                 // A number is a booking number (exact) or part of a phone; text is a name.
                 if (/^[\d\s+-]+$/.test(q)) {
                     const qd = q.replace(/\D/g, '');

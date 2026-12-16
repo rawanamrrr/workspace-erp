@@ -253,8 +253,8 @@ class UnitOfMeasureForm(forms.ModelForm):
         model = UnitOfMeasure
         fields = ['name', 'abbreviation', 'is_active']
         widgets = {
-            'name': forms.TextInput(attrs={'class': TW_INPUT, 'placeholder': 'اسم الوحدة (مثال: متر)'}),
-            'abbreviation': forms.TextInput(attrs={'class': TW_INPUT, 'placeholder': 'اختصار (مثال: MTR)'}),
+            'name': forms.TextInput(attrs={'class': TW_INPUT, 'placeholder': 'اسم الوحدة (مثال: كوب)'}),
+            'abbreviation': forms.TextInput(attrs={'class': TW_INPUT, 'placeholder': 'اختصار (مثال: CUP)'}),
             'is_active': forms.CheckboxInput(attrs={'class': TW_CHECK}),
             'packaging_type': forms.Select(attrs={'class': TW_SELECT, 'id': 'id_packaging_type'}),
         }

@@ -1387,8 +1387,43 @@ class EntryTicketTests(WorkspaceDbTestCase):
         s.wifi_user, s.wifi_password = 'ab12cd', 'zz99xx'
         s.save()
         html = self.client.get(r['ticket_url']).content.decode()
-        for text in ('Mona', '#%d' % s.pk, 'ab12cd', 'zz99xx'):
+        for text in ('Mona', 'رقم الزيارة', 'ab12cd', 'zz99xx'):
             self.assertIn(text, html)
+
+    def test_desktop_app_prints_straight_to_the_printer(self):
+        # WebView2 ignores window.print(): with a printer set, the server prints it.
+        on = lambda k: k == 'workspace.print_entry_ticket'
+        with mock.patch('workspace.views.get_policy', side_effect=on), \
+                mock.patch('workspace.ticket_print.printer_ready', return_value=True), \
+                mock.patch('workspace.ticket_print.print_entry_ticket_async') as printed:
+            r = self._check_in()
+        self.assertIsNone(r['ticket_url'])
+        self.assertEqual(printed.call_args[0][0].pk, r['session_id'])
+
+    def test_ticket_number_starts_again_each_shift_and_has_wifi_qr(self):
+        from workspace import ticket_print
+        first = Session.objects.get(pk=self._check_in()['session_id'])
+        second = Session.objects.get(pk=self._check_in()['session_id'])
+        self.assertEqual(ticket_print.shift_number(second), ticket_print.shift_number(first) + 1)
+        DailyShift.objects.filter(is_closed=False).update(is_closed=True, end_time=timezone.now())
+        DailyShift.objects.create(employee=self.user, start_time=timezone.now())
+        third = Session.objects.get(pk=self._check_in()['session_id'])
+        self.assertEqual(ticket_print.shift_number(third), 1)
+        # the system keeps the same number the ticket shows
+        self.assertEqual((third.shift_no, third.number), (1, 1))
+        self.assertEqual(second.number, first.number + 1)
+        with mock.patch('settings.policies.get_policy', side_effect=lambda k: {'wifi.ssid': 'Guests;1', 'wifi.network_password': ''}.get(k, '')):
+            self.assertEqual(ticket_print.wifi_qr_text(), 'WIFI:T:nopass;S:Guests\\;1;;')
+            img = ticket_print.render_entry_ticket_image(third)
+        self.assertEqual(img.width, 576)
+
+    def test_ticket_shows_the_phone_typed_on_the_booking(self):
+        from workspace import ticket_print
+        s = Session.objects.get(pk=self._check_in()['session_id'])
+        s.booking = Booking.objects.create(space=s.space, contact_name='Mona', contact_phone='01022223333',
+                                           start_at=timezone.now(), end_at=timezone.now() + timedelta(hours=1))
+        s.save()
+        self.assertEqual(ticket_print.phone_of(s), '01022223333')
 
     def test_prints_customer_phone(self):
         from crm.models import Customer
