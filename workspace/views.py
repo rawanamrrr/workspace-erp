@@ -331,7 +331,8 @@ def check_in(request):
         branch=branch, space=space, user=request.user, customer=customer,
         guest_name=data.get('guest_name') or '', people=data.get('people') or 1,
         subscription=sub, booking=booking, notes=data.get('notes') or '',
-        planned_minutes=data.get('planned_minutes'), over_capacity=bool(data.get('over_capacity')))
+        planned_minutes=data.get('planned_minutes'), over_capacity=bool(data.get('over_capacity')),
+        devices=data.get('devices'))
     return _ok(session_id=session.pk, url=reverse('workspace:session', args=[session.pk]),
                ticket_url=_ticket_url(session))
 
@@ -380,7 +381,8 @@ def internet(request):
         return redirect('dashboard')
     return render(request, 'workspace/internet.html', {
         'payload': _internet_payload(branch),
-        'can_manage': has_permission(request.user, 'workspace', 'manage_sessions')})
+        'can_manage': has_permission(request.user, 'workspace', 'manage_sessions'),
+        'can_checkin': has_permission(request.user, 'workspace', 'checkin'), 'most_devices': wifi.MOST_DEVICES})
 
 
 @login_required
@@ -406,7 +408,7 @@ def _internet_payload(branch):
                 unsaved[key] += live.get('used', s.wifi_used) - s.wifi_used
         rows.append({
             'id': s.pk, 'num': s.number, 'name': s.display_name, 'space': s.space.name, 'people': s.party_size,
-            'code': s.wifi_user, 'used': live.get('used', s.wifi_used), 'limit': s.wifi_limit,
+            'code': s.wifi_user, 'allowed': s.wifi_devices, 'total': wifi.devices_allowed(s), 'used': live.get('used', s.wifi_used), 'limit': s.wifi_limit,
             'full': live.get('full', wifi.is_full(s)), 'devices': live.get('devices', []),
             'up': live.get('up', 0), 'down': live.get('down', 0),
             'url': reverse('workspace:session', args=[s.pk]),
@@ -514,6 +516,16 @@ def session_more_internet(request, session):
         raise WorkspaceError('هذه الزيارة ليس لها كود إنترنت الآن.')
     wifi.add_allowance(session, gb)
     services._log(session, 'note', request.user, 'زيادة باقة الإنترنت: %s جيجابايت' % ('%f' % gb).rstrip('0').rstrip('.'))
+
+
+@_session_action('checkin')
+def session_devices(request, session):
+    """The reception allows more or fewer devices on one visit's code."""
+    count = wifi.clean_devices(request.json.get('devices'))
+    if not session.is_running or not session.wifi_user:
+        raise WorkspaceError('هذه الزيارة ليس لها كود إنترنت الآن.')
+    wifi.set_devices(session, count)
+    services._log(session, 'note', request.user, 'أجهزة الإنترنت لكل فرد: %d' % count)
 
 
 @_session_action('view')
@@ -1002,6 +1014,7 @@ def bookings(request):
                    bookings=[_booking_json(b) for b in day_bookings],
                    upcoming=[_booking_json(b) for b in upcoming])
     return render(request, 'workspace/bookings.html', {
+        'wifi_on': wifi.enabled(), 'wifi_devices': wifi.default_devices(),
         'day': day, 'today': today, 'has_spaces': bool(spaces),
         'shift': shift,
         'can_open_shift': cashier_can_open_shift(request.user),

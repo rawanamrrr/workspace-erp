@@ -50,6 +50,7 @@
         <div class="row"><span>كلمة المرور</span><span class="val">{{ s.wifi_password }}</span></div>
         {% else %}<div class="row"><span>الكود</span><span class="val">{{ net.code }}</span></div>{% endif %}
         {% if login_src %}<div style="text-align:center;font-size:12px"><img src="{{ login_src }}" style="width:125px;height:125px"><br>أو صوّر هذا الرمز بدلاً من كتابة الكود</div>{% endif %}
+        {% if s.wifi_user %}<div style="text-align:center">الكود يعمل على {{ net.devices }}</div>{% endif %}
         {% if net.gb %}<div style="text-align:center">باقتك {{ net.gb }} جيجابايت{% if s.party_size > 1 %} للمجموعة{% endif %}</div>{% endif %}
         {% endif %}
     </div>

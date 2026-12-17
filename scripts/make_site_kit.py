@@ -6,19 +6,25 @@
 
 What comes out (site-kit/ is never committed, it holds the passwords of a real place):
     digispace-router.rsc   the whole router setup, ready to run on an empty MikroTik hEX
-    GUIDE.html             the installation, step by step, with the real passwords in place
-    PASSWORDS.html         one page to print for the owner
+    EVERY-STEP.html, .pdf  every step of the visit, with the real passwords in place
+    PASSWORDS.html, .pdf   one page to print for the owner
     COMMANDS.txt           every command, for copying
     passwords.json         the passwords, kept so that a second run writes the same ones
-Add to it by hand: DigiSpace-Setup.exe, WinBox and the RouterOS .npk named in the guide.
+Add to it by hand: DigiSpace-Setup.exe, WinBox, the RouterOS .npk named in the guide, and
+ACTIVATION-CODE.txt with the code that opens the system.
 """
 import argparse
 import base64
 import html
 import json
+import os
 import pathlib
 import re
 import secrets
+import shutil
+import subprocess
+import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROUTER = ROOT / 'router'
@@ -80,7 +86,31 @@ def fill(name, values, escape):
                       ('TENDA_PASSWORD', 'tenda_password'), ('WE_INTERNET_PASSWORD', 'we_internet_password'),
                       ('WE_SECOND_PASSWORD', 'we_second_password'), ('STAFF_CODE', 'staff_code')):
         text = text.replace(f'@@{word}@@', escape(values[key]))
-    return text
+    picture = lambda m: 'data:image/jpeg;base64,' + base64.b64encode((ROUTER / 'guide-images' / f'{m[1]}.jpg').read_bytes()).decode()
+    return re.sub(r'@@IMG:(\w+)@@', picture, text)
+
+
+def print_pdf(page):
+    """The same page as a PDF, for a phone. Uses Edge, which every Windows has."""
+    edge = next((p for p in (pathlib.Path(os.environ.get(v, ''), 'Microsoft/Edge/Application/msedge.exe')
+                             for v in ('ProgramFiles(x86)', 'ProgramFiles')) if p.is_file()), None)
+    pdf = page.with_suffix('.pdf')
+    if edge is None:
+        return print(f'no Edge here: open {page.name} and print it as {pdf.name}')
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
+        made = pathlib.Path(work, pdf.name)
+        subprocess.run([edge, '--headless=new', '--disable-gpu', f'--user-data-dir={work}/edge', '--no-pdf-header-footer',
+                        f'--print-to-pdf={made}', page.as_uri()], capture_output=True, timeout=90)
+        for _ in range(60):
+            if made.is_file() and made.stat().st_size:
+                break
+            time.sleep(0.5)
+        else:
+            raise SystemExit(f'{pdf.name} was not made')
+        try:
+            shutil.copyfile(made, pdf)
+        except PermissionError:
+            print(f'{pdf.name} is open in another program, so it is still the old one: close it and run this again')
 
 
 def router_script(values):
@@ -127,13 +157,15 @@ def main():
     store.write_text(json.dumps(values, ensure_ascii=False, indent=2), encoding='utf-8')
 
     (out / 'digispace-router.rsc').write_text(router_script(values), encoding='ascii', newline='\n')
-    for template, name, escape in (('guide.template.html', 'GUIDE.html', html.escape),
+    for template, name, escape in (('guide.template.html', 'EVERY-STEP.html', html.escape),
                                    ('passwords.template.html', 'PASSWORDS.html', html.escape),
                                    ('commands.template.txt', 'COMMANDS.txt', str)):
         text = fill(template, values, escape)
         if '@@' in text:
             raise SystemExit(f'{template}: a word with no value is left')
         (out / name).write_text(text, encoding='utf-8')
+        if name.endswith('.html'):
+            print_pdf(out / name)
     print(f'ready: {out}')
 
 

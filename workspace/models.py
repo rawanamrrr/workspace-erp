@@ -415,6 +415,8 @@ class Session(models.Model):
     # Internet in bytes: what this visit may use (0 = no limit), what it has used, and how
     # much of that the router no longer remembers (see workspace/wifi.py).
     wifi_limit = models.BigIntegerField(default=0, verbose_name="باقة الإنترنت (بايت)")
+    # How many devices each person may have online with the code; the reception chooses it.
+    wifi_devices = models.PositiveSmallIntegerField(default=2, verbose_name="أجهزة الإنترنت لكل فرد")
     wifi_used = models.BigIntegerField(default=0, verbose_name="استهلاك الإنترنت (بايت)")
     wifi_base = models.BigIntegerField(default=0)
     # Filled at checkout.

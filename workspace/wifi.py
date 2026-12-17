@@ -34,9 +34,11 @@ log = logging.getLogger(__name__)
 GB = 1000 ** 3
 TIMEOUT = (2, 6)            # seconds to connect, to answer: the router is on the same cable
 CODE_LENGTH = 9
-DEVICES_PER_PERSON = 2      # a phone and a laptop
-LARGEST_GROUP = 20          # router/digispace-router.template.rsc makes profiles up to this size
+MOST_DEVICES = 5            # per person, that the reception can choose
 SAVE_EVERY = 15             # seconds between saving usage that only crept up
+ANY_DEVICE = '00:00:00:00:00:00'
+PROFILE_FIELDS = ('rate-limit', 'idle-timeout', 'keepalive-timeout', 'add-mac-cookie', 'mac-cookie-timeout',
+                  'status-autorefresh', 'parent-queue')
 
 _lock = threading.RLock()   # one conversation with the router at a time
 _reading = None             # the last refresh(): what the screens show
@@ -122,19 +124,68 @@ def _comment(session):
     return 'workspace visit #%s @%s' % (session.pk, platform.node())
 
 
-def _profile(people):
-    """The router profile for a group: «digispace-4» lets 4 people use two devices each. The
-    plain one is used when the router has no profile of that size."""
+def default_devices():
+    """Devices per person when the reception doesn't choose."""
+    try:
+        return min(MOST_DEVICES, max(1, int(get_policy('wifi.devices_per_person') or 1)))
+    except (TypeError, ValueError):
+        return 1
+
+
+def clean_devices(value):
+    """The number the reception chose, or the usual one."""
+    try:
+        return min(MOST_DEVICES, max(1, int(value)))
+    except (TypeError, ValueError):
+        return default_devices()
+
+
+def devices_allowed(session):
+    """Devices that may be online together with this visit's code."""
+    return max(1, session.wifi_devices) * max(1, session.party_size)
+
+
+def _profile(devices):
+    """The router profile that allows this many devices. The router file makes one for two
+    devices («digispace») and for even numbers («digispace-4» = 4 people, 8 devices); any
+    other number is made here from the plain one the first time it is needed."""
     global _profiles
     base = (get_policy('wifi.profile') or '').strip()
-    if not base or (people or 1) < 2:
+    if not base or devices == 2:
         return base
     at, names = _profiles
     if not names or time.monotonic() - at > 600:
         names = frozenset(p.get('name') for p in _call('GET', '/ip/hotspot/user/profile') or [])
-        _profiles = (time.monotonic(), names)
-    sized = '%s-%d' % (base, min(people, LARGEST_GROUP))
-    return sized if sized in names else base
+    group, exact = '%s-%d' % (base, devices // 2), '%s-x%d' % (base, devices)
+    if devices % 2 == 0 and group in names:
+        name = group
+    else:
+        name = exact
+        if exact not in names:
+            plain = next(iter(_call('GET', '/ip/hotspot/user/profile?name=' + base) or []), None)
+            if plain is None:
+                return base
+            copy = {k: plain[k] for k in PROFILE_FIELDS if plain.get(k)}
+            try:
+                _call('PUT', '/ip/hotspot/user/profile', {**copy, 'name': exact, 'shared-users': str(devices)})
+            except Exception as exc:        # better a code for two devices than no code
+                log.warning('wifi: no profile for %d devices: %s', devices, _why(exc))
+                return base
+            names |= {exact}
+    _profiles = (time.monotonic(), names)
+    return name
+
+
+def _lock_to_device(session, user, devices):
+    """A code for one device belongs to the first one that uses it; with more, to nobody."""
+    owner = user.get('mac-address') or ANY_DEVICE
+    if devices_allowed(session) > 1:
+        want = ANY_DEVICE
+    elif owner == ANY_DEVICE and devices:
+        want = devices[0]['mac-address']
+    else:
+        return {}
+    return {'mac-address': want} if want != owner else {}
 
 
 def _router_limit(session):
@@ -166,30 +217,42 @@ def _remember(code, devices):
 
 def _settle(session, user, devices):
     """Make the router's user for a running visit what it should be, and count its usage."""
-    code = session.wifi_user
+    code, allowed = session.wifi_user, devices_allowed(session)
+    hours = int(get_policy('wifi.code_hours') or 0)
     if user is None:
         session.wifi_base = session.wifi_used      # a new user starts counting from zero
         payload = {'name': code, 'password': session.wifi_password, 'comment': _comment(session),
                    'limit-bytes-total': str(_router_limit(session))}
-        profile, hours = _profile(session.party_size), int(get_policy('wifi.code_hours') or 0)
+        profile = _profile(allowed)
         if profile:
             payload['profile'] = profile
         if hours > 0:   # the router adds up every device's time, so allow for all of them
-            payload['limit-uptime'] = '%dh' % (hours * DEVICES_PER_PERSON * max(1, session.party_size))
+            payload['limit-uptime'] = '%dh' % (hours * allowed)
         _call('PUT', '/ip/hotspot/user', payload)
         _sign_in(session, _signed_out.pop(code, []))
         return
     seen = _total(user) + sum(_total(d) for d in devices)
     session.wifi_used = max(session.wifi_used, session.wifi_base + seen)
     session.wifi_base = session.wifi_used - seen
-    old, limit, profile = int(user.get('limit-bytes-total') or 0), _router_limit(session), _profile(session.party_size)
+    old, limit, profile = int(user.get('limit-bytes-total') or 0), _router_limit(session), _profile(allowed)
     change = {}
+    owner = _lock_to_device(session, user, devices)
+    if owner:
+        try:
+            _call('PATCH', '/ip/hotspot/user/' + user['.id'], owner)
+        except Exception as exc:
+            log.warning('wifi: visit %s was not locked to its device: %s', session.pk, _why(exc))
     if limit != old:
         change['limit-bytes-total'] = str(limit)
     if profile and user.get('profile') != profile:
         change['profile'] = profile
+        if hours > 0:
+            change['limit-uptime'] = '%dh' % (hours * allowed)
     if change:
         _call('PATCH', '/ip/hotspot/user/' + user['.id'], change)
+    for d in devices[allowed:]:             # the reception allowed fewer than are connected
+        _delete('/ip/hotspot/active/' + d['.id'])
+    del devices[allowed:]
     if is_full(session):
         for d in devices:
             _delete('/ip/hotspot/active/' + d['.id'])
@@ -280,6 +343,13 @@ def add_allowance(session, gb):
     from django.db.models import F
     from .models import Session
     Session.objects.filter(pk=session.pk, wifi_limit__gt=0).update(wifi_limit=F('wifi_limit') + int(Decimal(str(gb)) * GB))
+    return sync(session.pk)
+
+
+def set_devices(session, per_person):
+    """Change how many devices each person of a running visit may use."""
+    from .models import Session
+    Session.objects.filter(pk=session.pk).update(wifi_devices=per_person)
     return sync(session.pk)
 
 

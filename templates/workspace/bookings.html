@@ -438,6 +438,19 @@
                     </span>
                 </div>
 
+                {% if wifi_on %}
+                <!-- Devices on the internet code (walk-in) -->
+                <div class="flex items-center justify-between" x-show="mode === 'now' && !f.id">
+                    <span class="text-xs font-black text-gray-600">أجهزة الإنترنت لكل فرد</span>
+                    <span class="flex items-center gap-1.5">
+                        <template x-for="n in [...new Set([1, 2, 3, {{ wifi_devices }}])]" :key="n">
+                            <button type="button" @click="f.devices = n" class="w-9 h-9 rounded-xl border font-black text-lg"
+                                    :class="f.devices === n ? 'border-teal-500 bg-teal-600 text-white' : 'border-gray-200 text-gray-600 hover:bg-gray-50'" x-text="n"></button>
+                        </template>
+                    </span>
+                </div>
+                {% endif %}
+
                 <!-- How long (walk-in): open for the shared space, a set length for rooms -->
                 <div x-show="mode === 'now' && !f.id">
                     <p class="text-xs font-black text-gray-600 mb-1">المدة</p>
@@ -826,7 +839,7 @@
         const dayName = (iso) => iso === P.today ? 'اليوم' : (iso === addDays(P.today, 1) ? 'غداً' : WEEKDAYS[toDate(iso).getDay()]);
         const blank = () => ({id: null, name: '', status: 'booked', status_label: '', session_id: null, people: 1, title: '', notes: '',
                               customer: null, subscription_id: null, query: '', results: [], contact_name: '', contact_phone: '',
-                              planned: 0, error: '', busy: false, confirmed: true, deposit: 0, cost: 0});
+                              planned: 0, devices: {{ wifi_devices }}, error: '', busy: false, confirmed: true, deposit: 0, cost: 0});
         const PLANS = [{m: 0, t: 'مفتوح'}, {m: 60, t: 'ساعة'}, {m: 120, t: 'ساعتين'}, {m: 180, t: '3 س'}, {m: 240, t: '4 س'}];
 
         const slots = [];
@@ -1242,7 +1255,7 @@
                 const r = await wsPost("{% url 'workspace:check_in' %}", {
                     space_id: this.spaceId, customer_id: customerId, guest_name: customerId ? '' : name,
                     people: this.f.people, subscription_id: this.f.subscription_id, notes: this.f.notes,
-                    planned_minutes: this.f.planned || null,
+                    planned_minutes: this.f.planned || null, devices: this.f.devices,
                 });
                 if (r.status !== 'ok') { this.f.busy = false; this.f.error = r.message; return; }
                 await wsPrintTicket(r.ticket_url);

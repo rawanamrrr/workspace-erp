@@ -1279,7 +1279,7 @@ class RemainingFeaturesTests(WorkspaceDbTestCase):
             self.assertTrue(wifi.create_for(s))
         s.refresh_from_db()
         self.assertEqual(len(s.wifi_user), wifi.CODE_LENGTH)
-        self.assertEqual(req.call_args.kwargs['json']['limit-uptime'], '24h')   # 12 hours on two devices
+        self.assertEqual(req.call_args.kwargs['json']['limit-uptime'], '12h')   # 12 hours on one device
 
     def test_whatsapp_reminder_link(self):
         from .templatetags.ws_tags import subscription_whatsapp

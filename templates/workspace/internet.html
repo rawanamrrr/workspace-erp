@@ -78,6 +78,11 @@
                         <td class="px-4 py-2.5 font-bold text-gray-600" :title="r.devices.map((x) => (x.name || 'جهاز') + '  ' + x.ip).join('\n')">
                             <span x-show="r.devices.length" x-text="r.devices.length + (names(r) ? ' · ' + names(r) : '')"></span>
                             <span x-show="!r.devices.length" class="text-gray-400">غير متصل</span>
+                            <span class="flex items-center gap-1.5 mt-1 text-[11px] font-black text-gray-500">
+                                <span x-text="'المسموح ' + r.total"></span>
+                                {% if can_checkin %}<button type="button" @click="allow(r, r.allowed - 1)" :disabled="r.allowed <= 1" title="جهاز أقل لكل فرد" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">−</button>
+                                <button type="button" @click="allow(r, r.allowed + 1)" :disabled="r.allowed >= {{ most_devices }}" title="جهاز إضافي لكل فرد" class="w-9 h-9 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-50 font-black text-lg disabled:opacity-40">+</button>{% endif %}
+                            </span>
                         </td>
                         <td class="px-4 py-2.5">
                             <div class="flex gap-1.5 justify-end">
@@ -113,6 +118,9 @@
             async more(r) {
                 if (!await wsConfirm('زيادة باقة الإنترنت', 'إضافة 1 جيجابايت إلى باقة «' + r.name + '»؟ أجهزته تكمل وحدها دون كتابة الكود مرة أخرى.', 'نعم، أضف')) return;
                 if (await wsDo('/workspace/session/' + r.id + '/more-internet/', {gb: 1}, false)) this.load();
+            },
+            async allow(r, n) {
+                if (await wsDo('/workspace/session/' + r.id + '/devices/', {devices: n}, false)) this.load();
             },
             async reprint(r) {
                 const done = await wsDo('/workspace/session/' + r.id + '/reprint-ticket/', {}, false);

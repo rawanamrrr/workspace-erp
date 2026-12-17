@@ -38,6 +38,7 @@ page:customer_detail | · · متبقي · حتى ; فتح ملف الـ CRM ا�
 page:workspace:history | سجل الزيارات ; سجل زيارات العميل
 page:workspace:internet | إنترنت الزوار
 wifi-more | زيادة 1 جيجا
+wifi-devices | جهاز أقل لكل فرد ; جهاز إضافي لكل فرد
 entry-ticket | إعادة طباعة التذكرة
 customer-statement | كشف حساب
 add-customer | إضافة عميل جديد ; إضافة عميل ; تسجيل عميل جديد ; تسجيل العميل

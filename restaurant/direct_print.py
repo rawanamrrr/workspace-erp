@@ -184,14 +184,65 @@ def render_ticket_image(order, items, station_name='تذكرة المطبخ'):
     return img.crop((0, 0, TICKET_WIDTH_PX, min(y, img.height))).convert('1')
 
 
-def print_image(printer_name, image, doc_name='Kitchen Ticket'):
-    """Send a bitmap to a named Windows printer through its driver (GDI)."""
+def _widest_roll(papers):
+    """The driver's own paper for an 80 mm roll: (number, width, length) in tenths of a
+    millimetre, or None. The longest one, so that a tall receipt isn't cut into pages."""
+    rolls = [p for p in papers if 700 <= p[1] <= 830]
+    return max(rolls, key=lambda p: (p[2], p[1])) if rolls else None
+
+
+def _printer_dc(printer_name):
+    """A drawing surface for the printer, on 80 mm paper. Many receipt drivers install
+    themselves set to 58 mm, and everything then comes out small in a corner of the roll.
+    Whatever goes wrong here, the printer's own settings are used as before."""
     import win32con
+    import win32gui
+    import win32print
     import win32ui
-    from PIL import ImageWin
 
     hdc = win32ui.CreateDC()
     hdc.CreatePrinterDC(printer_name)
+    try:
+        from settings.policies import get_policy
+        dpi = hdc.GetDeviceCaps(win32con.LOGPIXELSX)
+        if get_policy('printing.paper') != '80' or hdc.GetDeviceCaps(win32con.HORZRES) >= 68 / 25.4 * dpi:
+            return hdc
+        handle = win32print.OpenPrinter(printer_name)
+        try:
+            info = win32print.GetPrinter(handle, 2)
+            mode, port, driver = info['pDevMode'], info['pPortName'], info['pDriverName']
+            numbers = win32print.DeviceCapabilities(printer_name, port, win32con.DC_PAPERS)
+            sizes = win32print.DeviceCapabilities(printer_name, port, win32con.DC_PAPERSIZE)
+            papers = [(n, s['x'], s['y']) if isinstance(s, dict) else (n, s[0], s[1]) for n, s in zip(numbers, sizes)]
+            roll = _widest_roll(papers)
+            if roll:
+                mode.PaperSize = roll[0]
+                mode.Fields |= win32con.DM_PAPERSIZE
+                mode.Fields &= ~(win32con.DM_PAPERWIDTH | win32con.DM_PAPERLENGTH)
+            else:
+                mode.PaperSize, mode.PaperWidth, mode.PaperLength = win32con.DMPAPER_USER, 800, 2970
+                mode.Fields |= win32con.DM_PAPERSIZE | win32con.DM_PAPERWIDTH | win32con.DM_PAPERLENGTH
+            win32print.DocumentProperties(0, handle, printer_name, mode, mode,
+                                          win32con.DM_IN_BUFFER | win32con.DM_OUT_BUFFER)
+            wide = win32ui.CreateDCFromHandle(win32gui.CreateDC(driver, printer_name, mode))
+        finally:
+            win32print.ClosePrinter(handle)
+        if wide.GetDeviceCaps(win32con.HORZRES) > hdc.GetDeviceCaps(win32con.HORZRES):
+            hdc.DeleteDC()
+            return wide
+        wide.DeleteDC()
+        logger.warning('%s: the driver offers no 80 mm paper: %s', printer_name, papers)
+    except Exception:
+        logger.warning('%s: could not choose 80 mm paper', printer_name, exc_info=True)
+    return hdc
+
+
+def print_image(printer_name, image, doc_name='Kitchen Ticket'):
+    """Send a bitmap to a named Windows printer through its driver (GDI)."""
+    import win32con
+    from PIL import ImageWin
+
+    hdc = _printer_dc(printer_name)
     try:
         hdc.StartDoc(doc_name)
         try:

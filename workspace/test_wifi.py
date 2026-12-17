@@ -11,7 +11,7 @@ from .tests import WorkspaceDbTestCase
 
 GB = wifi.GB
 SETTINGS = {'wifi.enabled': True, 'wifi.router_url': 'http://router', 'wifi.profile': 'digispace',
-            'wifi.gb_per_person': Decimal('3'), 'wifi.code_hours': 12}
+            'wifi.gb_per_person': Decimal('3'), 'wifi.code_hours': 12, 'wifi.devices_per_person': 2}
 
 
 class FakeRouter:
@@ -21,13 +21,17 @@ class FakeRouter:
         self.down, self.n = False, 0
         self.tables = {'user': [], 'active': [], 'cookie': []}
         self.uptime, self.hosts = '2h5m1s', []
-        self.profiles = ['default', 'digispace', 'digispace-2', 'digispace-4']
+        self.profiles = {n: {'name': n, 'shared-users': k, 'rate-limit': '3M/10M'} for n, k in
+                         (('default', '1'), ('digispace', '2'), ('digispace-2', '4'), ('digispace-4', '8'))}
 
     def call(self, method, path, payload=None):
         if self.down:
             raise OSError('no route')
-        if path == '/ip/hotspot/user/profile':
-            return [{'name': n} for n in self.profiles]
+        if path.startswith('/ip/hotspot/user/profile'):
+            if method == 'PUT':
+                self.profiles[payload['name']] = payload
+            name = path.partition('?name=')[2]
+            return [p for p in self.profiles.values() if not name or p['name'] == name]
         if path == '/ip/dhcp-server/lease':
             return [{'mac-address': 'AA', 'host-name': 'iPhone'}]
         if path == '/system/identity':
@@ -90,10 +94,10 @@ class VisitorInternetTests(WorkspaceDbTestCase):
             p.start()
             self.addCleanup(p.stop)
 
-    def visit(self, people=1, name='Mona'):
+    def visit(self, people=1, name='Mona', devices=None):
         with self.captureOnCommitCallbacks(execute=True):
             s = services.check_in(branch=self.branch, space=self.open_space, user=self.user,
-                                  guest_name=name, people=people)
+                                  guest_name=name, people=people, devices=devices)
         return s
 
     def do(self, fn, *args, **kw):
@@ -115,9 +119,44 @@ class VisitorInternetTests(WorkspaceDbTestCase):
         s = self.visit(people=2)
         user = self.router.user(s.wifi_user)
         self.assertEqual((user['limit-bytes-total'], user['profile']), (str(6 * GB), 'digispace-2'))
-        self.do(services.add_seat, s, self.user)       # no profile for 3 on this router: the plain one
+        self.do(services.add_seat, s, self.user)       # no profile for 6 devices on this router: it is made
         user = self.router.user(s.wifi_user)
-        self.assertEqual((user['limit-bytes-total'], user['profile']), (str(9 * GB), 'digispace'))
+        self.assertEqual((user['limit-bytes-total'], user['profile']), (str(9 * GB), 'digispace-x6'))
+        made = self.router.profiles['digispace-x6']
+        self.assertEqual((made['shared-users'], made['rate-limit']), ('6', '3M/10M'))
+
+    def test_code_for_one_device_is_locked_to_the_first_device(self):
+        s = self.visit(devices=1)
+        user = self.router.user(s.wifi_user)
+        self.assertEqual((user['profile'], user['limit-uptime']), ('digispace-x1', '12h'))
+        self.assertEqual(self.router.profiles['digispace-x1']['shared-users'], '1')
+        self.router.connect(s.wifi_user, 'AA')
+        wifi.refresh()
+        self.assertEqual(self.router.user(s.wifi_user)['mac-address'], 'AA')
+
+    def test_reception_allows_a_second_device_and_takes_it_back(self):
+        s = self.visit(devices=1)
+        self.router.connect(s.wifi_user, 'AA')
+        wifi.refresh()
+        self.do(wifi.set_devices, s, 2)
+        user = self.router.user(s.wifi_user)
+        self.assertEqual((user['profile'], user['mac-address']), ('digispace', wifi.ANY_DEVICE))
+        self.router.connect(s.wifi_user, 'BB')
+        wifi.refresh()
+        self.assertEqual(self.router.devices(s.wifi_user), ['AA', 'BB'])
+        self.do(wifi.set_devices, s, 1)
+        self.assertEqual(self.router.devices(s.wifi_user), ['AA'])
+        self.assertEqual(self.router.user(s.wifi_user)['mac-address'], 'AA')
+
+    def test_visitor_still_gets_a_code_when_the_router_refuses_a_new_profile(self):
+        real = self.router.call
+        def refuse(method, path, payload=None):
+            if method == 'PUT' and path.endswith('/profile'):
+                raise ValueError('no')
+            return real(method, path, payload)
+        with mock.patch.object(wifi, '_call', side_effect=refuse):
+            s = self.visit(devices=1)
+        self.assertEqual(self.router.user(s.wifi_user)['profile'], 'digispace')
 
     def test_usage_is_saved_and_two_devices_are_cut_off_together_at_the_limit(self):
         s = self.visit()
@@ -285,6 +324,14 @@ class InternetScreenTests(WorkspaceDbTestCase):
         card = next(c for sp in board['spaces'] for c in sp['sessions'] if c['id'] == self.s.pk)
         self.assertEqual((card['wifi'], card['net']['used'], card['net']['devices']), (self.s.wifi_user, 1500 * 1000 ** 2, 1))
 
+    def test_reception_changes_the_devices_from_the_screen(self):
+        r = self.client.post('/workspace/session/%d/devices/' % self.s.pk, {'devices': 3}, content_type='application/json')
+        self.assertEqual(r.json()['status'], 'ok')
+        row = self.data()['rows'][0]
+        self.assertEqual((row['allowed'], row['total'], self.router.user(self.s.wifi_user)['profile']), (3, 3, 'digispace-x3'))
+        self.assertContains(self.client.get('/workspace/bookings/'), 'أجهزة الإنترنت لكل فرد')
+        self.assertContains(self.client.get('/workspace/session/%d/ticket/' % self.s.pk), 'الكود يعمل على 3 أجهزة')
+
     def test_screen_opens_and_says_why_when_the_router_is_off(self):
         self.data()
         self.router.down = True
@@ -316,3 +363,11 @@ class InternetScreenTests(WorkspaceDbTestCase):
             r = self.client.post('/workspace/session/%d/reprint-ticket/' % self.s.pk, {}, content_type='application/json').json()
         self.assertIsNone(r['ticket_url'])
         printed.assert_called_once()
+
+
+class PaperTests(WorkspaceDbTestCase):
+    def test_the_80_mm_roll_is_picked_from_the_drivers_papers(self):
+        from restaurant.direct_print import _widest_roll
+        papers = [(1, 2100, 2970), (101, 580, 2100), (102, 800, 2970), (103, 800, 32760), (104, 1000, 1500)]
+        self.assertEqual(_widest_roll(papers), (103, 800, 32760))
+        self.assertIsNone(_widest_roll(papers[:2]))

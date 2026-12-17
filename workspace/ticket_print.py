@@ -55,6 +55,13 @@ def wifi_login_text(session):
     return '%s?username=%s&password=%s' % (url, session.wifi_user, session.wifi_password)
 
 
+def _devices_text(session):
+    from .wifi import devices_allowed
+    n = devices_allowed(session)
+    return ('جهاز واحد فقط' if n == 1 else 'جهازين' if n == 2 else
+            '%d أجهزة' % n if n <= 10 else '%d جهازاً' % n)
+
+
 def wifi_details(session):
     """What the ticket says in words: the network, its password, the visitor's code in
     threes (easier to copy) and how much internet it carries."""
@@ -66,6 +73,7 @@ def wifi_details(session):
     return {'ssid': (get_policy('wifi.ssid') or '').strip(),
             'password': (get_policy('wifi.network_password') or '').strip(),
             'code': code, 'separate': session.wifi_user != session.wifi_password,
+            'devices': _devices_text(session),
             'gb': ('%.2f' % gb).rstrip('0').rstrip('.') if gb else ''}
 
 
@@ -111,24 +119,24 @@ def render_entry_ticket_image(session, sys_settings=None):
         img.paste(bg, (int((W - bg.width) / 2), y))
         y += bg.height + 4
     if shop:
-        centered(shop, _fit_font(d, _shape(shop), 28), gap=2)
-    centered('تذكرة دخول', _load_font(22), gap=8)
+        centered(shop, _fit_font(d, _shape(shop), 40), gap=4)
+    centered('تذكرة دخول', _load_font(30), gap=10)
 
     # the visit number, white on a black band
     num = str(session.number)
-    f_num = _load_font(64)
-    band_h = f_num.size + 44
+    f_num = _load_font(84)
+    band_h = f_num.size + 56
     d.rounded_rectangle((M, y, W - M, y + band_h), radius=22, fill=0)
     lab = _shape('رقم الزيارة')
-    f_lab = _load_font(22)
+    f_lab = _load_font(28)
     d.text(((W - d.textlength(lab, font=f_lab)) / 2, y + 5), lab, font=f_lab, fill=255)
-    d.text(((W - d.textlength(num, font=f_num)) / 2, y + 26), num, font=f_num, fill=255)
+    d.text(((W - d.textlength(num, font=f_num)) / 2, y + 32), num, font=f_num, fill=255)
     y += band_h + 10
 
-    centered(session.display_name, _fit_font(d, _shape(session.display_name), 32), gap=8)
+    centered(session.display_name, _fit_font(d, _shape(session.display_name), 42), gap=12)
 
     # details: label on the right, value on the left
-    f_l, f_v = _load_font(23), _load_font(25)
+    f_l, f_v = _load_font(30), _load_font(32)
     started = timezone.localtime(session.started_at)
     rows = [('المكان', _shape(session.space.name), False)]
     if session.party_size > 1:
@@ -143,7 +151,7 @@ def render_entry_ticket_image(session, sys_settings=None):
         val = value if latin else _shape(value) if label == 'وقت الدخول' else value
         d.text((W - M - d.textlength(lb, font=f_l), y + 2), lb, font=f_l, fill=0)
         d.text((M, y), val, font=f_v, fill=0)
-        y += f_v.size + 7
+        y += f_v.size + 12
 
     def picture(text, size):
         nonlocal y
@@ -151,7 +159,7 @@ def render_entry_ticket_image(session, sys_settings=None):
         img.paste(q, (int((W - q.width) / 2), y))
         y += q.height + 4
 
-    def line(text, size=21, gap=8):
+    def line(text, size=28, gap=10):
         centered(text, _fit_font(d, _shape(text), size), gap=gap)
 
     def boxed(label, value, f_code):
@@ -166,34 +174,35 @@ def render_entry_ticket_image(session, sys_settings=None):
     qr, net = wifi_qr_text(session), wifi_details(session)
     if session.wifi_user or qr:
         dashed()
-        centered('الواي فاي', _load_font(27), gap=8)
+        centered('الواي فاي', _load_font(36), gap=10)
         if qr:      # first the network, which is the same for everyone
             line('أولاً: صوّر الرمز بالكاميرا للاتصال بالشبكة')
-            picture(qr, 232)
+            picture(qr, 290)
             for label, value in (('الشبكة', net['ssid']), ('كلمة المرور', net['password'])):
                 if value:
                     lb = _shape(label)
                     d.text((W - M - d.textlength(lb, font=f_l), y), lb, font=f_l, fill=0)
-                    d.text((M, y), value, font=_fit_font(d, value, 25), fill=0)
-                    y += 33
+                    d.text((M, y), value, font=_fit_font(d, value, 32), fill=0)
+                    y += 42
             y += 8
         if session.wifi_user:       # then the code, which is only this visitor's
             line('ثانياً: اكتب الكود في الصفحة التي تفتح' if qr else 'اكتب الكود في صفحة الدخول للشبكة')
             if net['separate']:
-                boxed('اسم المستخدم', session.wifi_user, _load_font(34))
-                boxed('كلمة المرور', session.wifi_password, _load_font(34))
+                boxed('اسم المستخدم', session.wifi_user, _load_font(44))
+                boxed('كلمة المرور', session.wifi_password, _load_font(44))
             else:
-                boxed('الكود', net['code'], _load_font(46))
+                boxed('الكود', net['code'], _load_font(60))
             login = wifi_login_text(session)
             if login:
                 y += 4
-                picture(login, 205)
-                line('أو صوّر هذا الرمز بدلاً من كتابة الكود', 20)
+                picture(login, 290)
+                line('أو صوّر هذا الرمز بدلاً من كتابة الكود')
+            line('الكود يعمل على %s' % net['devices'], 30)
             if net['gb']:
-                line('باقتك %s جيجابايت%s' % (net['gb'], ' للمجموعة' if session.party_size > 1 else ''), 23)
+                line('باقتك %s جيجابايت%s' % (net['gb'], ' للمجموعة' if session.party_size > 1 else ''), 30)
 
     dashed()
-    centered('نتمنى لك وقتاً ممتعاً', _load_font(23), gap=4)
+    centered('نتمنى لك وقتاً ممتعاً', _load_font(30), gap=6)
     y += 20
     return img.crop((0, 0, W, min(y, img.height))).convert('1')
 

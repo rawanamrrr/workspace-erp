@@ -273,7 +273,8 @@ def _close_open_segments(session, at):
 
 @transaction.atomic
 def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
-             subscription=None, booking=None, notes='', planned_minutes=None, over_capacity=False):
+             subscription=None, booking=None, notes='', planned_minutes=None, over_capacity=False,
+             devices=None):
     # Lock the space row so two receptionists cannot both take the last seat / the same room.
     space = Space.objects.select_for_update().get(pk=space.pk)
     people = max(1, int(people or 1))
@@ -290,13 +291,14 @@ def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
         if not subscription.plan.covers(space.space_type):
             raise WorkspaceError('الاشتراك لا يشمل هذا النوع من المساحات.')
 
+    from . import wifi
     now = timezone.now()
     order = open_invoice(branch, user, customer)
     session = Session.objects.create(
         branch=branch, space=space, customer=customer, guest_name=(guest_name or '').strip(),
         started_at=now, order=order, subscription=subscription, booking=booking,
         party_size=people, notes=(notes or '').strip(), opened_by=user,
-        planned_minutes=_clean_planned(planned_minutes))
+        planned_minutes=_clean_planned(planned_minutes), wifi_devices=wifi.clean_devices(devices))
     from .ticket_print import shift_number
     session.shift_no = shift_number(session)
     session.save(update_fields=['shift_no'])
@@ -309,7 +311,6 @@ def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
         booking.status = Booking.STATUS_CHECKED_IN
         booking.save(update_fields=['status'])
     _log(session, 'checkin', user, '%s — %d فرد' % (space.name, people))
-    from . import wifi
     if wifi.enabled():
         transaction.on_commit(lambda: wifi.create_for(session))
     return session

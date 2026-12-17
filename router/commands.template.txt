@@ -1,5 +1,5 @@
 COMMANDS TO COPY - @@PLACE@@
-The steps are in GUIDE.html; this file only makes copying easier.
+The steps are in EVERY-STEP.pdf; this file only makes copying easier.
 Type them in WinBox > Terminal, one line at a time.
 
 Which version is it?
@@ -23,21 +23,24 @@ Only if the checkup says the sign-in page is LOCKED (then pull the power within 
 Fixed address for the reception laptop on port 2
 /system/script/run server
 
-Share the line: 90% of the measured UPLOAD/DOWNLOAD (here for a line of 10 up, 50 down)
+Share the line: 90% of the measured UPLOAD/DOWNLOAD. Take the line nearest to yours:
+30 download, 5 upload
+/queue/simple/set visitors max-limit=4M/27M
+50 download, 10 upload
 /queue/simple/set visitors max-limit=9M/45M
+70 download, 10 upload
+/queue/simple/set visitors max-limit=9M/63M
+100 download, 20 upload
+/queue/simple/set visitors max-limit=18M/90M
 
 Speed of each device, UPLOAD/DOWNLOAD (only if the line is slow)
 /ip/hotspot/user/profile/set [find name~"digispace"] rate-limit="1M/5M"
 
 
-ACTIVATION (your friend's computer, not the router)
-In PowerShell, in the project folder that has manage.py and license_private_key.pem.
-Change Temp12345 to a temporary password. It prints one long line starting with ACT-.
+ACTIVATION
+The code that opens the system is in ACTIVATION-CODE.txt. It is one long line that starts with
+ACT-. Copy all of it into the box on the activation page.
 
-python manage.py shell -c "from licensing.utils import generate_token; print(generate_token('DIGISPACE', 'CREATE_MASTER_USER', 'owner|Temp12345||36500', 20160))"
-
-If the activation page still says the system isn't activated after that code, the owner
-account already exists and only the time is missing. Put the number shown on that page
-in place of STORE-XXXXXXXX:
-
-python manage.py shell -c "from licensing.utils import generate_token; print(generate_token('STORE-XXXXXXXX', 'EXTEND_SUBSCRIPTION', '36500', 20160))"
+If the page still says the system isn't activated after that code: on a phone open
+https://license.digitivaa.com and make a code there for the number on the laptop's screen that
+starts with STORE-. Choose the action that extends the subscription, 10 years.

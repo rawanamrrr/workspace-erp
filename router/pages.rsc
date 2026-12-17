@@ -6,7 +6,7 @@
   :set dsPagesBusy true
   :onerror why in={
     :local web "digispace-web"
-    :if ([:len [/file/find name="flash" type="directory"]] > 0) do={ :set web "flash/digispace-web" }
+    :if ([:len [/file/find name="flash"]] > 0) do={ :set web "flash/digispace-web" }
     :if ([:len [/file/find name=$web]] = 0) do={ /file/add name=$web type=directory }
     :foreach f in=[/file/find name~"^$web/"] do={ /file/remove $f }
 @@LOGIN_PAGES@@

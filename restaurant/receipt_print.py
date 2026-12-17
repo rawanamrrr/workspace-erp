@@ -159,15 +159,15 @@ def render_receipt_image(order, sys_settings=None):
     # Laid out like the invoice on the print-preview screen (sales/invoice.html, thermal):
     # bold shop name and labels, dashed separators, «label : value» info rows, a framed
     # total and «*** time ***» at the foot.
-    f_shop = _bold(38)
-    f_small = _load_font(22)
-    f_meta = _load_font(22)
-    f_label = _bold(22)
-    f_item = _bold(23)
-    f_item_hdr = _bold(22)
-    f_total = _bold(38)
-    f_foot = _bold(24)
-    f_note = _load_font(20)
+    f_shop = _bold(46)
+    f_small = _load_font(29)
+    f_meta = _load_font(29)
+    f_label = _bold(29)
+    f_item = _bold(28)
+    f_item_hdr = _bold(26)
+    f_total = _bold(48)
+    f_foot = _bold(30)
+    f_note = _load_font(25)
 
     # Generous canvas, cropped to the real content height at the end — a thermal roll has
     # no fixed page length, so printing blank space would just waste paper.
@@ -222,7 +222,7 @@ def render_receipt_image(order, sys_settings=None):
         ls, vs, cs = _shape(label), _shape(value), ':'
         right = TICKET_WIDTH_PX - M
         d.text((right - d.textlength(ls, font=f_label), y), ls, font=f_label, fill=0)
-        colon_x = right - max(150, d.textlength(ls, font=f_label) + 22)
+        colon_x = right - max(190, d.textlength(ls, font=f_label) + 22)
         d.text((colon_x, y), cs, font=f_meta, fill=0)
         vf = _mono(f_meta.size) if _is_figure(value) else f_meta
         d.text((colon_x - 14 - d.textlength(vs, font=vf), y + (_dy(f_meta, vf) if vf is not f_meta else 0)), vs, font=vf, fill=0)
@@ -265,7 +265,7 @@ def render_receipt_image(order, sys_settings=None):
     # ── items ──────────────────────────────────────────────────────────────────
     # Column layout mirrors the real 4-column table (الصنف | الكمية | السعر | الإجمالي):
     # a wide name column on the RTL start edge, three narrower numeric columns after it.
-    col_qty_w, col_price_w, col_total_w = 64, 100, 100
+    col_qty_w, col_price_w, col_total_w = 84, 116, 128
     col_name_w = (TICKET_WIDTH_PX - 2 * M) - col_qty_w - col_price_w - col_total_w
     x_name_right = TICKET_WIDTH_PX - M
     x_qty_center = TICKET_WIDTH_PX - M - col_name_w - col_qty_w / 2
@@ -436,7 +436,7 @@ def render_receipt_image(order, sys_settings=None):
             logger.warning('receipt QR could not be drawn', exc_info=True)
 
     y += 4
-    centered('*** ' + timezone.localtime(order.created_at).strftime('%H:%M:%S %d-%m-%Y') + ' ***', _mono(20), gap=4)
+    centered('*** ' + timezone.localtime(order.created_at).strftime('%H:%M:%S %d-%m-%Y') + ' ***', _mono(26), gap=4)
 
     y += 24   # feed a little so the cut doesn't slice the last line
     return img.crop((0, 0, TICKET_WIDTH_PX, min(y, img.height))).convert('1')
