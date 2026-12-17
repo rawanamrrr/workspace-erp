@@ -315,6 +315,14 @@ def check_in(*, branch, space, user, customer=None, guest_name='', people=1,
     return session
 
 
+def _sync_wifi(session):
+    """Once this is saved, make the visit's internet code match it: there while the visit
+    runs, gone when it isn't."""
+    from . import wifi
+    if wifi.enabled():
+        transaction.on_commit(lambda: wifi.sync(session.pk))
+
+
 def _require_status(session, *allowed):
     if session.status not in allowed:
         raise WorkspaceError('لا يمكن تنفيذ هذا الإجراء والجلسة «%s».' % session.get_status_display())
@@ -383,7 +391,11 @@ def add_seat(session, user, label='', over_capacity=False):
     _check_room_for(space, 1, ignore_session=None if space.is_per_person else session,
                     over_capacity=over_capacity)
     session.party_size += 1
-    session.save(update_fields=['party_size'])
+    if session.wifi_limit:     # one more person, one more person's internet
+        from . import wifi
+        session.wifi_limit += wifi.allowance(1)
+    session.save(update_fields=['party_size', 'wifi_limit'])
+    _sync_wifi(session)
     if space.is_per_person:
         SessionSeat.objects.create(session=session, joined_at=timezone.now(), label=(label or '')[:80])
     _log(session, 'join', user, label or '')
@@ -666,9 +678,7 @@ def checkout(session, user, ended_at=None, reason=''):
     _require_status(session, Session.STATUS_ACTIVE, Session.STATUS_PAUSED)
     if session.order is None or not session.order.is_open:
         raise WorkspaceError('فاتورة الجلسة غير مفتوحة.')
-    if session.wifi_user:
-        from . import wifi
-        transaction.on_commit(lambda: wifi.remove_for(session))
+    _sync_wifi(session)
     now = timezone.now()
     overridden = False
     if ended_at is not None and ended_at < now - timedelta(minutes=1):
@@ -821,6 +831,7 @@ def reopen(session, user):
     session.end_overridden = False
     session.end_override_reason = ''
     session.save()
+    _sync_wifi(session)
     _log(session, 'reopen', user)
     return session
 
@@ -938,6 +949,7 @@ def cancel(session, user, reason):
     session.ended_at = now
     session.closed_by = user
     session.save(update_fields=['status', 'ended_at', 'closed_by'])
+    _sync_wifi(session)
     if session.booking_id:
         Booking.objects.filter(pk=session.booking_id).update(status=Booking.STATUS_BOOKED)
     _log(session, 'cancel', user, reason)

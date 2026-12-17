@@ -20,7 +20,7 @@ from accounts.permissions import has_permission, require_permission
 from crm.models import Customer
 from settings.policies import get_policy
 
-from . import billing, services
+from . import billing, services, wifi
 from .models import (
     Booking, DiscountCode, Plan, Session, SpaceRate, SessionLine, SessionSeat, Space, Subscription, SubscriptionLog,
 )
@@ -122,7 +122,9 @@ def _session_card(session, now, forgotten_hours, next_booking=None):
         'order_id': session.order_id,
         'url': reverse('workspace:session', args=[session.pk]),
         # Cafe orders taken so far (shown beside the name; all paid together at the end).
-        'wifi': ('%s / %s' % (session.wifi_user, session.wifi_password)) if session.wifi_user else '',
+        'wifi': (session.wifi_user if session.wifi_user == session.wifi_password
+                 else '%s / %s' % (session.wifi_user, session.wifi_password)),
+        'net': wifi.last_seen(session) if session.wifi_user else None,
         'cafe': getattr(session, 'cafe_rows', []),
         'cafe_total': float(getattr(session, 'cafe_sum', 0)),
     }
@@ -352,14 +354,73 @@ def _ticket_url(session):
 def session_ticket(request, pk):
     session = get_object_or_404(Session.objects.select_related('customer', 'space'), pk=pk)
     from . import ticket_print
-    qr, qr_src = ticket_print.wifi_qr_text(session), ''
-    if qr:
+
+    def picture(text):
+        if not text:
+            return ''
         import base64, io as _io
         buf = _io.BytesIO()
-        ticket_print._qr_image(qr, 250).save(buf, format='PNG')
-        qr_src = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+        ticket_print._qr_image(text, 250).save(buf, format='PNG')
+        return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+
     return render(request, 'workspace/entry_ticket.html', {
-        's': session, 'num': session.number, 'qr_src': qr_src, 'phone': ticket_print.phone_of(session)})
+        's': session, 'num': session.number, 'phone': ticket_print.phone_of(session),
+        'qr_src': picture(ticket_print.wifi_qr_text(session)),
+        'login_src': picture(ticket_print.wifi_login_text(session)),
+        'net': ticket_print.wifi_details(session)})
+
+
+@login_required
+@require_permission('workspace', 'view')
+def internet(request):
+    """Live: what each visitor inside is using of the internet."""
+    branch = _branch(request)
+    if branch is None:
+        messages.error(request, 'لا يوجد فرع نشط.')
+        return redirect('dashboard')
+    return render(request, 'workspace/internet.html', {
+        'payload': _internet_payload(branch),
+        'can_manage': has_permission(request.user, 'workspace', 'manage_sessions')})
+
+
+@login_required
+@require_permission('workspace', 'view')
+@require_GET
+def internet_data(request):
+    branch = _branch(request)
+    if branch is None:
+        return JsonResponse({'status': 'error', 'message': 'لا يوجد فرع نشط'}, status=400)
+    return _ok(**_internet_payload(branch))
+
+
+def _internet_payload(branch):
+    reading = wifi.refresh(max_age=4)
+    today = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+    month = today.replace(day=1)
+    rows, unsaved = [], {'today': 0, 'month': 0}      # used since the last time it was saved
+    for s in (Session.objects.filter(branch=branch, status__in=Session.RUNNING_STATUSES).exclude(wifi_user='')
+              .select_related('customer', 'space')):
+        live = reading['codes'].get(s.wifi_user) or {}
+        for since, key in ((today, 'today'), (month, 'month')):
+            if s.started_at >= since:
+                unsaved[key] += live.get('used', s.wifi_used) - s.wifi_used
+        rows.append({
+            'id': s.pk, 'num': s.number, 'name': s.display_name, 'space': s.space.name, 'people': s.party_size,
+            'code': s.wifi_user, 'used': live.get('used', s.wifi_used), 'limit': s.wifi_limit,
+            'full': live.get('full', wifi.is_full(s)), 'devices': live.get('devices', []),
+            'up': live.get('up', 0), 'down': live.get('down', 0),
+            'url': reverse('workspace:session', args=[s.pk]),
+        })
+    rows.sort(key=lambda r: -r['used'])
+    sums = Session.objects.filter(branch=branch, started_at__gte=month).aggregate(
+        month=Sum('wifi_used'), today=Sum('wifi_used', filter=Q(started_at__gte=today)))
+    return {
+        'off': bool(reading.get('off')), 'ok': reading['ok'], 'error': reading['error'],
+        'at': timezone.localtime(reading['at']).strftime('%I:%M:%S %p').lstrip('0') if reading['at'] else '',
+        'devices': sum(len(r['devices']) for r in rows),
+        'up': sum(r['up'] for r in rows), 'down': sum(r['down'] for r in rows),
+        'today': (sums['today'] or 0) + unsaved['today'], 'month': (sums['month'] or 0) + unsaved['month'], 'rows': rows,
+    }
 
 
 def _session_context(session):
@@ -441,6 +502,28 @@ def _session_action(permission):
             return _ok(url=reverse('workspace:session', args=[session.pk]), **result)
         return wrapper
     return deco
+
+
+@_session_action('manage_sessions')
+def session_more_internet(request, session):
+    """A manager gives one visit more internet than its allowance."""
+    gb = _dec(request.json.get('gb'), Decimal('0'))
+    if not 0 < gb <= 50:
+        raise WorkspaceError('اكتب عدد الجيجابايت من 1 إلى 50.')
+    if not session.is_running or not session.wifi_user:
+        raise WorkspaceError('هذه الزيارة ليس لها كود إنترنت الآن.')
+    wifi.add_allowance(session, gb)
+    services._log(session, 'note', request.user, 'زيادة باقة الإنترنت: %s جيجابايت' % ('%f' % gb).rstrip('0').rstrip('.'))
+
+
+@_session_action('view')
+def session_reprint_ticket(request, session):
+    """The entry ticket again: it was lost, or the printer was out of paper."""
+    from . import ticket_print
+    if ticket_print.printer_ready():
+        ticket_print.print_entry_ticket_async(session)
+        return {'ticket_url': None}
+    return {'ticket_url': reverse('workspace:session_ticket', args=[session.pk])}
 
 
 @_session_action('checkin')

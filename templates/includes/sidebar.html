@@ -236,6 +236,7 @@ html.fav-only-mode #topnav-items > *:not(.fav-show) { display: none; }
                 <div class="tnav-dropdown-menu" style="min-width:210px">
                     {% if request.user|can_access:"workspace:sell" or request.user.is_superuser %}<a href="{% url 'workspace:subscriptions' %}" class="tnav-sub {% if vn == 'workspace:subscriptions' or vn == 'workspace:subscription_detail' %}active{% endif %}"><i class="fas fa-id-card text-amber-400 w-4"></i> اشتراكات العملاء</a>{% endif %}
                     <a href="{% url 'workspace:history' %}" class="tnav-sub {% if vn == 'workspace:history' %}active{% endif %}"><i class="fas fa-clock-rotate-left text-slate-400 w-4"></i> سجل الزيارات</a>
+                    <a href="{% url 'workspace:internet' %}" class="tnav-sub {% if vn == 'workspace:internet' %}active{% endif %}"><i class="fas fa-wifi text-teal-400 w-4"></i> إنترنت الزوار</a>
                     {% if request.user|can_access:"workspace:reports" or request.user.is_superuser %}<a href="{% url 'workspace:reports' %}" class="tnav-sub {% if vn == 'workspace:reports' %}active{% endif %}"><i class="fas fa-chart-column text-teal-400 w-4"></i> تقرير الزيارات</a>{% endif %}
                     {% if request.user|can_access:"workspace:setup" or request.user.is_superuser %}
                     <a href="{% url 'workspace:plans' %}" class="tnav-sub {% if vn == 'workspace:plans' %}active{% endif %}"><i class="fas fa-tags text-slate-400 w-4"></i> الخطط والأسعار</a>

@@ -6,6 +6,19 @@
 #define AppVer "1.0.0"
 #define AppPublisher "DigiSpace"
 #define AppExe "DigiSpace.exe"
+#define AppPort "8086"
+
+; The two big third-party installers are optional at build time: with them in vendor\ the
+; setup is complete offline (~550 MB); without them it is a small one that fits any flash
+; drive, offers no PostgreSQL install and explains where to get WebView2 if it is missing.
+#define PgSetup "vendor\postgresql-setup.exe"
+#define WebView2Setup "vendor\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+#if FileExists(AddBackslash(SourcePath) + PgSetup)
+  #define BundlePg
+#endif
+#if FileExists(AddBackslash(SourcePath) + WebView2Setup)
+  #define BundleWebView2
+#endif
 
 [Setup]
 AppId={{CEDF7DFD-513B-433C-BDBD-51A6087FB679}
@@ -39,6 +52,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
+; The PC this is installed on holds the data and serves the other devices, so it has to be
+; running, reachable and awake during working hours. All three can be unticked.
+Name: "autostart"; Description: "تشغيل البرنامج تلقائياً مع بدء ويندوز / Start with Windows"; GroupDescription: "جهاز الاستقبال (السيرفر) / Reception PC (server):"; Flags: checkedonce
+Name: "lan"; Description: "السماح لباقي أجهزة الاستقبال بفتح النظام من المتصفح / Let other reception devices open it"; GroupDescription: "جهاز الاستقبال (السيرفر) / Reception PC (server):"; Flags: checkedonce
+Name: "awake"; Description: "عدم دخول الجهاز في وضع السكون وهو متصل بالكهرباء / Never sleep while plugged in"; GroupDescription: "جهاز الاستقبال (السيرفر) / Reception PC (server):"; Flags: checkedonce
 
 [Files]
 ; Ship the entire PyInstaller onedir output — but NEVER the runtime data\ folder
@@ -48,14 +66,18 @@ Source: "dist\DigiSpace\*"; DestDir: "{app}"; Excludes: "data\*,data,*.log"; Fla
 ; (deleteafterinstall), so ~350 MB never lingers in Program Files. Only extracted at all
 ; when the customer actually opted into installing it (Check), so a SQLite install pays
 ; no time cost for it.
-Source: "vendor\postgresql-setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: ShouldInstallPostgres
+#ifdef BundlePg
+Source: "{#PgSetup}"; DestDir: "{tmp}"; DestName: "postgresql-setup.exe"; Flags: deleteafterinstall; Check: ShouldInstallPostgres
+#endif
 ; Microsoft Edge WebView2 runtime — the engine the app's whole UI renders in. Windows 11
 ; ships it; Windows 10 generally does NOT, and without it pywebview silently falls back to
 ; the old Internet Explorer engine, which cannot run the app's JavaScript at all: the
 ; customer gets a window of raw, unstyled HTML and no explanation. The full offline
 ; installer is bundled (rather than the ~2 MB bootstrapper) so a till with no internet
 ; still ends up with a working program. Extracted only when it's actually missing.
-Source: "vendor\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: ShouldInstallWebView2
+#ifdef BundleWebView2
+Source: "{#WebView2Setup}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: ShouldInstallWebView2
+#endif
 
 [Dirs]
 ; The app writes its database/media here; keep it on uninstall (don't delete customer data).
@@ -65,8 +87,24 @@ Name: "{app}\data"; Permissions: users-modify
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{commonstartup}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: autostart
+
+[InstallDelete]
+; Unticking "start with Windows" on a later run takes the shortcut away again.
+Type: files; Name: "{commonstartup}\{#AppName}.lnk"; Tasks: not autostart
 
 [Run]
+; Other devices may open the system only on a network marked Private, and only from that same
+; network, so a laptop that joins the visitors' (Public) Wi-Fi by mistake shows them nothing.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#AppName}"""; Flags: runhidden
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""{#AppName}"" dir=in action=allow protocol=TCP localport={#AppPort} program=""{app}\{#AppExe}"" remoteip=localsubnet profile=private,domain"; Flags: runhidden; Tasks: lan
+; Awake and working with the lid closed, as long as the charger is in. On battery nothing changes.
+; (The lid setting is named by its ids: the short name LIDACTION is missing on some Windows 11 PCs.)
+Filename: "{sys}\powercfg.exe"; Parameters: "/change standby-timeout-ac 0"; Flags: runhidden; Tasks: awake
+Filename: "{sys}\powercfg.exe"; Parameters: "/change hibernate-timeout-ac 0"; Flags: runhidden; Tasks: awake
+Filename: "{sys}\powercfg.exe"; Parameters: "/setacvalueindex SCHEME_CURRENT 4f971e89-eebd-4455-a8de-9e59040e7347 5ca83367-6e45-459f-a27b-476b1d01c936 0"; Flags: runhidden; Tasks: awake
+Filename: "{sys}\powercfg.exe"; Parameters: "/setactive SCHEME_CURRENT"; Flags: runhidden; Tasks: awake
+#ifdef BundlePg
 ; Silent PostgreSQL server install. --superpassword must match what goes into
 ; db_config.json, or the app won't be able to log in afterwards. stackbuilder is
 ; disabled: it's an interactive add-on downloader with no place in an unattended install.
@@ -74,10 +112,16 @@ Filename: "{tmp}\postgresql-setup.exe"; \
   Parameters: "--mode unattended --unattendedmodeui minimal --disable-components stackbuilder --superpassword ""{code:GetPgPassword}"" --serverport {code:GetPgPort}"; \
   StatusMsg: "جارٍ تثبيت PostgreSQL (قد يستغرق عدة دقائق)... / Installing PostgreSQL..."; \
   Check: ShouldInstallPostgres; Flags: waituntilterminated
+#endif
+#ifdef BundleWebView2
 ; Must finish BEFORE the app can be launched below — starting DigiSpace without this
 ; present is exactly the broken-looking window this bundle exists to prevent.
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe";   Parameters: "/silent /install";   StatusMsg: "جارٍ تثبيت مكوّن Microsoft Edge WebView2... / Installing Microsoft Edge WebView2...";   Check: ShouldInstallWebView2; Flags: waituntilterminated
+#endif
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#AppName}"""; Flags: runhidden; RunOnceId: "firewall"
 
 [UninstallDelete]
 ; Remove only the program; the customer's data\ folder is intentionally preserved.
@@ -97,6 +141,16 @@ Type: files; Name: "{app}\db_config.json"
 var
   PgPage: TInputQueryWizardPage;
   PgOptPage: TInputOptionWizardPage;
+
+{ The "install the PostgreSQL software" choice, which exists only when it is bundled. }
+function PgInstallChosen(): Boolean;
+begin
+#ifdef BundlePg
+  Result := PgOptPage.Values[1];
+#else
+  Result := False;
+#endif
+end;
 
 { Is a PostgreSQL server already on this machine? Used to decide whether to offer
   installing the bundled one — installing a second server over an existing one would
@@ -121,14 +175,16 @@ begin
     'PostgreSQL software itself. The second only applies together with the first.',
     False, False);
   PgOptPage.Add('١) خزّن البيانات في PostgreSQL بدل SQLite / Store data in PostgreSQL');
+#ifdef BundlePg
   if IsPostgresPresent() then
     PgOptPage.Add('٢) ثبّت برنامج PostgreSQL على هذا الجهاز — (تم العثور على نسخة مثبّتة بالفعل) / Install PostgreSQL software (already found on this PC)')
   else
     PgOptPage.Add('٢) ثبّت برنامج PostgreSQL على هذا الجهاز — (غير مثبّت، مطلوب) / Install PostgreSQL software (not found — required)');
-  PgOptPage.Values[0] := False;
   { Pre-tick installing the server only when none was found — if one is already here,
     installing another would fight over the port. }
   PgOptPage.Values[1] := not IsPostgresPresent();
+#endif
+  PgOptPage.Values[0] := False;
 
   PgPage := CreateInputQueryPage(PgOptPage.ID,
     'إعدادات PostgreSQL', 'بيانات الاتصال بقاعدة البيانات',
@@ -147,10 +203,14 @@ begin
   PgPage.Values[4] := '5432';
 end;
 
-{ Skip the connection page entirely unless PostgreSQL was chosen. }
+{ Skip the connection page entirely unless PostgreSQL was chosen, and the question itself
+  when there is no PostgreSQL here and none in this setup: there is only one answer then. }
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := (PageID = PgPage.ID) and (not PgOptPage.Values[0]);
+#ifndef BundlePg
+  if (PageID = PgOptPage.ID) and (not IsPostgresPresent()) then Result := True;
+#endif
 end;
 
 // Is a USABLE WebView2 runtime already on this machine?
@@ -214,7 +274,7 @@ end;
   it. Referenced by both [Files] and [Run]. }
 function ShouldInstallPostgres(): Boolean;
 begin
-  Result := PgOptPage.Values[0] and PgOptPage.Values[1];
+  Result := PgOptPage.Values[0] and PgInstallChosen();
 end;
 
 function GetPgPassword(Param: string): string;
@@ -236,7 +296,7 @@ begin
   { Choosing "store data in PostgreSQL" on a PC that has no PostgreSQL, without also
     ticking "install it", produces an app that cannot start — catch that here instead of
     letting them discover it after the install finishes. }
-  if (CurPageID = PgOptPage.ID) and PgOptPage.Values[0] and (not PgOptPage.Values[1])
+  if (CurPageID = PgOptPage.ID) and PgOptPage.Values[0] and (not PgInstallChosen())
      and (not IsPostgresPresent()) then
   begin
     if MsgBox('لم يتم العثور على PostgreSQL على هذا الجهاز، ولم تختر تثبيته.' + #13#10 +
@@ -276,7 +336,20 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Json: string;
+  ErrorCode: Integer;
 begin
+#ifndef BundleWebView2
+  { A small setup carries no WebView2. Windows 11 and an updated Windows 10 have it; on any
+    other PC the program could not open, so say so now and offer Microsoft's own installer. }
+  if (CurStep = ssPostInstall) and (not IsWebView2Present()) then
+    if SuppressibleMsgBox('ينقص هذا الجهاز مكوّن Microsoft Edge WebView2، ولن يفتح البرنامج بدونه.' + #13#10 +
+         'وصّل الجهاز بالإنترنت واضغط «موافق» لتنزيله من موقع مايكروسوفت، ثم شغّل الملف الذي ينزل.' + #13#10#13#10 +
+         'This PC has no Microsoft Edge WebView2 and the program cannot open without it. Connect to ' +
+         'the internet and press OK to get it from Microsoft, then run the downloaded file.',
+         mbInformation, MB_OKCANCEL, IDCANCEL) = IDOK then
+      ShellExec('open', 'https://go.microsoft.com/fwlink/p/?LinkId=2124703', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
+#endif
+
   { ssDone runs after the [Run] entries, so this is where we can tell whether the
     bundled PostgreSQL install actually succeeded. Without this check a failed silent
     install would go unnoticed until the app refused to start later with a connection

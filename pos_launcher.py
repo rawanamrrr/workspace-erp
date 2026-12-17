@@ -602,6 +602,26 @@ def _attendance_sync_loop():
         _time.sleep(max(60, ATTENDANCE_SYNC_MINUTES * 60))
 
 
+def _wifi_watch_loop():
+    """Keep the visitors' internet in step with the router (workspace/wifi.py): save what each
+    visit has used, cut off whoever reached the limit, and hand over codes made while the
+    router was off. Does nothing until the feature is switched on in ثوابت النظام."""
+    import time as _time
+
+    _time.sleep(40)          # let startup finish first
+    last_error = None
+    while True:
+        try:
+            from workspace import wifi
+            wifi.refresh()
+            last_error = None
+        except Exception as exc:
+            if str(exc) != last_error:      # once, not every 20 seconds
+                last_error = str(exc)
+                _log(f'wifi watch: {exc}')
+        _time.sleep(20)
+
+
 def _serve_forever():
     """Serve the app over ASGI (daphne) so WEBSOCKETS actually work.
 
@@ -702,6 +722,7 @@ def main():
     threading.Thread(target=_serve_forever, daemon=True).start()
     threading.Thread(target=_attendance_sync_loop, daemon=True).start()
     threading.Thread(target=_daily_backup_loop, daemon=True).start()
+    threading.Thread(target=_wifi_watch_loop, daemon=True).start()
 
     if not _wait_until_up():
         raise RuntimeError('الخادم لم يبدأ في الوقت المتوقع / server did not start')

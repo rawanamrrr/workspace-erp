@@ -1267,7 +1267,7 @@ class RemainingFeaturesTests(WorkspaceDbTestCase):
             s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
             self.assertFalse(wifi.create_for(s))
         s.refresh_from_db()
-        self.assertEqual(s.wifi_user, '')
+        self.assertTrue(s.wifi_user)      # kept: it goes to the router when that is back
 
     def test_wifi_code_is_made_when_router_answers(self):
         from . import wifi
@@ -1278,8 +1278,8 @@ class RemainingFeaturesTests(WorkspaceDbTestCase):
             s = services.check_in(branch=self.branch, space=self.open_space, user=self.user, guest_name='A')
             self.assertTrue(wifi.create_for(s))
         s.refresh_from_db()
-        self.assertEqual(len(s.wifi_user), 6)
-        self.assertEqual(req.call_args.kwargs['json']['limit-uptime'], '12h')
+        self.assertEqual(len(s.wifi_user), wifi.CODE_LENGTH)
+        self.assertEqual(req.call_args.kwargs['json']['limit-uptime'], '24h')   # 12 hours on two devices
 
     def test_whatsapp_reminder_link(self):
         from .templatetags.ws_tags import subscription_whatsapp
@@ -1389,6 +1389,12 @@ class EntryTicketTests(WorkspaceDbTestCase):
         html = self.client.get(r['ticket_url']).content.decode()
         for text in ('Mona', 'رقم الزيارة', 'ab12cd', 'zz99xx'):
             self.assertIn(text, html)
+        s.wifi_user = s.wifi_password = '234567892'      # one code for both, as it is made now
+        s.wifi_limit = 3 * 1000 ** 3
+        s.save()
+        html = self.client.get(r['ticket_url']).content.decode()
+        self.assertIn('234 567 892', html)
+        self.assertIn('باقتك 3 جيجابايت', html)
 
     def test_desktop_app_prints_straight_to_the_printer(self):
         # WebView2 ignores window.print(): with a printer set, the server prints it.

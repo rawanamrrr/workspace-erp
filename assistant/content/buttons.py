@@ -36,6 +36,9 @@ page:ap_aging | أعمار ديون الموردين ; عرض مديونيات �
 customer-pay | تسجيل عملية ; تأكيد العملية
 page:customer_detail | · · متبقي · حتى ; فتح ملف الـ CRM الخاص بالعميل
 page:workspace:history | سجل الزيارات ; سجل زيارات العميل
+page:workspace:internet | إنترنت الزوار
+wifi-more | زيادة 1 جيجا
+entry-ticket | إعادة طباعة التذكرة
 customer-statement | كشف حساب
 add-customer | إضافة عميل جديد ; إضافة عميل ; تسجيل عميل جديد ; تسجيل العميل
 import-customers | استيراد عملاء ; قالب XLSX ; قالب CSV ; قالب JSON

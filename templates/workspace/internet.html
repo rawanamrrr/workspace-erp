@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% block title %}إنترنت الزوار{% endblock %}
+{% block content %}
+{% include 'workspace/_js.html' %}
+<div class="p-4 md:p-6 max-w-7xl mx-auto space-y-4" x-data="wsInternet()" x-init="init()">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <a href="{% url 'workspace:board' %}" class="w-10 h-10 shrink-0 rounded-xl border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 flex items-center justify-center"><i class="fa-solid fa-arrow-right"></i></a>
+            <div>
+                <h1 class="text-xl md:text-2xl font-black text-gray-800">إنترنت الزوار</h1>
+                <p class="text-xs font-bold text-gray-400">استهلاك كل زائر الآن، ويتحدث وحده كل 5 ثوانٍ.</p>
+            </div>
+        </div>
+        <span x-show="!d.off" class="inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-black"
+              :class="d.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-red-50 border-red-200 text-red-700'">
+            <i class="fa-solid" :class="d.ok ? 'fa-circle-check' : 'fa-triangle-exclamation'"></i>
+            <span x-text="d.ok ? 'الراوتر متصل' : 'الراوتر غير متصل'"></span>
+            <span class="font-bold opacity-70" dir="ltr" x-show="d.ok && d.at" x-text="d.at"></span>
+        </span>
+    </div>
+
+    <div x-show="d.off" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 text-sm font-bold text-gray-600">
+        <p class="font-black text-gray-800 mb-1">أكواد الإنترنت غير مفعّلة</p>
+        <p>عند تفعيلها يحصل كل زائر على كود خاص به على تذكرة الدخول، بباقة محددة، ويظهر استهلاكه هنا. يفعّلها المالك من «ثوابت النظام» ← الواي فاي.</p>
+    </div>
+    <div x-show="!d.off && !d.ok" class="bg-red-50 rounded-2xl border border-red-200 p-4 text-sm font-bold text-red-700">
+        <p x-text="d.error"></p>
+        <p class="mt-1 text-xs">الأرقام بالأسفل هي آخر ما تم تسجيله. الزيارات تُفتح وتُغلق كالمعتاد، والأكواد تصل إلى الراوتر فور عودته.</p>
+    </div>
+
+    <div x-show="!d.off" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">أجهزة متصلة الآن</p>
+            <p class="text-xl font-black text-gray-800" dir="ltr" x-text="d.ok ? d.devices : '—'"></p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">سرعة الاستخدام الآن (↓ تحميل ↑ رفع)</p>
+            <p class="text-xl font-black text-gray-800" dir="ltr" x-text="d.ok ? speed(d) : '—'"></p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">استهلاك زوار اليوم</p>
+            <p class="text-xl font-black text-gray-800" x-text="size(d.today)"></p>
+        </div>
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3.5">
+            <p class="text-[10px] font-black text-gray-400">استهلاك زوار الشهر</p>
+            <p class="text-xl font-black text-gray-800" x-text="size(d.month)"></p>
+        </div>
+    </div>
+
+    <div x-show="!d.off" class="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead class="bg-gray-50 text-[11px] font-black text-gray-500">
+                <tr>
+                    <th class="px-4 py-3 text-right">الزائر</th>
+                    <th class="px-4 py-3 text-right">الكود</th>
+                    <th class="px-4 py-3 text-right">الاستهلاك</th>
+                    <th class="px-4 py-3 text-right">السرعة الآن</th>
+                    <th class="px-4 py-3 text-right">الأجهزة</th>
+                    <th class="px-4 py-3"></th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-50">
+                <template x-for="r in d.rows" :key="r.id">
+                    <tr :class="r.full ? 'bg-red-50' : ''">
+                        <td class="px-4 py-2.5">
+                            <a :href="r.url" class="font-black text-gray-800 hover:underline" x-text="r.name"></a>
+                            <span class="block text-[11px] font-bold text-gray-500"><span x-text="r.space"></span><span x-show="r.people > 1" x-text="' · ' + r.people + ' أفراد'"></span> · <span dir="ltr" x-text="'#' + r.num"></span></span>
+                        </td>
+                        <td class="px-4 py-2.5 font-black text-gray-700 tabular-nums"><span dir="ltr" x-text="r.code"></span></td>
+                        <td class="px-4 py-2.5">
+                            <span class="font-black" :class="r.full ? 'text-red-700' : 'text-gray-800'" x-text="r.limit ? size(r.used) + ' من ' + size(r.limit) : size(r.used)"></span>
+                            <span class="text-[11px] font-black text-red-700" x-show="r.full"> · انتهت الباقة</span>
+                            <span class="block h-2 mt-1 rounded-full bg-gray-100 overflow-hidden" style="width:150px" x-show="r.limit">
+                                <span class="block h-2 rounded-full" :class="r.full ? 'bg-red-500' : (r.used / r.limit > 0.8 ? 'bg-amber-400' : 'bg-teal-600')" :style="'width:' + Math.min(100, 100 * r.used / r.limit) + '%'"></span>
+                            </span>
+                        </td>
+                        <td class="px-4 py-2.5 font-bold text-gray-700 tabular-nums"><span dir="ltr" x-text="r.devices.length ? speed(r) : '—'"></span></td>
+                        <td class="px-4 py-2.5 font-bold text-gray-600" :title="r.devices.map((x) => (x.name || 'جهاز') + '  ' + x.ip).join('\n')">
+                            <span x-show="r.devices.length" x-text="r.devices.length + (names(r) ? ' · ' + names(r) : '')"></span>
+                            <span x-show="!r.devices.length" class="text-gray-400">غير متصل</span>
+                        </td>
+                        <td class="px-4 py-2.5">
+                            <div class="flex gap-1.5 justify-end">
+                                {% if can_manage %}<button type="button" x-show="r.limit" @click="more(r)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-700 text-[11px] font-black hover:bg-gray-50"><i class="fa-solid fa-plus ml-1"></i>زيادة 1 جيجا</button>{% endif %}
+                                <button type="button" @click="reprint(r)" class="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-[11px] font-black hover:bg-gray-50"><i class="fa-solid fa-print ml-1"></i>إعادة طباعة التذكرة</button>
+                            </div>
+                        </td>
+                    </tr>
+                </template>
+                <tr x-show="!d.rows.length"><td colspan="6" class="px-5 py-6 text-center text-sm font-bold text-gray-400">لا يوجد زوار معهم أكواد إنترنت الآن.</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{{ payload|json_script:"wsNet" }}
+<script>
+    function wsInternet() {
+        return {
+            d: JSON.parse(document.getElementById('wsNet').textContent),
+            init() { setInterval(() => document.hidden || this.load(), 5000); },
+            async load() {
+                try {
+                    const r = await (await fetch('{% url 'workspace:internet_data' %}', {headers: {'X-Requested-With': 'XMLHttpRequest'}})).json();
+                    if (r.status === 'ok') this.d = r;
+                } catch (e) {}   // the next round tries again
+            },
+            size: wsSize,
+            speed(x) {
+                const f = (bits) => bits >= 1e6 ? (bits / 1e6).toFixed(1) + ' Mbps' : Math.round(bits / 1000) + ' Kbps';
+                return '↓ ' + f(x.down) + '  ↑ ' + f(x.up);
+            },
+            names(r) { return [...new Set(r.devices.map((x) => x.name).filter(Boolean))].join('، '); },
+            async more(r) {
+                if (!await wsConfirm('زيادة باقة الإنترنت', 'إضافة 1 جيجابايت إلى باقة «' + r.name + '»؟ أجهزته تكمل وحدها دون كتابة الكود مرة أخرى.', 'نعم، أضف')) return;
+                if (await wsDo('/workspace/session/' + r.id + '/more-internet/', {gb: 1}, false)) this.load();
+            },
+            async reprint(r) {
+                const done = await wsDo('/workspace/session/' + r.id + '/reprint-ticket/', {}, false);
+                if (done) await wsPrintTicket(done.ticket_url);
+            },
+        };
+    }
+</script>
+{% endblock %}

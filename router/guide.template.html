@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installation guide - @@PLACE@@</title>
+<style>
+  :root { --ink:#16211f; --soft:#5b6a67; --line:#d9e2e0; --paper:#fff; --tint:#eef6f4; --brand:#0f766e; --warn:#8a5300; --warnbg:#fff6e0; --bad:#a32020; --badbg:#fdeeee; }
+  * { box-sizing:border-box }
+  body { margin:0; background:#f4f7f6; color:var(--ink); font:17px/1.6 "Segoe UI", system-ui, sans-serif; }
+  main { max-width:820px; margin:0 auto; background:var(--paper); padding:40px 44px 80px; }
+  h1 { font-size:32px; line-height:1.2; margin:0 0 6px; }
+  h2 { font-size:24px; margin:52px 0 4px; padding-top:20px; border-top:3px solid var(--brand); }
+  h3 { font-size:18px; margin:28px 0 6px; }
+  p { margin:8px 0 }
+  .sub { color:var(--soft); margin:0 0 14px }
+  .time { color:var(--brand); font-weight:600; font-size:15px; margin:0 0 12px }
+  ol.steps { list-style:none; padding:0; margin:14px 0; counter-reset:none }
+  ol.steps > li { position:relative; padding:10px 0 10px 64px; border-bottom:1px solid var(--line); }
+  ol.steps > li > label { position:absolute; left:0; top:10px; display:flex; align-items:center; gap:6px; font-weight:700; color:var(--brand); cursor:pointer }
+  input[type=checkbox] { width:18px; height:18px; accent-color:var(--brand); margin:0 }
+  li.done { color:#8a9794 }
+  ul { margin:6px 0; padding-left:22px }
+  code, .v { font-family:Consolas, monospace; font-size:.95em; background:var(--tint); padding:1px 6px; border-radius:4px; overflow-wrap:anywhere }
+  .v { font-weight:700; border:1px solid #bfdad5 }
+  .cmd { display:flex; gap:10px; align-items:flex-start; background:#12211f; color:#e8f5f2; border-radius:8px; padding:11px 12px; margin:8px 0 }
+  .cmd code { background:none; color:inherit; padding:0; flex:1; white-space:pre-wrap; font-size:15px }
+  .cmd button { background:#2c4a45; color:#fff; border:0; border-radius:6px; padding:5px 12px; font:600 13px "Segoe UI",sans-serif; cursor:pointer }
+  .see { border-left:4px solid var(--brand); background:var(--tint); padding:8px 14px; margin:8px 0; border-radius:0 6px 6px 0 }
+  .warn { border-left:4px solid #e0a100; background:var(--warnbg); color:var(--warn); padding:8px 14px; margin:10px 0; border-radius:0 6px 6px 0 }
+  .bad { border-left:4px solid var(--bad); background:var(--badbg); color:var(--bad); padding:8px 14px; margin:10px 0; border-radius:0 6px 6px 0 }
+  table { border-collapse:collapse; width:100%; margin:12px 0; font-size:16px }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top }
+  th { background:var(--tint) }
+  bdi[lang=ar] { font-family:"Segoe UI", Tahoma, sans-serif; font-weight:600; white-space:nowrap }
+  svg { width:100%; height:auto; margin:14px 0 4px }
+  nav a { color:var(--brand) }
+  nav ol { columns:2; margin:8px 0; padding-left:22px }
+  @media (max-width:640px) { main { padding:24px 18px 60px } nav ol { columns:1 } ol.steps > li { padding-left:0; padding-top:38px } }
+  @media print { body { background:#fff; font-size:12.5pt } main { padding:0; max-width:none } .cmd { background:#fff; color:#000; border:1px solid #555 } .cmd button { display:none } h2 { break-before:page } li, table, .see, .warn, .bad, .cmd { break-inside:avoid } }
+  @page { size: A4 }
+</style>
+</head>
+<body>
+<main>
+<h1>Installation guide</h1>
+<p class="sub">Network and reception laptop for <b>@@PLACE@@</b>. Follow it from top to bottom and tick each step. You can't break anything for good: if the router goes wrong, step B8 starts it over from zero.</p>
+<div class="bad"><b>Private.</b> This page holds the real passwords of the place. Don't send it to anyone or leave the flash drive there.</div>
+
+<svg viewBox="0 0 780 330" role="img" aria-label="Which cable goes where. Port 1 of the MikroTik goes to the WE internet router, port 2 to the reception laptop, port 3 to the Tenda, port 4 to the second WE router. Port 5 is spare.">
+  <style>text{font:600 14px "Segoe UI",sans-serif;fill:#16211f}.s{font-weight:400;font-size:12.5px;fill:#5b6a67}.b{fill:#fff;stroke:#9fb8b3;stroke-width:1.5}.l{stroke:#0f766e;stroke-width:3;fill:none}</style>
+  <rect class="b" x="180" y="20" width="420" height="92" rx="12" style="fill:#eef6f4;stroke:#0f766e"/>
+  <text x="390" y="46" text-anchor="middle">MikroTik (hEX RB750Gr3)</text>
+  <g text-anchor="middle">
+    <rect class="b" x="206" y="64" width="52" height="34" rx="5"/><text x="232" y="86">1</text>
+    <rect class="b" x="284" y="64" width="52" height="34" rx="5"/><text x="310" y="86">2</text>
+    <rect class="b" x="362" y="64" width="52" height="34" rx="5"/><text x="388" y="86">3</text>
+    <rect class="b" x="440" y="64" width="52" height="34" rx="5"/><text x="466" y="86">4</text>
+    <rect class="b" x="518" y="64" width="52" height="34" rx="5"/><text x="544" y="86">5</text>
+  </g>
+  <path class="l" d="M232 98V150H100V196"/><path class="l" d="M310 98V196"/><path class="l" d="M388 98V150H500V196"/><path class="l" d="M466 98V130H690V196"/>
+  <g text-anchor="middle">
+    <rect class="b" x="14" y="196" width="172" height="104" rx="10"/><text x="100" y="224">WE router no. 1</text><text class="s" x="100" y="246">the internet line</text><text class="s" x="100" y="266">a LAN port, its own</text><text class="s" x="100" y="284">Wi-Fi switched off</text>
+    <rect class="b" x="224" y="196" width="172" height="104" rx="10"/><text x="310" y="224">Reception laptop</text><text class="s" x="310" y="246">by cable, not Wi-Fi</text><text class="s" x="310" y="266">the printer is on</text><text class="s" x="310" y="284">this laptop (USB)</text>
+    <rect class="b" x="416" y="196" width="166" height="104" rx="10"/><text x="499" y="224">Tenda W18E</text><text class="s" x="499" y="246">open area</text><text class="s" x="499" y="266">into a LAN port,</text><text class="s" x="499" y="284">not the WAN port</text>
+    <rect class="b" x="602" y="196" width="166" height="104" rx="10"/><text x="685" y="224">WE router no. 2</text><text class="s" x="685" y="246">closed rooms</text><text class="s" x="685" y="266">into a LAN port, not</text><text class="s" x="685" y="284">the phone (DSL) port</text>
+    <text class="s" x="544" y="122" style="font-size:12px">spare</text>
+  </g>
+</svg>
+
+<nav aria-label="Parts of this guide"><ol type="A">
+  <li><a href="#a">Before you leave home</a></li>
+  <li><a href="#b">The MikroTik</a> (30 min)</li>
+  <li><a href="#c">WE router no. 1</a> (10 min)</li>
+  <li><a href="#d">The Tenda</a> (15 min)</li>
+  <li><a href="#e">WE router no. 2</a> (15 min)</li>
+  <li><a href="#f">The reception laptop</a> (30 min)</li>
+  <li><a href="#g">Test everything</a> (20 min)</li>
+  <li><a href="#h">If something goes wrong</a></li>
+</ol></nav>
+<p><b>Tip:</b> put all the devices on one table at reception with short cables, finish parts B to G there, and only then carry the Tenda and WE router no. 2 to their places.</p>
+
+<h2 id="a">A. Before you leave home</h2>
+<ol class="steps">
+  <li>Copy the whole <code>site-kit</code> folder to a flash drive.</li>
+  <li>Get the activation code from your friend: the long line starting with <code>ACT-</code>. Send it to yourself on WhatsApp. It is needed once, in step F4.</li>
+  <li>Photograph <code>PASSWORDS.html</code> on your phone or print it. You'll type from it all day.</li>
+  <li>Pack: your laptop and charger, the flash drive, 5 network cables (4 stay there, 1 is for your own laptop), a pin or paper clip for the reset holes, a power strip, and a USB network adapter if either laptop has no network socket.</li>
+  <li>On your laptop, set the network cable to automatic: Settings &gt; Network &amp; internet &gt; Ethernet &gt; IP assignment &gt; Edit &gt; <b>Automatic (DHCP)</b> &gt; Save. If there are numbers there now, photograph them first so that you can put them back.</li>
+  <li>Make sure your phone has mobile data, so you still have internet while the place has none.</li>
+  <li><b>Practise once:</b> run <code>DigiSpace-Setup.exe</code> on your own laptop. Untick the three reception server options, finish, and check that the login page opens. The activation code isn't tied to a laptop, so the same one still works on site.</li>
+</ol>
+
+<h2 id="b">B. The MikroTik</h2>
+<p class="time">About 30 minutes. Use your own laptop.</p>
+<h3>Connect to it</h3>
+<ol class="steps">
+  <li>With your phone on the Wi-Fi of WE router no. 1, open <code>fast.com</code>, press <b>Show more info</b>, and write down the <b>download</b> and <b>upload</b> numbers. You need them in step G8.</li>
+  <li>Plug in the MikroTik's power. Put a cable between <b>port 2</b> and your laptop. Nothing else yet. Turn your laptop's Wi-Fi off.</li>
+  <li>Open <code>WinBox.exe</code> from the flash drive (copy the whole <code>WinBox</code> folder to your desktop first). Choose <b>Neighbors</b>. The MikroTik appears after a few seconds. Click its <b>MAC address</b> (the one with letters and <code>:</code>).</li>
+  <li>Login <code>admin</code>, password <b>empty</b>. If that is refused, the password is printed on the sticker under the router. If it asks for a new password, type anything; the setup replaces it.</li>
+</ol>
+<h3>Bring it to the tested version</h3>
+<ol class="steps" data-from="5">
+  <li>Open <b>Terminal</b> (called "New Terminal" in some versions) and type:
+    <div class="cmd"><code>/system/resource/print</code></div>
+    Look at <b>version</b>. If it already says <code>7.24.8</code>, or a higher number, go straight to step B8.</li>
+  <li>Open <b>Files</b> and drag <code>routeros-7.24.8-mmips.npk</code> from the flash drive onto the window. If there is a folder called <code>flash</code>, drop it <b>outside</b> that folder. Wait until the copy finishes, then:
+    <div class="cmd"><code>/system/reboot</code></div>
+    Answer <code>y</code>. Wait 3 minutes and <b>don't unplug it</b>. Connect again as in B3 and check the version again.</li>
+  <li>Then update the small program that starts the router, and restart once more:
+    <div class="cmd"><code>/system/routerboard/upgrade</code></div>
+    Answer <code>y</code>, then <code>/system/reboot</code> and <code>y</code>. Wait 2 minutes and connect again.
+    <div class="warn">If the version didn't change, or it says there isn't enough space: connect port 1 to a LAN port of WE router no. 1, then type these one by one:
+      <div class="cmd"><code>/system/package/update/set channel=upgrade</code></div>
+      <div class="cmd"><code>/system/package/update/check-for-updates</code></div>
+      <div class="cmd"><code>/system/package/update/install</code></div>
+      It restarts by itself. If the first line is refused, use <code>channel=stable</code>. Then go back to B5.</div></li>
+</ol>
+<h3>The setup: one file and one command</h3>
+<ol class="steps" data-from="8">
+  <li>In <b>Files</b>, drag in <code>digispace-router.rsc</code>. If there is a <code>flash</code> folder, drop this one <b>inside</b> it. Wait 10 seconds. Then in the Terminal:
+    <div class="cmd"><code>/system/reset-configuration no-defaults=yes skip-backup=yes run-after-reset=[/file/get [/file/find name~"digispace-router"] name]</code></div>
+    Answer <code>y</code>. WinBox disconnects: that is right. Wait 3 minutes.</li>
+  <li>In WinBox press <b>Neighbors</b> again. The router's name is now <b>@@PLACE@@</b>. (<code>SETUP-NOT-FINISHED</code> means wait one more minute.) Click its MAC address. Login <span class="v">@@ADMIN_USER@@</span> password <span class="v">@@ADMIN_PASSWORD@@</span></li>
+  <li>Put a cable between <b>port 1</b> and a <b>LAN</b> port of WE router no. 1. Wait a minute, then run the checkup:
+    <div class="cmd"><code>/system/script/run check</code></div>
+    <div class="see">You should see OK for the setup, port 1, internet, website names, sign-in page and reception computer. Ports 3 and 4 say PROBLEM until parts D and E are done.</div></li>
+  <li><b>Only if it says the sign-in page is LOCKED by the factory:</b> type the line below, then within 5 minutes pull the router's power plug, count to 5 and plug it back. Wait 2 minutes and run the checkup again.
+    <div class="cmd"><code>/system/device-mode/update hotspot=yes</code></div></li>
+</ol>
+
+<h2 id="c">C. WE router no. 1 (the internet line)</h2>
+<p class="time">About 10 minutes.</p>
+<p>If this router keeps giving out its own Wi-Fi, anyone who knows that password gets internet with no code and no limit. Menus differ between models, so look for the words in bold.</p>
+<ol class="steps">
+  <li>From your laptop (still on port 2 of the MikroTik) open <code>http://192.168.1.1</code>. The user name and password are on the sticker under the WE router.</li>
+  <li>In the <b>WLAN / Wi-Fi</b> pages, switch off the wireless for both 2.4 GHz and 5 GHz, and switch <b>WPS</b> off. If the owner insists on keeping it, give it a new password that only the owner knows.</li>
+  <li>Change the router's <b>admin password</b> to <span class="v">@@WE_INTERNET_PASSWORD@@</span>. If there is a "remote management" or "remote access" option, switch it off.</li>
+  <li><div class="see">Run the checkup again. "Internet works" should still be OK.</div></li>
+</ol>
+
+<h2 id="d">D. The Tenda (open area)</h2>
+<p class="time">About 15 minutes. It isn't connected to the MikroTik yet.</p>
+<ol class="steps">
+  <li>Power the Tenda. Move your laptop's cable from the MikroTik to one of the Tenda's <b>LAN</b> ports. If it was used before, hold its Reset button about 8 seconds until the light blinks, and wait 2 minutes.</li>
+  <li>Open <code>http://tendawifi.com</code> or <code>http://192.168.0.1</code>. If it starts a wizard, choose automatic / dynamic internet and give it the name and password from the next step.</li>
+  <li><b>Wireless &gt; Wireless Settings:</b> network name <span class="v">@@WIFI_NAME@@</span>, security WPA2-PSK, password <span class="v">@@WIFI_PASSWORD@@</span> (letters exactly as written). Turn on "Unify 2.4 GHz &amp; 5 GHz" if it is there. Set <b>Max. Clients</b> to the highest number allowed. Switch off any other network name. Save.</li>
+  <li><b>Tool &gt; System Account:</b> change the login password to <span class="v">@@TENDA_PASSWORD@@</span> and save.</li>
+  <li><b>Network &gt; LAN Settings:</b> switch the <b>DHCP server off</b>, and set the IP address to <code>10.77.0.2</code> with mask <code>255.255.252.0</code>. Save. The page stops answering: that is right. If it refuses this address, only switch DHCP off.</li>
+  <li>Take your laptop's cable out and put it back in <b>port 2</b> of the MikroTik. Put a cable between <b>port 3</b> of the MikroTik and a <b>LAN</b> port of the Tenda. <b>Not the WAN port.</b></li>
+  <li>With your phone (mobile data off), join <b>@@WIFI_NAME@@</b>. A sign-in page opens by itself. Type the staff code <span class="v">@@STAFF_CODE@@</span>
+    <div class="see">The page says you are connected, and websites open. The network works.</div>
+    If no page opens, open a browser and type <code>10.77.0.1</code></li>
+</ol>
+
+<h2 id="e">E. WE router no. 2 (closed rooms)</h2>
+<p class="time">About 15 minutes. It is only a Wi-Fi antenna here; its phone-line socket stays empty.</p>
+<ol class="steps">
+  <li>Power it. Hold its Reset hole with a pin for 10 seconds and wait 3 minutes. Put your laptop's cable into one of its <b>LAN</b> ports and open <code>http://192.168.1.1</code> with the details on its sticker. Skip any internet wizard.</li>
+  <li><b>WLAN / Wi-Fi:</b> the <b>same</b> name <span class="v">@@WIFI_NAME@@</span> and the <b>same</b> password <span class="v">@@WIFI_PASSWORD@@</span>, security WPA2, for both 2.4 GHz and 5 GHz. Switch <b>WPS</b> off. If there is an option called "client isolation" or "AP isolation", switch it on. Save.</li>
+  <li>Change the <b>admin password</b> to <span class="v">@@WE_SECOND_PASSWORD@@</span></li>
+  <li><b>LAN / DHCP</b> page, last of all: set the IP address to <code>10.77.0.3</code>, mask <code>255.255.252.0</code>, and switch the <b>DHCP server off</b>. Save. If it refuses the address, only switch DHCP off.</li>
+  <li>Laptop's cable back to port 2 of the MikroTik. Then a cable between <b>port 4</b> of the MikroTik and a <b>LAN</b> port of this router.</li>
+  <li>Run the checkup:
+    <div class="cmd"><code>/system/script/run check</code></div>
+    <div class="see">You should see <b>EVERYTHING IS FINE</b>. A NOTE line about an access point not answering is fine as long as its Wi-Fi works. If it says another device is giving out addresses, DHCP is still on in the Tenda or here.</div></li>
+</ol>
+
+<h2 id="f">F. The reception laptop (the server)</h2>
+<p class="time">About 30 minutes. All the data lives on this laptop, so it has to be on during working hours.</p>
+<h3>Install</h3>
+<ol class="steps">
+  <li>Connect it by cable to <b>port 2</b> of the MikroTik (your own laptop can use port 5). Turn its <b>Wi-Fi off</b>. When Windows asks about the new network choose <b>Private</b>; or Settings &gt; Network &amp; internet &gt; Ethernet &gt; <b>Private network</b>.
+    <div class="warn">If DigiSpace is already installed here with real data in it, close it and copy the folder <code>C:\Program Files\DigiSpace\data</code> to the flash drive before going on. Installing again keeps the data, but have the copy.</div></li>
+  <li>Run <code>DigiSpace-Setup.exe</code>. If a blue window says Windows protected your PC: <b>More info &gt; Run anyway</b>. Press Next until the end and leave the ticks on: start with Windows, other reception devices, never sleep.</li>
+  <li>Open DigiSpace. The first start takes about a minute. If Windows asks about the firewall, tick <b>Private networks</b> only and allow.</li>
+  <li>On the login page press <bdi lang="ar" dir="rtl">تفعيل النظام / إنشاء حساب المالك</bdi>, paste the <code>ACT-</code> code, and press <bdi lang="ar" dir="rtl">تفعيل الترخيص الآن</bdi>.
+    <div class="see">The page now shows the number of days left.</div></li>
+  <li>Go back to the login page and sign in as <code>owner</code> with the temporary password you chose for the code. Fill in the owner's name and phone, and press <bdi lang="ar" dir="rtl">متابعة الخطوات</bdi> until the last page, then <bdi lang="ar" dir="rtl">الدخول للمنصة</bdi>.</li>
+  <li>Change the password now: click the name at the top &gt; <bdi lang="ar" dir="rtl">ملفي الشخصي</bdi> &gt; <bdi lang="ar" dir="rtl">تغيير كلمة المرور</bdi>. Let the owner choose it and write it on the passwords sheet.</li>
+</ol>
+<h3>Connect it to the router</h3>
+<ol class="steps" data-from="7">
+  <li>Press the gear icon at the top &gt; <bdi lang="ar" dir="rtl">ثوابت النظام</bdi> &gt; <bdi lang="ar" dir="rtl">الواي فاي (راوتر MikroTik)</bdi> and fill in only these:
+    <table>
+      <tr><th>Field</th><th>Value</th></tr>
+      <tr><td><bdi lang="ar" dir="rtl">إنشاء كود واي فاي لكل زائر تلقائياً</bdi></td><td>switch it on</td></tr>
+      <tr><td><bdi lang="ar" dir="rtl">كلمة مرور مستخدم الراوتر</bdi></td><td><span class="v">@@SYSTEM_PASSWORD@@</span></td></tr>
+      <tr><td><bdi lang="ar" dir="rtl">اسم شبكة الواي فاي (SSID)</bdi></td><td><span class="v">@@WIFI_NAME@@</span></td></tr>
+      <tr><td><bdi lang="ar" dir="rtl">كلمة مرور الشبكة نفسها</bdi></td><td><span class="v">@@WIFI_PASSWORD@@</span></td></tr>
+    </table>
+    Leave the rest as it is: 3 GB per person, the address <code>http://192.168.77.1</code> and the user <code>@@SYSTEM_USER@@</code> are already there.</li>
+  <li>On the same page, under <bdi lang="ar" dir="rtl">مساحة العمل والاستقبال</bdi>, switch on <bdi lang="ar" dir="rtl">طباعة تذكرة دخول عند «بدء الآن»</bdi>. Press <bdi lang="ar" dir="rtl">حفظ الثوابت</bdi>.</li>
+  <li>Open <bdi lang="ar" dir="rtl">الاشتراكات والسجل</bdi> &gt; <bdi lang="ar" dir="rtl">إنترنت الزوار</bdi>.
+    <div class="see">At the top it says <bdi lang="ar" dir="rtl">الراوتر متصل</bdi> in green. If it is red, the reason is written under it.</div></li>
+  <li>In WinBox, give this laptop a fixed address so that it never changes:
+    <div class="cmd"><code>/system/script/run server</code></div>
+    Then unplug the laptop's network cable, count to 5 and plug it back.</li>
+</ol>
+<h3>Printer, places and backup</h3>
+<ol class="steps" data-from="11">
+  <li><b>Printer:</b> connect it by USB, install its driver and print a Windows test page. Then in the program: gear icon &gt; <bdi lang="ar" dir="rtl">الطابعة الأساسية (Direct Print)</bdi> &gt; choose it &gt; <bdi lang="ar" dir="rtl">حفظ التعديلات</bdi>.</li>
+  <li><b>Places and prices:</b> <bdi lang="ar" dir="rtl">الاشتراكات والسجل</bdi> &gt; <bdi lang="ar" dir="rtl">إعداد المساحات</bdi> &gt; <bdi lang="ar" dir="rtl">مساحة جديدة</bdi>. Add the open area and each room with its hourly price.</li>
+  <li><b>Daily backup:</b> leave a small USB stick in the laptop. In <bdi lang="ar" dir="rtl">ثوابت النظام</bdi> &gt; <bdi lang="ar" dir="rtl">النسخ الاحتياطي التلقائي</bdi> press <bdi lang="ar" dir="rtl">اختيار</bdi> and choose that stick, then save. A copy is made every day by itself.
+    <div class="see">Within about 3 minutes a file whose name starts with <code>backup_</code> is on the stick.</div></li>
+  <li><b>Windows password:</b> set one on this laptop (Settings &gt; Accounts &gt; Sign-in options), and use <kbd>Windows</kbd>+<kbd>L</kbd> when leaving the desk. Keep the charger in.</li>
+  <li>A second reception computer, if there is one: cable to port 5, then open <code>http://192.168.77.10:8086</code> in its browser.</li>
+</ol>
+<div class="warn">The system serves the other computers and records internet use <b>only while DigiSpace is open</b>. Don't close its window during the day. Visitors already online stay online if it closes, and their limit still works, because the router holds it.</div>
+
+<h2 id="g">G. Test everything</h2>
+<p class="time">About 20 minutes. Don't skip this part: it is the first time these exact devices work together.</p>
+<ol class="steps">
+  <li><b>A visitor.</b> Open a shift (<bdi lang="ar" dir="rtl">فتح وردية</bdi>, with 0 in the drawer), then <bdi lang="ar" dir="rtl">الاستقبال</bdi> &gt; choose the place, type a name &gt; <bdi lang="ar" dir="rtl">بدء الآن</bdi>. The ticket prints with the name, the time, a QR for the Wi-Fi and a 9-digit code.</li>
+  <li><b>The QR.</b> On your phone forget the network <b>@@WIFI_NAME@@</b> first. Turn mobile data off, scan the first QR, join, and type the code in the page that opens.
+    <div class="see">Websites open, and within a few seconds the visitor appears on <bdi lang="ar" dir="rtl">إنترنت الزوار</bdi> with the phone and what it is using.</div></li>
+  <li><b>The counting.</b> On the phone open this address and accept the download. It is exactly 50 MB:
+    <div class="cmd"><code>https://speed.cloudflare.com/__down?bytes=50000000</code></div>
+    <div class="see">The visitor's usage grows by about 50 to 55 <bdi lang="ar" dir="rtl">ميجا</bdi>.</div></li>
+  <li><b>Security.</b> With the phone still signed in and mobile data off, try to open each of these. <b>None of them may open:</b>
+    <ul><li><code>http://192.168.77.10:8086</code> (the system)</li><li><code>http://192.168.77.1</code> (the MikroTik)</li><li><code>http://192.168.1.1</code> (the WE router)</li></ul></li>
+  <li><b>A power cut.</b> Pull the MikroTik's power, count to 10 and plug it back.
+    <div class="see">After about 2 minutes the phone has internet again without typing the code.</div></li>
+  <li><b>The end of a visit.</b> In <bdi lang="ar" dir="rtl">الاستقبال</bdi> click the visitor's name, then the red button <bdi lang="ar" dir="rtl">إلغاء الجلسة (تسجيل بالخطأ)</bdi> on the page that opens, and write <bdi lang="ar" dir="rtl">تجربة</bdi> as the reason.
+    <div class="see">The phone loses internet within seconds.</div>
+    The red button is for tests and mistakes: it makes no bill. For a real visitor it is <bdi lang="ar" dir="rtl">إنهاء وحساب</bdi>, then <bdi lang="ar" dir="rtl">إنهاء الوقت وحساب</bdi>, then <bdi lang="ar" dir="rtl">تأكيد الدفع</bdi>.</li>
+  <li><b>The limit.</b> In <bdi lang="ar" dir="rtl">ثوابت النظام</bdi> set <bdi lang="ar" dir="rtl">باقة الإنترنت لكل فرد (جيجابايت)</bdi> to <code>0.03</code> and save. Start a second test visitor, type that code on the phone and download the same 50 MB file.
+    <div class="see">It stops at about 30 MB and the visitor turns red on <bdi lang="ar" dir="rtl">إنترنت الزوار</bdi>.</div>
+    <b>Now set it back to 3 and save</b>, and cancel this visit like the first one.</li>
+  <li><b>Share the line fairly.</b> Take the two numbers from step B1 and keep 90% of each: first <b>upload</b>, then <b>download</b>. For a line of 50 down and 10 up it is:
+    <div class="cmd"><code>/queue/simple/set visitors max-limit=9M/45M</code></div>
+    Each device also has its own limit of 10 down and 3 up. If the whole line is slower than 30 down, lower it with:
+    <div class="cmd"><code>/ip/hotspot/user/profile/set [find name~"digispace"] rate-limit="1M/5M"</code></div></li>
+  <li><b>A restart.</b> Restart the reception laptop. DigiSpace opens by itself after signing in to Windows.</li>
+  <li>Carry the Tenda to the middle of the open area and WE router no. 2 near the closed rooms: high up, not inside a cupboard. Walk around with a phone and check that pages open everywhere. Write 1, 2, 3 and 4 on the cables.</li>
+</ol>
+
+<h3>Before you leave</h3>
+<ul>
+  <li>Cancel any test visit that is still open, and check the package is back to <b>3</b>.</li>
+  <li>Print <code>PASSWORDS.html</code> and give it to the owner to lock away. Keep a copy of the <code>site-kit</code> folder yourself.</li>
+  <li><b>Ask the owner about the internet package.</b> 40 people at 3 GB is up to <b>120 GB in one day</b>. A 750 GB package would last about 6 such days. Agree on a bigger package or a smaller amount per person.</li>
+  <li>Show reception the end of a real visit (step G6). Tell them: one ticket per visit, a group shares one code and one package, and a manager can add 1 GB from <bdi lang="ar" dir="rtl">إنترنت الزوار</bdi>.</li>
+</ul>
+
+<h2 id="h">H. If something goes wrong</h2>
+<p>First run the checkup; it names the problem in plain words: <code>/system/script/run check</code></p>
+<table>
+  <tr><th style="width:38%">What you see</th><th>What to do</th></tr>
+  <tr><td>WinBox doesn't show the router</td><td>Cable in port 2? Laptop's Wi-Fi off? Try port 5. If Windows asks about WinBox and the firewall, allow it.</td></tr>
+  <tr><td>I'm locked out, or I changed something and it broke</td><td>Unplug the router, hold its <b>RES</b> button, plug it in while holding, and let go when the light starts flashing. Then start again from B3. Nothing on the laptop is lost.</td></tr>
+  <tr><td>The router's name stays <code>SETUP-NOT-FINISHED</code></td><td>The setup stopped half way. Sign in (<code>admin</code> with no password, or <code>@@ADMIN_USER@@</code>) and repeat step B8.</td></tr>
+  <tr><td>The file isn't there, or its size is 0</td><td>Copy it again, wait 10 seconds, then run the command.</td></tr>
+  <tr><td>The phone joins the Wi-Fi but no page opens</td><td>Turn mobile data off, open a browser and type <code>10.77.0.1</code>. Switch off any VPN or "private DNS" on that phone.</td></tr>
+  <tr><td>The phone joins but gets no address, or a strange one like 192.168.0.x</td><td>DHCP is still on in the Tenda or WE router no. 2, or the cable is in the WAN port instead of a LAN port.</td></tr>
+  <tr><td>The second QR on the ticket opens nothing</td><td>Some Android phones open it over mobile data. Type the 9-digit code in the sign-in page instead; that always works.</td></tr>
+  <tr><td><bdi lang="ar" dir="rtl">الراوتر غير متصل</bdi> in the system</td><td>Laptop's cable in port 2, its Wi-Fi off, and the router password in <bdi lang="ar" dir="rtl">ثوابت النظام</bdi> exactly as written here. New visitors still get a code; it starts working when the router is back.</td></tr>
+  <tr><td>The activation page still says <bdi lang="ar" dir="rtl">النظام غير مفعّل بعد</bdi></td><td>The code was made for another name. Send your friend the number on that page that starts with <code>STORE-</code>. They make the code for it with the command under "Activation" in <code>COMMANDS.txt</code>.</td></tr>
+  <tr><td>DigiSpace says WebView2 is missing</td><td>Only on an old Windows 10. Open <code>https://go.microsoft.com/fwlink/p/?LinkId=2124703</code> on that laptop, run the file, then open DigiSpace again.</td></tr>
+  <tr><td>Another reception computer can't open the system</td><td>DigiSpace must be open on the main laptop. The main laptop's network must be <b>Private</b>. Type <code>http://</code> at the start.</td></tr>
+  <tr><td>Slow for everybody</td><td>Open <bdi lang="ar" dir="rtl">إنترنت الزوار</bdi> to see who is using it, and check step G8 was done.</td></tr>
+  <tr><td>The laptop dies</td><td>Install DigiSpace on another one, open it once and close it. In <code>C:\Program Files\DigiSpace\data</code> delete every file whose name starts with <code>db.sqlite3</code>. Copy the newest <code>backup_...</code> file from the stick into that folder and rename it to <code>db.sqlite3</code>. Open DigiSpace: everything is back, no new code needed. Then connect it to port 2 and repeat F10.</td></tr>
+  <tr><td>Changing the Wi-Fi password later</td><td>Change it in three places: the Tenda, WE router no. 2 and <bdi lang="ar" dir="rtl">ثوابت النظام</bdi>.</td></tr>
+</table>
+
+<h3>What protects the place</h3>
+<ul>
+  <li>No internet without a code. Each code is random, works on 2 devices per person, and dies with the visit.</li>
+  <li>Guessing codes is cut to a few tries a minute, out of 134 million possible codes.</li>
+  <li>From the internet side every door to the router is closed.</li>
+  <li>Visitors reach the internet only: not the laptop, not the routers' pages, not visitors on the other access point. Two visitors on the <b>same</b> access point may still see each other's device, like in any café, so nobody should share folders there.</li>
+  <li>The system signs in to the router with its own limited account, from the reception side only.</li>
+</ul>
+</main>
+<script>
+  document.querySelectorAll('ol.steps').forEach((list) => {
+    const part = list.previousElementSibling && list.closest('main');
+    let h = list; while (h && h.tagName !== 'H2') h = h.previousElementSibling;
+    const letter = h ? h.id.toUpperCase() : '';
+    [...list.children].forEach((li, i) => {
+      const id = letter + (Number(list.dataset.from || 1) + i), box = document.createElement('input'), label = document.createElement('label');
+      box.type = 'checkbox'; label.append(box, id); li.prepend(label);
+      const show = () => li.classList.toggle('done', box.checked);
+      try { box.checked = localStorage['dg-' + id] === '1'; } catch (e) {}
+      box.onchange = () => { show(); try { localStorage['dg-' + id] = box.checked ? '1' : ''; } catch (e) {} };
+      show();
+    });
+  });
+  document.querySelectorAll('.cmd').forEach((c) => {
+    const b = document.createElement('button'); b.textContent = 'Copy'; b.type = 'button'; c.append(b);
+    b.onclick = () => {
+      const t = document.createElement('textarea'); t.value = c.querySelector('code').textContent; document.body.append(t); t.select();
+      document.execCommand('copy'); t.remove(); b.textContent = 'Copied'; setTimeout(() => b.textContent = 'Copy', 1500);
+    };
+  });
+</script>
+</body>
+</html>

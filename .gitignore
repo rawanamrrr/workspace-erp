@@ -81,3 +81,6 @@ vendor/
 
 # Node tooling (only used to build static/css/app.css)
 node_modules/
+
+# Flash-drive folder for a real place: holds its passwords (scripts/make_site_kit.py)
+/site-kit/

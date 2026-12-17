@@ -24,6 +24,12 @@
         return body;
     }
 
+    /* Internet amounts: bytes to «850 ميجا» / «1.25 جيجا». */
+    function wsSize(bytes) {
+        bytes = bytes || 0;
+        return bytes >= 1e9 ? +(bytes / 1e9).toFixed(2) + ' جيجا' : Math.round(bytes / 1e6) + ' ميجا';
+    }
+
     function wsError(message) {
         return Swal.fire({icon: 'error', title: 'تعذر تنفيذ الإجراء', text: message, confirmButtonText: 'حسناً', confirmButtonColor: '#0d9488'});
     }

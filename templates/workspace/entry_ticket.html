@@ -41,9 +41,17 @@
     {% if s.wifi_user or qr_src %}
     <div class="wifi">
         <div style="text-align:center">الواي فاي</div>
-        {% if qr_src %}<div style="text-align:center"><img src="{{ qr_src }}" style="width:150px;height:150px"><div style="font-size:12px">صوّر الرمز بكاميرا الموبايل للاتصال بالشبكة</div></div>{% endif %}
-        {% if s.wifi_user %}<div class="row"><span>اسم المستخدم</span><span class="val">{{ s.wifi_user }}</span></div>
-        <div class="row"><span>كلمة المرور</span><span class="val">{{ s.wifi_password }}</span></div>{% endif %}
+        {% if qr_src %}<div style="text-align:center;font-size:12px">أولاً: صوّر الرمز بالكاميرا للاتصال بالشبكة<br><img src="{{ qr_src }}" style="width:150px;height:150px"></div>
+        <div class="row" style="font-size:13px"><span>الشبكة</span><bdi dir="ltr">{{ net.ssid }}</bdi></div>
+        {% if net.password %}<div class="row" style="font-size:13px"><span>كلمة المرور</span><bdi dir="ltr">{{ net.password }}</bdi></div>{% endif %}{% endif %}
+        {% if s.wifi_user %}
+        <div style="text-align:center;font-size:12px">{% if qr_src %}ثانياً: اكتب الكود في الصفحة التي تفتح{% else %}اكتب الكود في صفحة الدخول للشبكة{% endif %}</div>
+        {% if net.separate %}<div class="row"><span>اسم المستخدم</span><span class="val">{{ s.wifi_user }}</span></div>
+        <div class="row"><span>كلمة المرور</span><span class="val">{{ s.wifi_password }}</span></div>
+        {% else %}<div class="row"><span>الكود</span><span class="val">{{ net.code }}</span></div>{% endif %}
+        {% if login_src %}<div style="text-align:center;font-size:12px"><img src="{{ login_src }}" style="width:125px;height:125px"><br>أو صوّر هذا الرمز بدلاً من كتابة الكود</div>{% endif %}
+        {% if net.gb %}<div style="text-align:center">باقتك {{ net.gb }} جيجابايت{% if s.party_size > 1 %} للمجموعة{% endif %}</div>{% endif %}
+        {% endif %}
     </div>
     {% endif %}
     <div class="footer">نتمنى لك وقتاً ممتعاً</div>

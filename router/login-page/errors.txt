@@ -1,0 +1,17 @@
+internal-error = حصلت مشكلة في الشبكة، جرّب تاني بعد دقيقة | Network problem, please try again in a minute
+config-error = حصلت مشكلة في الشبكة، اسأل الاستقبال | Network problem, please ask at reception
+not-logged-in = لسه مدخلتش الكود | You are not connected yet
+ippool-empty = الشبكة زحمة دلوقتي، جرّب تاني بعد شوية | The network is full, please try again shortly
+shutting-down = الشبكة بتعيد التشغيل، جرّب تاني بعد دقيقة | The network is restarting, try again in a minute
+user-session-limit = الكود ده شغال على أقصى عدد أجهزة مسموح | This code is already used on the maximum number of devices
+license-session-limit = الشبكة زحمة دلوقتي، اسأل الاستقبال | The network is full, please ask at reception
+wrong-mac-username = الكود غلط، راجع التذكرة | Wrong code, please check your ticket
+chap-missing = جرّب تاني | Please try again
+invalid-username = الكود غلط، راجع الأرقام على التذكرة | Wrong code, please check your ticket
+otp-already-used = الكود ده اتستخدم قبل كده، اسأل الاستقبال | This code was already used, please ask at reception
+invalid-mac = الكود ده لجهاز تاني، اسأل الاستقبال | This code belongs to another device, please ask at reception
+uptime-limit = وقت الكود خلص، اسأل الاستقبال | Your time is over, please ask at reception
+traffic-limit = باقة الإنترنت بتاعتك خلصت، اسأل الاستقبال لو عايز زيادة | You have used all your internet, please ask at reception for more
+radius-timeout = الشبكة مش بترد، جرّب تاني | No answer from the network, please try again
+auth-in-progress = ثواني وبيدخل | Connecting, one moment
+radius-reply = $(error-orig)

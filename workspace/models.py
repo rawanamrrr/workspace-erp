@@ -412,6 +412,11 @@ class Session(models.Model):
     shift_no = models.PositiveIntegerField(default=0, verbose_name="رقم الزيارة في الوردية")
     wifi_user = models.CharField(max_length=32, blank=True, default='', verbose_name="كود الواي فاي")
     wifi_password = models.CharField(max_length=32, blank=True, default='', verbose_name="باسورد الواي فاي")
+    # Internet in bytes: what this visit may use (0 = no limit), what it has used, and how
+    # much of that the router no longer remembers (see workspace/wifi.py).
+    wifi_limit = models.BigIntegerField(default=0, verbose_name="باقة الإنترنت (بايت)")
+    wifi_used = models.BigIntegerField(default=0, verbose_name="استهلاك الإنترنت (بايت)")
+    wifi_base = models.BigIntegerField(default=0)
     # Filled at checkout.
     billed_minutes = models.PositiveIntegerField(default=0, verbose_name="دقائق محسوبة")
     covered_minutes = models.PositiveIntegerField(default=0, verbose_name="دقائق مغطاة بالاشتراك")

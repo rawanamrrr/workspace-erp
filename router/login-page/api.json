@@ -1,0 +1,8 @@
+{
+   "captive": $(if logged-in == 'yes')false$(else)true$(endif),
+   "user-portal-url": "$(link-login-only)",
+$(if remain-bytes-total)
+   "bytes-remaining": $(remain-bytes-total),
+$(endif)
+   "can-extend-session": true
+}

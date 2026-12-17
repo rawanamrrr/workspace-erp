@@ -42,6 +42,12 @@ urlpatterns = [
     path('session/<int:pk>/cancel/', views.session_cancel, name='session_cancel'),
     path('history/', views.history, name='history'),
 
+    # Visitors' internet
+    path('internet/', views.internet, name='internet'),
+    path('internet/data/', views.internet_data, name='internet_data'),
+    path('session/<int:pk>/more-internet/', views.session_more_internet, name='session_more_internet'),
+    path('session/<int:pk>/reprint-ticket/', views.session_reprint_ticket, name='session_reprint_ticket'),
+
     # Bookings
     path('bookings/', views.bookings, name='bookings'),
     path('api/bookings/save/', views.booking_save, name='booking_save'),

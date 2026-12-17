@@ -263,8 +263,9 @@
                                     <span class="block text-[11px] font-bold text-amber-800 truncate" x-show="s.cafe && s.cafe.length" :title="cafeText(s)">
                                         <i class="fa-solid fa-mug-hot ml-1"></i><span x-text="cafeText(s)"></span>
                                     </span>
-                                    <span class="block text-[11px] font-bold text-sky-800" x-show="s.wifi" dir="ltr">
-                                        <i class="fa-solid fa-wifi ml-1"></i><span x-text="s.wifi"></span>
+                                    <span class="block text-[11px] font-bold text-sky-800" x-show="s.wifi">
+                                        <i class="fa-solid fa-wifi ml-1"></i><span dir="ltr" x-text="s.wifi"></span>
+                                        <span x-show="s.net" :class="s.net && s.net.full ? 'text-red-700' : 'text-gray-500'" x-text="s.net ? netText(s.net) : ''"></span>
                                     </span>
                                     <span class="flex flex-wrap items-center gap-1 mt-1" x-show="endState(s) || s.next">
                                         <span x-show="endState(s)" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black"
@@ -967,6 +968,7 @@
                 const dur = m >= 60 ? Math.floor(m / 60) + ' س' + (m % 60 ? ' ' + (m % 60) + ' د' : '') : m + ' د';
                 return l <= 0 ? 'انتهى الوقت منذ ' + dur + ' (كان ' + s.ends + ')' : 'باقي ' + dur + ' — ينتهي ' + s.ends;
             },
+            netText(n) { return n.full ? ' · انتهت باقة الإنترنت' : ' · استخدم ' + wsSize(n.used) + (n.limit ? ' من ' + wsSize(n.limit) : ''); },
             cafeText(s) {  // "2 قهوة، 1 شاي — 85.00 ج.م": what was ordered so far, paid with the visit at the end
                 if (!s.cafe || !s.cafe.length) return '';
                 return s.cafe.map((c) => (Number.isInteger(c.qty) ? c.qty : c.qty.toFixed(2)) + ' ' + c.name).join('، ') + ' — ' + Number(s.cafe_total).toFixed(2) + ' ج.م';

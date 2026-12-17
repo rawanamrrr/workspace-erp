@@ -41,17 +41,42 @@ def wifi_qr_text(session=None):
     ssid = (get_policy('wifi.ssid') or '').strip()
     if not ssid:
         return ''
-    esc = lambda v: ''.join('\\' + c if c in '\;,:"' else c for c in v)
+    esc = lambda v: ''.join('\\' + c if c in r'\;,:"' else c for c in v)
     pw = (get_policy('wifi.network_password') or '').strip()
     return 'WIFI:T:%s;S:%s;%s;' % ('WPA' if pw else 'nopass', esc(ssid), ('P:%s;' % esc(pw)) if pw else '')
 
 
+def wifi_login_text(session):
+    """The link that enters this visitor's own code by itself, or ''."""
+    from settings.policies import get_policy
+    url = (get_policy('wifi.login_url') or '').strip()
+    if not url or not session.wifi_user:
+        return ''
+    return '%s?username=%s&password=%s' % (url, session.wifi_user, session.wifi_password)
+
+
+def wifi_details(session):
+    """What the ticket says in words: the network, its password, the visitor's code in
+    threes (easier to copy) and how much internet it carries."""
+    from settings.policies import get_policy
+    code = session.wifi_user
+    if code and code == session.wifi_password and code.isdigit():
+        code = ' '.join(code[i:i + 3] for i in range(0, len(code), 3))
+    gb = session.wifi_limit / 1000 ** 3
+    return {'ssid': (get_policy('wifi.ssid') or '').strip(),
+            'password': (get_policy('wifi.network_password') or '').strip(),
+            'code': code, 'separate': session.wifi_user != session.wifi_password,
+            'gb': ('%.2f' % gb).rstrip('0').rstrip('.') if gb else ''}
+
+
 def _qr_image(text, size):
     import qrcode
-    q = qrcode.QRCode(border=1, error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10)
+    q = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
     q.add_data(text)
     q.make(fit=True)
-    return q.make_image(fill_color='black', back_color='white').convert('L').resize((size, size))
+    # Whole dots per square, up to `size`: scaling would blur the edges on a black-only printer.
+    q.box_size = max(2, size // (q.modules_count + 2 * q.border))
+    return q.make_image(fill_color='black', back_color='white').convert('L')
 
 
 def render_entry_ticket_image(session, sys_settings=None):
@@ -120,24 +145,52 @@ def render_entry_ticket_image(session, sys_settings=None):
         d.text((M, y), val, font=f_v, fill=0)
         y += f_v.size + 7
 
-    qr = wifi_qr_text(session)
+    def picture(text, size):
+        nonlocal y
+        q = _qr_image(text, size)
+        img.paste(q, (int((W - q.width) / 2), y))
+        y += q.height + 4
+
+    def line(text, size=21, gap=8):
+        centered(text, _fit_font(d, _shape(text), size), gap=gap)
+
+    def boxed(label, value, f_code):
+        nonlocal y
+        box_h = f_code.size + 18
+        d.rounded_rectangle((M, y, W - M, y + box_h), radius=14, outline=0, width=3)
+        lb = _shape(label)
+        d.text((W - M - 16 - d.textlength(lb, font=f_l), y + (box_h - f_l.size) / 2 - 2), lb, font=f_l, fill=0)
+        d.text((M + 16, y + 6), str(value), font=f_code, fill=0)
+        y += box_h + 8
+
+    qr, net = wifi_qr_text(session), wifi_details(session)
     if session.wifi_user or qr:
         dashed()
-        centered('الواي فاي', _load_font(25), gap=6)
-        if qr:
-            q = _qr_image(qr, 190)
-            img.paste(q, (int((W - q.width) / 2), y))
-            y += q.height + 4
-            centered('صوّر الرمز بكاميرا الموبايل للاتصال بالشبكة', _fit_font(d, _shape('صوّر الرمز بكاميرا الموبايل للاتصال بالشبكة'), 20), gap=8)
-        if session.wifi_user:
-            f_code = _load_font(34)
-            for label, value in (('اسم المستخدم', session.wifi_user), ('كلمة المرور', session.wifi_password)):
-                box_h = f_code.size + 14
-                d.rounded_rectangle((M, y, W - M, y + box_h), radius=14, outline=0, width=3)
-                lb = _shape(label)
-                d.text((W - M - 16 - d.textlength(lb, font=f_l), y + (box_h - f_l.size) / 2 - 2), lb, font=f_l, fill=0)
-                d.text((M + 14, y + 5), str(value), font=f_code, fill=0)
-                y += box_h + 7
+        centered('الواي فاي', _load_font(27), gap=8)
+        if qr:      # first the network, which is the same for everyone
+            line('أولاً: صوّر الرمز بالكاميرا للاتصال بالشبكة')
+            picture(qr, 232)
+            for label, value in (('الشبكة', net['ssid']), ('كلمة المرور', net['password'])):
+                if value:
+                    lb = _shape(label)
+                    d.text((W - M - d.textlength(lb, font=f_l), y), lb, font=f_l, fill=0)
+                    d.text((M, y), value, font=_fit_font(d, value, 25), fill=0)
+                    y += 33
+            y += 8
+        if session.wifi_user:       # then the code, which is only this visitor's
+            line('ثانياً: اكتب الكود في الصفحة التي تفتح' if qr else 'اكتب الكود في صفحة الدخول للشبكة')
+            if net['separate']:
+                boxed('اسم المستخدم', session.wifi_user, _load_font(34))
+                boxed('كلمة المرور', session.wifi_password, _load_font(34))
+            else:
+                boxed('الكود', net['code'], _load_font(46))
+            login = wifi_login_text(session)
+            if login:
+                y += 4
+                picture(login, 205)
+                line('أو صوّر هذا الرمز بدلاً من كتابة الكود', 20)
+            if net['gb']:
+                line('باقتك %s جيجابايت%s' % (net['gb'], ' للمجموعة' if session.party_size > 1 else ''), 23)
 
     dashed()
     centered('نتمنى لك وقتاً ممتعاً', _load_font(23), gap=4)

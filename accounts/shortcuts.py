@@ -21,6 +21,7 @@ AVAILABLE_SHORTCUTS = [
     ('workspace:bookings',           'الاستقبال', 'fa-bell-concierge',         'مساحة العمل',         ('workspace', 'checkin'), False),
     ('workspace:subscriptions',      'اشتراكات العملاء',   'fa-id-card',               'مساحة العمل',         ('workspace', 'sell'),    False),
     ('workspace:history',            'سجل الزيارات',       'fa-clock-rotate-left',     'مساحة العمل',         ('workspace', 'view'),    False),
+    ('workspace:internet',           'إنترنت الزوار',      'fa-wifi',                  'مساحة العمل',         ('workspace', 'view'),    False),
     ('workspace:reports',            'تقرير الزيارات', 'fa-chart-column',          'مساحة العمل',         ('workspace', 'reports'), False),
 
     ('workspace:plans', 'الخطط والأسعار', 'fa-tags', 'مساحة العمل', ('workspace', 'setup'), False),

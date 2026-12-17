@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta http-equiv="pragma" content="no-cache"><meta http-equiv="expires" content="-1"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$(identity)</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;background:#eef4f3;color:#12312d;font:17px/1.6 system-ui,"Segoe UI",Tahoma,sans-serif}
+main{width:100%;max-width:380px;background:#fff;border-radius:18px;padding:28px 24px;box-shadow:0 8px 30px rgba(18,49,45,.10);text-align:center}
+h1{margin:0 0 4px;font-size:24px}p{margin:0}.en{color:#55736e;font-size:14px;direction:ltr}
+label{display:block;margin:22px 0 8px;font-weight:600}
+input[type=text]{width:100%;padding:14px;border:2px solid #b7cfca;border-radius:12px;font-size:28px;text-align:center;letter-spacing:4px;direction:ltr;color:#12312d;background:#fff}
+input[type=text]:focus{outline:0;border-color:#0f766e;box-shadow:0 0 0 4px rgba(15,118,110,.15)}
+button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:12px;background:#0f766e;color:#fff;font:600 18px/1.4 inherit;font-family:inherit;cursor:pointer}
+button:active{background:#115e59}.err{margin-top:16px;padding:10px 12px;border-radius:10px;background:#fdecec;color:#9b1c1c;font-size:15px}
+.tip{margin-top:20px;font-size:14px;color:#55736e}
+</style></head><body><main>
+<h1>$(identity)</h1>
+<p>أهلاً بيك</p>
+<form name="f" action="$(link-login-only)" method="post" onsubmit="return go()">
+<input type="hidden" name="dst" value="$(link-orig)"><input type="hidden" name="popup" value="false">
+<input type="hidden" name="password">
+<label for="u">اكتب الكود اللي على التذكرة<div class="en">Enter the code printed on your ticket</div></label>
+<input type="text" id="u" name="username" value="$(username)" inputmode="numeric" autocomplete="off" maxlength="20" autofocus>
+<button type="submit">دخول &nbsp;·&nbsp; Connect</button>
+</form>
+$(if error)<p class="err" id="e">$(error)</p>$(endif)
+<p class="tip">مش معاك تذكرة؟ اسأل الاستقبال<br><span class="en">No ticket? Please ask at reception</span></p>
+</main>
+<script src="/md5.js"></script>
+<script>
+function go(){
+var f=document.f,c=f.username.value.replace(/[٠-٩]/g,function(d){return d.charCodeAt(0)-1632}).replace(/[۰-۹]/g,function(d){return d.charCodeAt(0)-1776}).replace(/[^0-9A-Za-z]/g,'');
+if(!c){f.username.focus();return false}
+f.username.value=c;f.password.value=c;
+$(if chap-id)if(window.hexMD5)f.password.value=hexMD5('$(chap-id)'+c+'$(chap-challenge)');$(endif)
+return true}
+var e=document.getElementById("e");if(e)e.innerHTML=e.innerHTML.replace(" | ","<br>");
+</script></body></html>
