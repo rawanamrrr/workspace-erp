@@ -35,4 +35,7 @@ urlpatterns = [
     path(f'{SECRET_DEV_PATH}/', licensing_admin.urls),
     path('activate/', views.activation_view, name='license_activation'),
     path('api/status/', views.licensing_status, name='license_status_api'),
+    path('update/apply/', views.update_apply, name='license_update_apply'),
+    path('update/status/', views.update_status, name='license_update_status'),
+    path('update/install/', views.update_install, name='license_update_install'),
 ]

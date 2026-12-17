@@ -3,7 +3,10 @@
 ; Prerequisite:  build dist\DigiSpace first  (see docs/BUILD_EXE.md)
 
 #define AppName "DigiSpace"
-#define AppVer "1.0.0"
+; The version comes from textile_pos/version.py via scripts/build_release.ps1 (/DAppVer=...).
+#ifndef AppVer
+  #define AppVer "1.0.0"
+#endif
 #define AppPublisher "DigiSpace"
 #define AppExe "DigiSpace.exe"
 #define AppPort "8086"
@@ -34,7 +37,7 @@ DisableProgramGroupPage=yes
 UsePreviousAppDir=yes
 UsePreviousGroup=yes
 OutputDir=installer_output
-OutputBaseFilename=DigiSpace-Setup
+OutputBaseFilename=DigiSpace-Setup-{#AppVer}
 SetupIconFile=app_icon.ico
 WizardImageFile=installer_assets\wizard-1x.bmp,installer_assets\wizard-2x.bmp
 WizardSmallImageFile=installer_assets\wizard-small-55.bmp,installer_assets\wizard-small-110.bmp
@@ -119,6 +122,8 @@ Filename: "{tmp}\postgresql-setup.exe"; \
 Filename: "{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe";   Parameters: "/silent /install";   StatusMsg: "جارٍ تثبيت مكوّن Microsoft Edge WebView2... / Installing Microsoft Edge WebView2...";   Check: ShouldInstallWebView2; Flags: waituntilterminated
 #endif
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; An in-app update (/UPDATE=1, always silent): open the program again when done.
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser; Check: IsInAppUpdate
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""{#AppName}"""; Flags: runhidden; RunOnceId: "firewall"
@@ -131,6 +136,12 @@ Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{app}\db_config.json"
 
 [Code]
+{ Started by the program's own updater (licensing/updater.py passes /UPDATE=1). }
+function IsInAppUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
 { ── Optional PostgreSQL setup ──────────────────────────────────────────────────
   The app ships on SQLite, which needs zero setup and is fine for a single-PC shop.
   A branch running several tills/phones against one server is better on PostgreSQL,
@@ -367,6 +378,10 @@ begin
   end;
 
   if CurStep <> ssPostInstall then
+    Exit;
+
+  { An in-app update never touches the database settings (the wizard pages were skipped). }
+  if IsInAppUpdate() then
     Exit;
 
   if PgOptPage.Values[0] then
