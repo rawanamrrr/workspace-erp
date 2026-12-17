@@ -270,6 +270,30 @@ unstyled, so a simple bar with the logo and the way back to sign-in stands in fo
 
                 <div class="mt-6" id="resultDiv"></div>
             </div>
+
+            <!-- Program update: its own box, separate from renewal codes -->
+            <div class="bg-white rounded-3xl shadow-lg border border-gray-100 p-8 mt-6">
+                <div class="flex items-center gap-3 mb-6">
+                    <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background:#f0fdfa;color:#0d9488">
+                        <i class="fas fa-rotate text-xl"></i>
+                    </div>
+                    <h3 class="text-xl font-black text-gray-900">تحديث البرنامج</h3>
+                    <span class="text-xs font-bold text-gray-500" style="margin-inline-start:auto">الإصدار الحالي: {{ app_version }}</span>
+                </div>
+                <form id="updateForm">
+                    <div class="mb-6">
+                        <label class="block text-sm font-black text-gray-700 mb-3">رمز التحديث</label>
+                        <textarea id="updateTokenInput" rows="3" placeholder="ACT-..."
+                            class="w-full px-5 py-4 bg-gray-50 border-2 border-gray-100 rounded-2xl text-gray-800 outline-none transition-all text-sm font-mono resize-none"></textarea>
+                    </div>
+                    <button type="submit" id="updateBtn"
+                        class="w-full py-4 text-white font-black text-lg rounded-2xl shadow-lg transition-all flex items-center justify-center gap-2"
+                        style="background:#0d9488">
+                        <i class="fas fa-download"></i> تنزيل التحديث
+                    </button>
+                </form>
+                <div class="mt-6" id="updateResult"></div>
+            </div>
         </div>
     </div>
 </div>
@@ -374,5 +398,70 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 });
+
+// ── «تحديث البرنامج» box: send the code, follow the download, then «تثبيت الآن» ──
+(function () {
+    const form = document.getElementById('updateForm');
+    if (!form) return;
+    const box = document.getElementById('updateResult');
+    const btn = document.getElementById('updateBtn');
+    const csrf = '{{ csrf_token }}';
+    function card(icon, title, body, err) {
+        const c = err ? ['#fef2f2', '#fee2e2', '#b91c1c'] : ['#f0fdfa', '#ccfbf1', '#0f766e'];
+        return `<div class="rounded-2xl p-5 flex items-start gap-3" style="background:${c[0]};border:1px solid ${c[1]};color:${c[2]}">
+                  <div class="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style="background:${c[1]}"><i class="fas ${icon}"></i></div>
+                  <div style="flex:1;min-width:0"><h5 class="font-black text-lg mb-1">${title}</h5>${body}</div></div>`;
+    }
+    function esc(t) { const d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; }
+    async function follow() {
+        let st;
+        try { st = await (await fetch('{% url "license_update_status" %}')).json(); }
+        catch (e) { setTimeout(follow, 1500); return; }
+        if (st.status === 'downloading') {
+            const pct = st.total ? Math.floor(st.done * 100 / st.total) : 0;
+            const mb = (st.done / 1048576).toFixed(1) + (st.total ? ' / ' + (st.total / 1048576).toFixed(1) : '') + ' MB';
+            box.innerHTML = card('fa-download', 'جارٍ تنزيل الإصدار ' + esc(st.version),
+                `<div style="height:10px;background:#ccfbf1;border-radius:99px;overflow:hidden;margin:8px 0">
+                   <div style="height:100%;width:${pct}%;background:#0d9488;transition:width .3s"></div></div>
+                 <p class="text-sm" style="opacity:.8">${pct}% — ${mb}. يمكنك متابعة العمل أثناء التنزيل.</p>`);
+            setTimeout(follow, 800);
+        } else if (st.status === 'ready') {
+            box.innerHTML = card('fa-circle-check', 'الإصدار ' + esc(st.version) + ' جاهز للتثبيت',
+                `<p class="text-sm mb-3" style="opacity:.8">سيُغلق البرنامج ويُثبَّت التحديث ثم يُفتح تلقائياً، وتبقى بياناتك كما هي.
+                   قد يطلب Windows الموافقة على إجراء تغييرات: اضغط «نعم».</p>
+                 <button type="button" id="installUpdateBtn" class="px-5 py-2 rounded-xl text-white font-black" style="background:#0d9488">
+                   <i class="fas fa-rotate"></i> تثبيت الآن</button>`);
+            document.getElementById('installUpdateBtn').onclick = async function () {
+                this.disabled = true;
+                const fd = new FormData(); fd.append('csrfmiddlewaretoken', csrf);
+                let r;
+                try { r = await (await fetch('{% url "license_update_install" %}', {method: 'POST', body: fd})).json(); }
+                catch (e) { r = {success: true}; }  // the program closed itself: that is success
+                if (r.success) {
+                    box.innerHTML = card('fa-spinner fa-spin', 'جارٍ تثبيت التحديث...',
+                        '<p class="text-sm" style="opacity:.8">سيُغلق البرنامج الآن ويُفتح تلقائياً بعد انتهاء التثبيت.</p>');
+                } else {
+                    this.disabled = false;
+                    box.insertAdjacentHTML('beforeend', card('fa-circle-xmark', 'لم يبدأ التثبيت', `<p class="text-sm">${esc(r.message)}</p>`, true));
+                }
+            };
+        } else if (st.status === 'error') {
+            box.innerHTML = card('fa-circle-xmark', 'تعذّر التحديث', `<p class="text-sm">${esc(st.error)}</p>`, true);
+            btn.disabled = false;
+        }
+    }
+    form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        const token = document.getElementById('updateTokenInput').value.trim();
+        if (!token) { box.innerHTML = card('fa-triangle-exclamation', 'أدخل رمز التحديث', '', true); return; }
+        btn.disabled = true;
+        const fd = new FormData(); fd.append('token', token); fd.append('csrfmiddlewaretoken', csrf);
+        let r;
+        try { r = await (await fetch('{% url "license_update_apply" %}', {method: 'POST', body: fd})).json(); }
+        catch (e) { r = {success: false, message: 'حدث خطأ في الاتصال. حاول مرة أخرى.'}; }
+        if (r.success) { form.reset(); follow(); }
+        else { btn.disabled = false; box.innerHTML = card('fa-circle-xmark', 'تعذّر التحديث', `<p class="text-sm">${esc(r.message)}</p>`, true); }
+    });
+})();
 </script>
 {% endblock %}

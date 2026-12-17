@@ -16,6 +16,7 @@ class LicenseMiddleware:
         excluded_paths = [
             reverse('license_activation'),
             reverse('license_status_api'),
+            '/licensing/update/',  # program updates work even when the licence is locked
             reverse('login'),
             reverse('logout'),
             '/licensing/dev-licensing-84761234Aa/',  # Dev admin path

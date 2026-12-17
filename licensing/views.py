@@ -3,10 +3,12 @@ from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from accounts.permissions import require_permission
 from django.http import JsonResponse
+from django.views.decorators.http import require_POST
 from django.utils import timezone
 from datetime import timedelta
 from .models import MasterStore, SystemLicense, TokenLog, DeveloperAccount
 from .utils import validate_token, parse_token_value, dev_login_required
+from .updater import current_version
 
 
 def activation_view(request):
@@ -25,6 +27,9 @@ def activation_view(request):
             payload = result
             store_id = payload['store_id']
             action = payload['action']
+            if action == 'INSTALL_UPDATE':
+                return JsonResponse({'success': False,
+                                     'message': 'هذا رمز تحديث للبرنامج. أدخله في خانة «تحديث البرنامج».'}, status=400)
             value = parse_token_value(action, payload['value'])
 
             print(f"Store: {store_id}, Action: {action}, Value: {value}")
@@ -219,6 +224,7 @@ def activation_view(request):
     return render(request, 'licensing/activation.html', {
         'system_license': system_license,
         'can_see_signing_key': can_see_signing_key,
+        'app_version': current_version(),
     })
 
 
@@ -298,3 +304,50 @@ def dev_logout_view(request):
     """Developer logout"""
     request.session.flush()
     return redirect('licensing_dev_login')
+
+
+@require_POST
+def update_apply(request):
+    """The «تحديث البرنامج» box: check an update code is for this copy and newer, then download."""
+    import json as _json
+    from . import updater
+    from .utils import token_fingerprint
+    token = (request.POST.get('token') or '').strip()
+    ok, payload = validate_token(token)
+    if not ok:
+        return JsonResponse({'success': False, 'message': payload}, status=400)
+    if payload.get('action') != 'INSTALL_UPDATE':
+        return JsonResponse({'success': False,
+                             'message': 'هذا ليس رمز تحديث. رموز التجديد والتفعيل تُدخل في خانة «تفعيل ترخيص جديد».'}, status=400)
+    lic = SystemLicense.objects.first()
+    if not lic or payload.get('store_id') != lic.store_id:
+        return JsonResponse({'success': False, 'message': 'رمز التحديث هذا مخصص لنسخة أخرى.'}, status=400)
+    try:
+        info = _json.loads(payload.get('value') or '')
+    except (TypeError, ValueError):
+        info = None
+    problem = updater.check(info)
+    if problem:
+        return JsonResponse({'success': False, 'message': problem}, status=400)
+    fp = token_fingerprint(token)
+    used = lic.used_token_hashes or []
+    if fp in used:
+        return JsonResponse({'success': False, 'message': 'هذا الرمز مستخدم بالفعل ولا يمكن استخدامه مرة أخرى'}, status=400)
+    lic.used_token_hashes = (used + [fp])[-500:]
+    lic.save()
+    updater.start(info)
+    return JsonResponse({'success': True, 'version': info['v']})
+
+
+def update_status(request):
+    from . import updater
+    return JsonResponse(updater.state())
+
+
+@require_POST
+def update_install(request):
+    from . import updater
+    problem = updater.install()
+    if problem:
+        return JsonResponse({'success': False, 'message': problem}, status=400)
+    return JsonResponse({'success': True})
